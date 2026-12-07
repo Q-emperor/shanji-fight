@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GODOT_DIR = ROOT / "shanji_godot"
 GODOT_EXE = ROOT / "godot_test" / "自检.exe"
 LOG_DIR = ROOT / ".verify_logs"
-FAIL_RE = re.compile(r"(\d+)\s+failures")
+FAIL_RE = re.compile(r"(\d+)\s+failure(?:\(s\))?s?")
 
 
 def env_for_godot() -> dict:
