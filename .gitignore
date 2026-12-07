@@ -16,9 +16,16 @@ __pycache__/
 *.pyc
 *.uid.tmp
 
+# ---- 自检输出 / 沙箱内 APPDATA ----
+/.verify_logs/
+/.godot_appdata/
+
 # ---- 编辑器 / 系统 ----
 .vscode/
 .idea/
 Thumbs.db
 desktop.ini
 _DRAFT_*
+
+# 联机自检产生的宿主日志
+_spectate_host.log
