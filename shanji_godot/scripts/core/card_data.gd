@@ -1,0 +1,347 @@
+class_name CardData
+
+## 卡牌静态数据表，由 Python 版 game.py 的 create_deck() 逐张移植。
+## 一副牌共 115 张：基本牌 62 + 锦囊牌 33 + 装备牌 20。
+## create_deck() 返回固定顺序的牌堆，洗牌由引擎自行负责。
+##
+## 字典字段：card_id / suit / number / card_type / kind / name / attack_range。
+## kind 的取值依赖 card_type 对应的枚举（BasicKind / StratagemKind / EquipKind），
+## 三者可能存在相同的整数，判断牌义时必须先看 card_type 再看 kind。
+## number 用 2~13 表示 2~K，1 表示 A（牌堆里只有【直升机】的黑桃 A 会用到）。
+
+enum Suit {
+	SPADES = 0, ## 黑桃
+	HEARTS = 1, ## 红桃
+	CLUBS = 2, ## 梅花
+	DIAMONDS = 3, ## 方块
+}
+
+enum CardType {
+	BASIC = 0, ## 基本牌
+	STRATAGEM = 1, ## 锦囊牌
+	EQUIPMENT = 2, ## 装备牌
+}
+
+enum BasicKind {
+	ATTACK = 0, ## 肘
+	DODGE = 1, ## 闪
+	PEACH = 2, ## 大台北
+}
+
+enum StratagemKind {
+	DUEL = 0, ## 垫脚
+	BARBARIAN = 1, ## 跑操
+	ARCHERY = 2, ## 月考
+	DRAW2 = 3, ## 底盘
+	DISCARD = 4, ## 小测
+	STEAL = 5, ## 融侨楼废墟
+	PEACH_GARDEN = 6, ## 桃园结义
+	BORROW_SWORD = 7, ## 借刀杀人
+	NULLIFICATION = 8, ## 无懈可击
+	HARVEST = 9, ## 家委会（五谷丰登）
+	INDULGENCE = 10, ## 音乐（乐不思蜀）
+	LIGHTNING = 11, ## 直升机（闪电）
+}
+
+enum EquipKind {
+	WEAPON = 0, ## 武器
+	ARMOR = 1, ## 防具
+	HORSE_PLUS = 2, ## +1 马
+	HORSE_MINUS = 3, ## -1 马
+}
+
+const DECK_SIZE := 115
+
+const SUIT_CN := ["黑桃", "红桃", "梅花", "方块"] ## 下标与 Suit 枚举一致
+const TYPE_CN := {CardType.BASIC: "基本牌", CardType.STRATAGEM: "锦囊牌",
+		CardType.EQUIPMENT: "装备牌"}
+
+## 花色 → 颜色。红桃/方块为红色，黑桃/梅花为黑色。
+static func suit_color(suit: int) -> String:
+	if suit == Suit.HEARTS or suit == Suit.DIAMONDS:
+		return "red"
+	return "black"
+
+
+static func suit_name(suit: int) -> String:
+	return String(SUIT_CN[suit]) if suit >= 0 and suit < SUIT_CN.size() else "?"
+
+
+static func rank_label(number: int) -> String:
+	if number == 1:
+		return "A"
+	return String({11: "J", 12: "Q", 13: "K"}.get(number, str(number)))
+
+
+## 构造完整牌堆（115 张），card_id 按加入顺序从 0 递增。
+static func create_deck() -> Array[Dictionary]:
+	var deck: Array[Dictionary] = []
+
+	_append_attacks(deck)
+	_append_dodges(deck)
+	_append_peaches(deck)
+	_append_stratagems(deck)
+	_append_equipment(deck)
+
+	assert(deck.size() == DECK_SIZE, "牌堆数量应为 %d，实际为 %d" % [DECK_SIZE, deck.size()])
+	return deck
+
+
+## 26 张【肘】，与 game.py 的 attack_numbers / attack_suits 完全一致。
+static func _append_attacks(deck: Array[Dictionary]) -> void:
+	var attack_numbers: Array[int] = [
+		8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+		2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
+	]
+	var attack_suits: Array[int] = []
+	_repeat_suit(Suit.SPADES, 7, attack_suits)
+	_repeat_suit(Suit.CLUBS, 7, attack_suits)
+	_repeat_suit(Suit.HEARTS, 3, attack_suits)
+	_repeat_suit(Suit.DIAMONDS, 3, attack_suits)
+	_repeat_suit(Suit.SPADES, 3, attack_suits)
+	_repeat_suit(Suit.CLUBS, 3, attack_suits)
+
+	for i in attack_numbers.size():
+		_add_card(deck, attack_suits[i], attack_numbers[i], CardType.BASIC, BasicKind.ATTACK, "肘", 0)
+
+
+## 22 张【闪】：红桃 2-12 共 11 张，方块 K、2-11 共 11 张。
+static func _append_dodges(deck: Array[Dictionary]) -> void:
+	var dodge_numbers: Array[int] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+	for i in dodge_numbers.size():
+		var suit: int = Suit.HEARTS if i < 11 else Suit.DIAMONDS
+		_add_card(deck, suit, dodge_numbers[i], CardType.BASIC, BasicKind.DODGE, "闪", 0)
+
+
+## 14 张【大台北】：红桃 3,4,6,8,9,10,J 与 方块 2-8。
+static func _append_peaches(deck: Array[Dictionary]) -> void:
+	var peach_numbers: Array[int] = [3, 4, 6, 8, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8]
+	for i in peach_numbers.size():
+		var suit: int = Suit.HEARTS if i < 7 else Suit.DIAMONDS
+		_add_card(deck, suit, peach_numbers[i], CardType.BASIC, BasicKind.PEACH, "大台北", 0)
+
+
+## 33 张锦囊牌。
+static func _append_stratagems(deck: Array[Dictionary]) -> void:
+	# 垫脚 x3
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.DUEL, "垫脚", [
+		[Suit.SPADES, 7], [Suit.CLUBS, 8], [Suit.DIAMONDS, 9]
+	])
+	# 跑操 x2
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.BARBARIAN, "跑操", [
+		[Suit.SPADES, 10], [Suit.CLUBS, 11]
+	])
+	# 月考 x1
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.ARCHERY, "月考", [
+		[Suit.HEARTS, 12]
+	])
+	# 底盘 x4
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.DRAW2, "底盘", [
+		[Suit.HEARTS, 3], [Suit.HEARTS, 4], [Suit.HEARTS, 5], [Suit.HEARTS, 6]
+	])
+	# 小测 x5
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.DISCARD, "小测", [
+		[Suit.SPADES, 3], [Suit.CLUBS, 4], [Suit.DIAMONDS, 5], [Suit.SPADES, 6], [Suit.CLUBS, 7]
+	])
+	# 融侨楼废墟 x4
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.STEAL, "融侨楼废墟", [
+		[Suit.SPADES, 5], [Suit.CLUBS, 6], [Suit.DIAMONDS, 7], [Suit.SPADES, 8]
+	])
+	# 桃园结义 x1
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.PEACH_GARDEN, "桃园结义", [
+		[Suit.HEARTS, 7]
+	])
+	# 借刀杀人 x2
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.BORROW_SWORD, "借刀杀人", [
+		[Suit.DIAMONDS, 8], [Suit.CLUBS, 9]
+	])
+	# 无懈可击 x4
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.NULLIFICATION, "无懈可击", [
+		[Suit.SPADES, 10], [Suit.CLUBS, 11], [Suit.SPADES, 12], [Suit.CLUBS, 13]
+	])
+	# 家委会 x2（五谷丰登）
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.HARVEST, "家委会", [
+		[Suit.HEARTS, 3], [Suit.HEARTS, 4]
+	])
+	# 音乐 x3（乐不思蜀，延时锦囊）
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.INDULGENCE, "音乐", [
+		[Suit.SPADES, 6], [Suit.HEARTS, 6], [Suit.CLUBS, 6]
+	])
+	# 直升机 x2（闪电，延时锦囊）
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.LIGHTNING, "直升机", [
+		[Suit.SPADES, 1], [Suit.CLUBS, 2]
+	])
+
+
+## 20 张装备牌：武器 10 + 防具 4 + +1 马 3 + -1 马 3。
+static func _append_equipment(deck: Array[Dictionary]) -> void:
+	# 武器：[名称, 攻击范围, 花色, 点数]
+	var weapons := [
+		["青龙偃月刀", 3, Suit.SPADES, 5],
+		["雌雄双股剑", 2, Suit.SPADES, 2],
+		["寒冰剑", 2, Suit.SPADES, 3],
+		["青釭剑", 2, Suit.SPADES, 6],
+		["贯石斧", 3, Suit.DIAMONDS, 5],
+		["诸葛连弩", 1, Suit.CLUBS, 2],
+		["丈八蛇矛", 3, Suit.SPADES, 11],
+		["方天画戟", 4, Suit.DIAMONDS, 11],
+		["麒麟弓", 5, Suit.HEARTS, 5],
+		["朱雀羽扇", 4, Suit.DIAMONDS, 12],
+	]
+	for weapon in weapons:
+		_add_card(deck, int(weapon[2]), int(weapon[3]), CardType.EQUIPMENT, EquipKind.WEAPON,
+				String(weapon[0]), int(weapon[1]))
+
+	# 防具：[名称, 花色, 点数]
+	var armors := [
+		["八卦阵", Suit.SPADES, 2],
+		["仁王盾", Suit.CLUBS, 3],
+		["藤甲", Suit.SPADES, 4],
+		["白银狮子", Suit.CLUBS, 12],
+	]
+	for armor in armors:
+		_add_card(deck, int(armor[1]), int(armor[2]), CardType.EQUIPMENT, EquipKind.ARMOR,
+				String(armor[0]), 0)
+
+	# +1 马
+	var horses_plus := [
+		["绝影", Suit.CLUBS, 5],
+		["爪黄飞电", Suit.SPADES, 9],
+		["的卢", Suit.DIAMONDS, 13],
+	]
+	for horse in horses_plus:
+		_add_card(deck, int(horse[1]), int(horse[2]), CardType.EQUIPMENT, EquipKind.HORSE_PLUS,
+				String(horse[0]), 0)
+
+	# -1 马
+	var horses_minus := [
+		["赤兔", Suit.HEARTS, 5],
+		["大宛", Suit.SPADES, 13],
+		["紫骍", Suit.DIAMONDS, 10],
+	]
+	for horse in horses_minus:
+		_add_card(deck, int(horse[1]), int(horse[2]), CardType.EQUIPMENT, EquipKind.HORSE_MINUS,
+				String(horse[0]), 0)
+
+
+static func _add_pairs(
+		deck: Array[Dictionary],
+		card_type: int,
+		kind: int,
+		card_name: String,
+		pairs: Array) -> void:
+	for pair in pairs:
+		_add_card(deck, int(pair[0]), int(pair[1]), card_type, kind, card_name, 0)
+
+
+static func _repeat_suit(suit: int, count: int, out: Array[int]) -> void:
+	for _i in count:
+		out.append(suit)
+
+
+static func _add_card(
+		deck: Array[Dictionary],
+		suit: int,
+		number: int,
+		card_type: int,
+		kind: int,
+		card_name: String,
+		attack_range: int) -> void:
+	deck.append({
+		"card_id": deck.size(),
+		"suit": suit,
+		"number": number,
+		"card_type": card_type,
+		"kind": kind,
+		"name": card_name,
+		"attack_range": attack_range,
+	})
+
+
+## 牌名 -> 规则说明。悬停提示、右键查牌和「牌义」图鉴都读这张表。
+## 移植自 Python 版 game.py 的 CARD_DESC / EQUIP_DESC。
+const CARD_DESC := {
+	"肘": "出牌阶段，对攻击范围内的一名角色使用。目标需打出【闪】，否则受到 1 点伤害。",
+	"闪": "当你成为【肘】的目标时打出，抵消此【肘】。",
+	"大台北": "出牌阶段或有人濒死时使用，回复 1 点体力。",
+	"垫脚": "出牌阶段，对一名其他角色使用。双方轮流打出【肘】，先不出者受到 1 点伤害。",
+	"跑操": "出牌阶段，对所有其他角色使用。每人需打出一张【肘】，否则受到 1 点伤害。",
+	"月考": "出牌阶段，对所有其他角色使用。每人需打出一张【闪】，否则受到 1 点伤害。",
+	"底盘": "出牌阶段，对自己使用。摸两张牌。",
+	"小测": "出牌阶段，对距离 1 以内的一名其他角色使用。弃置其区域里的一张牌。",
+	"融侨楼废墟": "出牌阶段，对距离 1 以内的一名其他角色使用。获得其区域里的一张牌。",
+	"桃园结义": "出牌阶段使用。所有角色各回复 1 点体力（已满者无效）。",
+	"借刀杀人": "出牌阶段，对装备区里有武器的一名其他角色使用。令其对指定目标出【肘】，否则将武器交给你。",
+	"无懈可击": "当一张锦囊牌对一名角色生效前，任何人可打出，抵消该锦囊的效果。",
+	"家委会": "出牌阶段，对所有角色使用。亮出等同存活人数的牌，按行动顺序各选一张。",
+	"音乐": "出牌阶段，对一名其他角色使用，放入其判定区。判定不为梅花则该角色跳过出牌阶段。",
+	"直升机": "出牌阶段，对自己使用，放入判定区。判定为黑桃 2~9 时受 3 点雷电伤害，否则传给下家判定区。",
+	"青龙偃月刀": "攻击范围 3。当你使用的【肘】被【闪】抵消时，你可以立即对该目标再使用一张【肘】。",
+	"雌雄双股剑": "（本版还没做这条特效）攻击范围 2。你使用【肘】指定异性角色为目标后，可令其弃一张牌或让你摸一张牌。",
+	"寒冰剑": "攻击范围 2。当你造成伤害时，可改为弃置目标的两张牌。",
+	"青釭剑": "攻击范围 2。你使用【肘】无视目标的防具。",
+	"贯石斧": "攻击范围 3。当你使用的【肘】被【闪】抵消时，可弃两张牌令此【肘】强制命中。",
+	"诸葛连弩": "攻击范围 1。你使用【肘】无次数限制。",
+	"丈八蛇矛": "攻击范围 3。你可以将两张手牌当【肘】使用或打出。",
+	"方天画戟": "攻击范围 4。当你使用的【肘】是最后一张手牌时，可额外指定至多两个目标。",
+	"麒麟弓": "攻击范围 5。当你使用【肘】对目标造成伤害时，可弃置其装备区里的一匹坐骑。",
+	"朱雀羽扇": "攻击范围 4。你可以将一张普通【肘】当火属性【肘】使用。",
+	"八卦阵": "当你需要打出【闪】时，可进行判定：红色则视为打出了一张【闪】。",
+	"仁王盾": "锁定技，黑色的【肘】对你无效。",
+	"藤甲": "【跑操】【月考】和普通【肘】对你无效；但你受到火焰伤害时 +1。",
+	"白银狮子": "锁定技，当你受到超过 1 点的伤害时，防止多余的伤害；当此牌离开装备区时，你回复 1 点体力。",
+	"绝影": "+1 马。其他角色计算与你的距离时 +1。",
+	"爪黄飞电": "+1 马。其他角色计算与你的距离时 +1。",
+	"的卢": "+1 马。其他角色计算与你的距离时 +1。",
+	"赤兔": "-1 马。你计算与其他角色的距离时 -1。",
+	"大宛": "-1 马。你计算与其他角色的距离时 -1。",
+	"紫骍": "-1 马。你计算与其他角色的距离时 -1。",
+}
+
+## 改名对照：新牌名 → 三国杀原牌名。没改名的牌不在表里。
+## 这套梗名光看字面猜不出牌义（「融侨楼废墟」谁能想到是顺手牵羊），
+## 所以悬停说明、右键查牌、图鉴都要把原名带上。
+const CARD_ORIGIN := {
+	"肘": "杀",
+	"大台北": "桃",
+	"底盘": "无中生有",
+	"融侨楼废墟": "顺手牵羊",
+	"小测": "过河拆桥",
+	"垫脚": "决斗",
+	"跑操": "南蛮入侵",
+	"月考": "万箭齐发",
+	"家委会": "五谷丰登",
+	"音乐": "乐不思蜀",
+	"直升机": "闪电",
+}
+
+
+## 这张牌的原名，没改名返回空串。
+static func origin_of(card_name: String) -> String:
+	return String(CARD_ORIGIN.get(card_name, ""))
+
+
+## 带原名的牌名：「肘（原【杀】）」，没改名的就只剩牌名。
+static func titled(card_name: String) -> String:
+	var origin := origin_of(card_name)
+	return "%s（原【%s】）" % [card_name, origin] if origin != "" else card_name
+
+
+## 这张牌的规则说明，查不到返回占位文案。
+static func desc_of(card_name: String) -> String:
+	return String(CARD_DESC.get(card_name, "无额外说明"))
+
+
+## 悬停/查牌用的完整说明：牌名（原名）+ 花色点数类型 + 规则正文，共三行。
+static func describe(card: Dictionary) -> String:
+	if card.is_empty():
+		return ""
+	var card_name := String(card.get("name", ""))
+	var meta := "%s%s · %s" % [suit_name(int(card.get("suit", 0))),
+			rank_label(int(card.get("number", 1))),
+			String(TYPE_CN.get(int(card.get("card_type", -1)), "牌"))]
+	var range := int(card.get("attack_range", 0))
+	if range > 0:
+		meta += " · 攻击范围 %d" % range
+	return "%s\n%s\n%s" % [titled(card_name), meta, desc_of(card_name)]
+

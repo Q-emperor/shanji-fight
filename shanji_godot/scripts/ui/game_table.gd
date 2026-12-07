@@ -1,0 +1,4309 @@
+extends Control
+
+## 游戏主桌面：玩家栏 + 手牌 + 日志 + 回合横幅 + 响应面板。
+
+const HUMAN_ID := "local_player"
+
+var engine: GameEngine
+var bots: RefCounted          # BotAI，机器人座位的响应与推进都由它代打
+var player_id: String = HUMAN_ID
+var online_mode := false
+## 观战：牌局中途进来的人，看全桌但不落座位、不出牌；界面切成只读，
+## 并在每个正由 AI 代打的位子上挂一个「接管」入口。
+var spectating := false
+
+# 交互状态
+var selected_card_id := -1
+var pending_target_card_ids: Array[int] = []
+var targeting_mode := false
+var _borrow_holder := ""      # 借刀杀人第一步选出的武器持有者
+var _skill_aim := ""          # 正在等待点击目标的主动技（仁德）
+## 【方天画戟】那一张肘可以一次点三个人：攒着名单，点自己才发出去。
+var _halberd_targets: Array[String] = []
+## 从自己手里挑牌的排队状态：【贯石斧】弃两张、弃牌阶段弃若干张都走这一套。
+## need = 引擎要的最多张数（0 = 现在没在挑），kind 认是哪一个问句在用。
+var _hand_pick_need := 0
+var _hand_pick_kind := ""
+var _hand_pick_ids: Array[int] = []
+
+# 节点引用
+var _turn_label: Label
+var _deck_label: Label
+var _hand_box: Control
+var _log_view: RichTextLabel
+var _chat_box: VBoxContainer
+var _chat_view: RichTextLabel
+var _chat_edit: LineEdit
+var _player_rows := {}
+## 桌面那一圈座位牌：pid → SeatBadge，位置和名册行共用一套特效锚点。
+var _seat_badges := {}
+## 每个座位外侧的装备条、内侧的判定条：座位牌只写名字和体力，
+## 装了什么叫牌面，判定区压着谁的延时锦囊，抬头看桌子就知道。
+var _seat_equip := {}
+var _seat_judge := {}
+## 座位环的短半轴与牌高：出牌展示区要靠这两个数算出椭圆内部还剩多高，
+## 不然响应面板一撑开、环被压扁，展示区就会盖到对家那两张牌上。
+var _seat_ry := 0.0
+var _seat_bh := 62.0
+## 正在动手的那一家：座位圈的高光只跟着他，轮到自己时桌布再一起泛暖。
+var _focus_pid := ""
+var _own_hero_box: VBoxContainer
+var _own_hero_key := "?"
+var _response_box: VBoxContainer
+var _hand_info_label: Label
+var _card_info_label: Label
+var _skill_info_label: Label
+## 手牌区本体 + 牌义浮层：浮层靠手牌区上沿定位，自己不在任何容器里。
+var _hand_panel: Control
+var _info_float: PanelContainer
+## 浮层固定宽度：比最长的牌义窄一点，让它折成两三行而不是横穿整块桌面。
+const INFO_FLOAT_W := 392.0
+## 浮层内容与边框的留白：定位时要按同一个数算高度，所以钉成常量。
+const INFO_PAD := Vector2(12, 7)
+var _skill_line_key := ""
+## 正铺着牌义的那张手牌：牌被打出去后要收掉这一行，不然说明会赖在桌上。
+var _card_info_id := -1
+## 「怎么打这张牌」这类操作提示：键是牌的类别，一局之内只发一次。
+var _cast_hint_shown := {}
+var _banner: Label
+var _status_label: Label
+var _skill_buttons := {}
+## 【丈八蛇矛】的入口：只在装了这把武器、又还出得动肘时才露出来，
+## 按钮名压成两个字跟技能按钮一样宽，全名写在浮层和状态行里。
+var _zhangba_btn: Button
+var _end_turn_btn: Button
+## 观战条：只在观战时出现，含「观战中」说明 + 每个托管位子的接管按钮。
+var _spectate_bar: HBoxContainer
+var _spectate_label: Label
+var _takeover_box: HBoxContainer
+var _takeover_sig := ""
+## 「返回主菜单」那颗按钮：观战时要改名成「退出观战」，走的是断开连接那条路。
+var _back_btn: Button
+var _victory_panel: PanelContainer
+## 结算框底下那层整窗遮罩：居中靠它，淡入也归它。
+var _victory_veil: CenterContainer
+var _fx: FxLayer
+var _surface: TableSurface
+var _table_area: Control
+var _deck_pile: CardPile
+var _discard_pile: CardPile
+var _settings_panel: SettingsPanel
+var _codex: CardCodex
+## 暂停：联机读服务器的 pause_state，单机用 _local_paused 顶住机器人节拍。
+var _pause_btn: Button
+var _pause_state := {}
+var _local_paused := false
+var _pause_overlay: Control
+var _pause_title: Label
+var _pause_detail: Label
+var _pause_main_btn: Button
+var _pause_yes_btn: Button
+var _pause_no_btn: Button
+## 当前该被金框圈住的座位，只在 _refresh() 里重算。
+var _mark_pids: Array[String] = []
+
+# 日志行解析：桌面特效全部由引擎日志派生，避免改动引擎。
+var _rx_damage: RegEx
+var _rx_heal: RegEx
+var _rx_use_on: RegEx
+var _rx_use: RegEx
+var _rx_equip: RegEx
+var _rx_play: RegEx
+var _rx_skill: RegEx
+var _rx_death: RegEx
+var _rx_draw: RegEx
+var _rx_discard: RegEx
+var _rx_judge: RegEx
+var _rx_shuffle: RegEx
+
+var _prev_log_lines: Array = []
+var _banner_tween: Tween
+
+# 联机接线
+var _net_bound := false
+var _net_down := false
+var _net_note := ""
+var _online_name := ""
+
+
+func _ready() -> void:
+	_compile_regexes()
+	theme = GameTheme.tooltip_theme()
+	_build_layout()
+	_build_bot_timer()
+	get_window().title = GameTheme.WINDOW_TITLE
+	if online_mode and _online_name != "":
+		get_window().title = "%s · %s" % [GameTheme.WINDOW_TITLE, _online_name]
+	if spectating:
+		get_window().title = "%s · 观战" % GameTheme.WINDOW_TITLE
+	## 先按身份收好界面，再补第一屏：_bind_net 会重放缓存的状态包并画出一整列
+	## 座位行，那时 _apply_mode_ui 再清一次行就等于把自己刚画完的东西扔掉重画。
+	_apply_mode_ui()
+	if online_mode:
+		_bind_net()
+	if engine != null:
+		_refresh()
+		## 开局有可能直接轮到机器人（座位不保证真人在前），那时没有任何真人操作
+		## 会踩到 _after_action，得在这里先推一把节拍器。
+		_kick_bots()
+	## 皮肤改的是静态登记表，重画由 TableSurface/牌堆自己响应，这里只需重建手牌行。
+	var cfg := get_node_or_null("/root/Settings")
+	if cfg != null:
+		cfg.connect("settings_changed", _on_settings_changed)
+	Music.play_track("battle")
+	if OS.get_cmdline_user_args().has("--fxtest"):
+		_dev_fx_check()
+	if OS.get_cmdline_user_args().has("--banner"):
+		_dev_banner()
+	if OS.get_cmdline_user_args().has("--codex"):
+		_on_open_codex()
+	if OS.get_cmdline_user_args().has("--shot"):
+		_dev_screenshot()
+	if OS.get_cmdline_user_args().has("--skin"):
+		_dev_skin()
+
+
+## 开发自检：--skin <桌面>:<牌面> 直接切皮肤，用来看换肤后的桌面截图。
+## 只改内存不改 Settings：走 set_* 会写盘，把玩家自己选的皮肤冲掉。
+func _dev_skin() -> void:
+	var raw := ""
+	var args: Array = OS.get_cmdline_user_args()
+	for i in args.size():
+		if String(args[i]) == "--skin" and i + 1 < args.size():
+			raw = String(args[i + 1])
+	if raw == "":
+		return
+	var parts := raw.split(":", false, 1)
+	if parts.size() < 2:
+		return
+	## 此刻控件还没画第一帧，直接改登记表就全桌生效。
+	Skins.set_current(parts[0], parts[1])
+
+
+func _on_settings_changed(key: String) -> void:
+	if key != "table_skin" and key != "card_skin":
+		return
+	## 桌布和牌堆自己会重画，手牌/牌位是控件树，重建一次才换纸。
+	_refresh()
+
+
+## 开发自检：--shot 等界面稳定后存一张桌面截图再退出，用来核对排版。
+## 配 --gear 会先往装备栏和判定区塞几张牌，好核对四格装备栏的排版。
+## 配 --pile 会往弃牌堆塞牌，用来看堆顶那张牌面画得对不对。
+## 配 --info 会把牌义浮层钉在某一张手牌上方，用来看它压住桌面哪一块。
+func _dev_screenshot() -> void:
+	if OS.get_cmdline_user_args().has("--gear"):
+		_dev_gear()
+	if OS.get_cmdline_user_args().has("--aim"):
+		_dev_aim()
+	if OS.get_cmdline_user_args().has("--pile"):
+		_dev_pile()
+	await get_tree().create_timer(1.8).timeout
+	## 浮层要等布局落定再挂：_ready 那会儿容器还没排过版，
+	## 手牌区的位置还是初始的 (0,0)，量出来的上沿自然对不上。
+	if OS.get_cmdline_user_args().has("--info"):
+		_dev_info_float()
+		await get_tree().create_timer(0.3).timeout
+	var img := get_viewport().get_texture().get_image()
+	var path := "user://table_shot.png"
+	img.save_png(path)
+	print("截图已存 ", OS.get_user_data_dir(), "/table_shot.png")
+	get_tree().quit()
+
+
+func _dev_info_float() -> void:
+	if engine == null:
+		return
+	var me = engine.players.get(player_id)
+	if me == null or me.hand_cards.is_empty():
+		return
+	## 挑最长的那张：说明折几行、会不会盖住邻座，只有长牌义才量得出来。
+	_on_hand_card_hovered(me.hand_cards[me.hand_cards.size() - 1])
+
+
+## 开发自检：--aim 把回合挪到自己手上、塞两张牌并选中【音乐】，
+## 用来看牌堆摞和目标金框在真实布局里的位置关系。
+func _dev_aim() -> void:
+	if engine == null:
+		return
+	var me = engine.players.get(player_id)
+	if me == null:
+		return
+	engine.current_player_id = player_id
+	engine.turn_phase = GameEngine.TurnPhase.PLAY
+	me.hand_cards.append(_dev_card(910, CardData.Suit.SPADES, 7,
+			CardData.CardType.BASIC, "肘", 0))
+	me.hand_cards.append(_dev_card(911, CardData.Suit.HEARTS, 3,
+			CardData.CardType.STRATAGEM, "音乐", 0, CardData.StratagemKind.INDULGENCE))
+	selected_card_id = 911
+	targeting_mode = true
+	_refresh()
+
+
+## 开发自检：--pile 往弃牌堆塞三张牌，堆顶那张是五字的【融侨楼废墟】——
+## 牌名最长、最容易塞不下，它画得开其余那些就都画得开。
+func _dev_pile() -> void:
+	if engine == null:
+		return
+	for i in 2:
+		engine.discard_pile.append(_dev_card(920 + i, CardData.Suit.CLUBS, 12,
+				CardData.CardType.EQUIPMENT, "贯石斧", 3))
+	engine.discard_pile.append(_dev_card(922, CardData.Suit.HEARTS, 9,
+			CardData.CardType.STRATAGEM, "融侨楼废墟", 0, CardData.StratagemKind.STEAL))
+	_refresh()
+
+
+## 只在开发参数下走这条路：正式对局不会碰它。
+func _dev_gear() -> void:
+	if engine == null:
+		return
+	var me = engine.players.get(player_id)
+	if me != null:
+		me.equipment["weapon"] = _dev_card(900, CardData.Suit.SPADES, 5,
+				CardData.CardType.EQUIPMENT, "青龙偃月刀", 3)
+		me.equipment["armor"] = _dev_card(901, CardData.Suit.CLUBS, 2,
+				CardData.CardType.EQUIPMENT, "仁王盾", 0)
+		me.equipment["horse_plus"] = _dev_card(902, CardData.Suit.HEARTS, 13,
+				CardData.CardType.EQUIPMENT, "的卢", 0)
+	for pid in ["bot_0", "bot_1"]:
+		var p = engine.players.get(pid)
+		if p == null:
+			continue
+		p.equipment["weapon"] = _dev_card(903, CardData.Suit.DIAMONDS, 8,
+				CardData.CardType.EQUIPMENT, "朱雀羽扇", 4)
+		p.equipment["horse_minus"] = _dev_card(905, CardData.Suit.SPADES, 7,
+				CardData.CardType.EQUIPMENT, "赤兔", 0)
+		p.judge_area.append(_dev_card(904, CardData.Suit.SPADES, 9,
+				CardData.CardType.STRATAGEM, "音乐", 0, CardData.StratagemKind.INDULGENCE))
+	_refresh()
+
+
+## kind 必须给对：card_tag() 认的是 kind 而不是牌名，塞错 kind 的假牌
+## 会让目标合法性判定走错分支，截图看着像 bug。
+func _dev_card(cid: int, suit: int, number: int, ctype: int, cname: String,
+		ar: int, kind := 0) -> Dictionary:
+	return {"card_id": cid, "suit": suit, "number": number, "card_type": ctype,
+			"kind": kind, "name": cname, "attack_range": ar}
+
+
+func _exit_tree() -> void:
+	_unbind_net()
+
+
+## 开发自检：--fxtest 启动时循环播放一轮桌面特效，便于截图核对。
+func _dev_fx_check() -> void:
+	await get_tree().create_timer(1.2).timeout
+	for i in 4:
+		_fx.show_played("玩家", "肘", "基本")
+		_fx_card("bot_0", "垫脚", "锦囊")
+		_fx_card("bot_1", "赤兔", "装备")
+		_fx.float_number("-2", Color("#ff5252"), _row_top_center("bot_0"))
+		_fx.float_text("【仁德】", GameTheme.GOLD, _row_top_center("bot_1") - Vector2(0, 24))
+		_pulse_seat("bot_2", Color(1.6, 0.5, 0.5))
+		_fx_draw("bot_0", 2)
+		_fx_discard("bot_1", 2)
+		_fx_judge("bot_2", "黑桃 7")
+		_fx_shuffle()
+		await get_tree().create_timer(1.5).timeout
+	get_tree().quit()
+
+
+## 开发自检：--banner 卡在截图前 0.3 秒把横幅重新砸一次，用来看居中和字号。
+func _dev_banner() -> void:
+	await get_tree().create_timer(1.45).timeout
+	_show_turn_banner("▶ 你的回合 ◀", true)
+
+
+## 玩家名不含空格，所以用 \S+ 锁定主语，避免把整句当成名字。
+## 联机时日志来自 Python 服务器，措辞和本引擎差一个「了」字、阵亡行还带 💀 前缀，
+## 所以这些式子都得把「了」写成可选，否则联机桌面演不出飞牌、摸牌和阵亡。
+func _compile_regexes() -> void:
+	_rx_damage = _rx("^(\\S+) 受到 (\\d+) 点伤害")
+	_rx_heal = _rx("^(\\S+).*?回复 ?(\\d+) ?点体力")
+	_rx_use_on = _rx("^(\\S+) 对 (\\S+) 使用了?【(.+?)】")
+	_rx_use = _rx("^(\\S+) 使用了?【(.+?)】")
+	_rx_equip = _rx("^(\\S+) 装备了?【(.+?)】")
+	_rx_play = _rx("^(\\S+)(?: 在【[^】]+】中| )(?:打出|出)了?【(.+?)】")
+	_rx_skill = _rx("^(\\S+) 发动【(.+?)】")
+	_rx_death = _rx("^(?:💀 )?(\\S+) 阵亡")
+	_rx_draw = _rx("^(\\S+) 摸了? ?(\\d+) 张牌")
+	_rx_discard = _rx("^(\\S+) 弃置 (\\d+) 张")
+	_rx_judge = _rx("^(\\S+) 的【(.+?)】判定：(.+)$")
+	_rx_shuffle = _rx("^牌堆已重新洗牌")
+
+
+func _rx(pattern: String) -> RegEx:
+	var re := RegEx.new()
+	re.compile(pattern)
+	return re
+
+
+## 单人模式开局。mode 取 main_menu.MODES 的 key：
+## identity / team_open / team_hidden / brawl。
+## 人数与模式的兼容交给引擎（不足 3 人自动转大乱斗，2V2 只认 4 人局）。
+func setup_single_player(p_name: String, hero_name: String, bot_count: int,
+		mode := "identity") -> void:
+	online_mode = false
+	_local_paused = false
+	_pause_state = {}
+	_cast_hint_shown = {}
+	engine = GameEngine.new()
+	engine.add_player(HUMAN_ID, p_name)
+	for i in bot_count:
+		engine.add_player("bot_%d" % i, "机器人%d" % (i + 1))
+	## 老写法 "team" 还没分明牌/谜底，一律按明牌接：主公 +1 这条老规矩才保得住。
+	var m := "team_open" if mode == "team" else mode
+	engine.start_game({HUMAN_ID: hero_name}, m == "brawl", {},
+			m == "team_open" or m == "team_hidden", m == "team_open")
+	bots = _make_bots()
+
+
+func _make_bots() -> RefCounted:
+	var bot_script := load("res://scripts/core/bot_ai.gd") as GDScript
+	if bot_script == null:
+		return null
+	return bot_script.new(engine, HUMAN_ID)
+
+
+## 联机模式：外部注入已同步的引擎。桌面自己订阅服务器消息。
+## p_spectating=true 时这张桌面是观战席：只读渲染，等谁退位就能接管。
+func setup_online(p_engine: GameEngine, p_player_id: String, p_name := "",
+		p_spectating := false) -> void:
+	online_mode = true
+	spectating = p_spectating
+	_local_paused = false
+	_pause_state = {}
+	engine = p_engine
+	player_id = p_player_id
+	_online_name = p_name
+
+
+# ---------------------------------------------------------------------------
+# 联机消息：服务器是唯一权威，桌面只负责把 your_state 画出来
+# ---------------------------------------------------------------------------
+
+func _bind_net() -> void:
+	if _net_bound or Net == null:
+		return
+	Net.message_received.connect(_on_net_message)
+	Net.connection_changed.connect(_on_net_connection)
+	_net_bound = true
+	## 桌面是延迟挂到树上的，开局那批状态可能整包都赶在订阅之前发完了。
+	## 补一次 Net 缓存的本人状态，手牌才不会一直空着。
+	if spectating:
+		## 观战席没有逐人包，第一屏全靠这份共享状态。
+		if not Net.last_game_state.is_empty():
+			_on_net_message({"type": "game_state", "data": Net.last_game_state})
+	elif not Net.last_your_state.is_empty():
+		_on_net_message({"type": "your_state", "data": Net.last_your_state})
+	## 大厅里聊过的话同样赶在订阅之前，桌面一进来不该是块空白公屏。
+	_fill_chat(Net.last_chat_log)
+
+
+func _unbind_net() -> void:
+	if not _net_bound or Net == null:
+		return
+	if Net.message_received.is_connected(_on_net_message):
+		Net.message_received.disconnect(_on_net_message)
+	if Net.connection_changed.is_connected(_on_net_connection):
+		Net.connection_changed.disconnect(_on_net_connection)
+	_net_bound = false
+
+
+func _on_net_message(msg: Dictionary) -> void:
+	match String(msg.get("type", "")):
+		"game_state":
+			## 观战席看的就是这份全桌共享状态；坐着的人一律以逐人包 your_state 为准，
+			## 这里不收，否则会把本人那行真手牌覆盖成一屏暗牌。
+			if spectating:
+				var net0 := engine as NetEngine
+				var shared: Variant = msg.get("data")
+				if net0 != null and typeof(shared) == TYPE_DICTIONARY:
+					_merge_pause_state(shared)
+					net0.apply_state(shared)
+					_refresh()
+		"took_over":
+			## 接管成功：观战席换成手里这把椅子，从下一帧的 your_state 起就是真人操作。
+			spectating = false
+			var seat := String(msg.get("player_id", player_id))
+			if seat != "":
+				player_id = seat
+			var net1 := engine as NetEngine
+			if net1 != null:
+				net1.my_id = player_id
+			_apply_mode_ui()
+			## 立刻按新身份重画一遍：等下一份 your_state 才有牌面上的一秒钟空档，
+			## 头顶牌位会先立在那儿却是块白板。
+			_refresh()
+			_show_toast("你已接管这个座位，轮到你就能出牌", true)
+		"your_state":
+			var net := engine as NetEngine
+			var data: Variant = msg.get("data")
+			if net != null and typeof(data) == TYPE_DICTIONARY:
+				_merge_pause_state(data)
+				net.apply_state(data)
+				_refresh()
+		"action_result":
+			var res := _as_dict(msg.get("data"))
+			if not bool(res.get("success", false)):
+				_show_toast(String(res.get("message", "这个操作没有被服务器接受")))
+		"player_timeout_act":
+			if String(msg.get("player_id", "")) == player_id:
+				_show_toast("响应超时，服务器已自动代为操作")
+			_net_prompt_seconds = 0
+			_refresh()
+		"prompt_timeout":
+			## 服务器的托管时长：联机牌桌只拿它做显示，到点由服务器替玩家收尾。
+			if String(msg.get("player_id", "")) == player_id:
+				_net_prompt_seconds = int(msg.get("seconds", 0))
+			else:
+				_net_prompt_seconds = 0
+			_refresh()
+		"chat":
+			_append_chat(msg)
+		"chat_log":
+			_fill_chat(_as_array(msg.get("data")))
+		"pause_state":
+			_pause_state = msg
+			_refresh()
+		"pause_notice":
+			_show_toast(String(msg.get("text", "暂停状态有变化")), true)
+		"error":
+			_show_toast(String(msg.get("message", "服务器拒绝了这个操作")))
+		"player_disconnected":
+			## 有人中途退出、座位转交 AI：观战的人这才在牌上看到「托」字和接管入口。
+			if spectating:
+				_show_toast(String(msg.get("text", "有人退出，座位交给 AI 代打")), true)
+		"player_took_over":
+			if spectating and String(msg.get("player_id", "")) != player_id:
+				_show_toast(String(msg.get("text", "有人接管了一个座位")), true)
+		_:
+			## 房间级消息（return_to_lobby / room_closed / kicked）由大厅处理。
+			## 坐着的人一律以 your_state 为准：全桌那份 game_state 不含本人手牌，
+			## 收下来只会把自己那行真牌盖成一排暗牌（所以它只在观战时被用上）。
+			pass
+
+
+func _on_net_connection(connected: bool, text: String) -> void:
+	_net_down = not connected
+	_net_note = text
+	if connected:
+		_show_toast("已重新连接服务器", true)
+	_refresh()
+
+
+func _as_dict(v: Variant) -> Dictionary:
+	return v if typeof(v) == TYPE_DICTIONARY else {}
+
+
+func _as_array(v: Variant) -> Array:
+	return v if typeof(v) == TYPE_ARRAY else []
+
+
+# ---------------------------------------------------------------------------
+# 布局
+# ---------------------------------------------------------------------------
+
+func _build_layout() -> void:
+	var bg := ColorRect.new()
+	bg.color = GameTheme.BG
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+
+	var root := MarginContainer.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for m in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+		root.add_theme_constant_override(m, 10)
+	add_child(root)
+
+	var main := HBoxContainer.new()
+	main.add_theme_constant_override("separation", 10)
+	root.add_child(main)
+
+	main.add_child(_build_player_panel())
+
+	var center := VBoxContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.add_theme_constant_override("separation", 8)
+	main.add_child(center)
+
+	center.add_child(_build_top_bar())
+	center.add_child(_build_table_area())
+	center.add_child(_build_hand_area())
+
+	main.add_child(_build_log_panel())
+
+	# 特效层最后加入：盖住整块桌面，但忽略鼠标，不参与任何布局。
+	_fx = FxLayer.new()
+	add_child(_fx)
+	_build_banner()
+	_build_card_float()
+	_surface.resized.connect(_sync_fx_area)
+	_sync_fx_area.call_deferred()
+
+
+## 悬停手牌时的即时牌义：一块浮在桌面上的小牌，不属于任何容器。
+## 改过名的牌（肘 / 大台北 / 融侨楼废墟…）光看牌面猜不出用途，鼠标一停就得讲清楚；
+## 但原生 tooltip 要等半秒，而写在布局里的版本会把手牌面板一撑一缩。
+## 浮层两个毛病都没有：立刻出现，且桌面一寸不动。
+func _build_card_float() -> void:
+	var panel := GameTheme.make_panel(Color("#0b111cf2"), 6)
+	panel.name = "CardInfoFloat"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if box != null:
+		box.content_margin_left = int(INFO_PAD.x)
+		box.content_margin_right = int(INFO_PAD.x)
+		box.content_margin_top = int(INFO_PAD.y)
+		box.content_margin_bottom = int(INFO_PAD.y)
+	## 宽度写死：不写死的话每张牌的文字长短不同，框子跟着忽宽忽窄。
+	panel.custom_minimum_size = Vector2(INFO_FLOAT_W, 0)
+
+	_card_info_label = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD)
+	_card_info_label.name = "CardInfo"
+	_card_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(_card_info_label)
+	## 整块板子跟着内容显隐：只藏里面那行字的话，桌面上会留一条空底板的黑杠。
+	panel.visible = false
+	add_child(panel)
+	_info_float = panel
+
+
+## 底边贴着手牌区上沿、横向居中：往上长只压到桌布，
+## 眼睛从牌移到说明只需要抬一点点。
+func _place_card_float() -> void:
+	if _info_float == null or _hand_panel == null:
+		return
+	## 自动换行的 Label 按「自己当前的宽度」算要几行：浮层刚显示时它还没排过版，
+	## 宽度是 0，于是报出几百像素的假高度。这块板子又不在任何容器里，被撑大之后
+	## 没人替它缩，屏幕上就留下一块盖住半张桌子的空底板。先把真正的排版宽度喂给它，
+	## 再按最小尺寸收一次，高度才是这一张牌真正要的那几行。
+	_card_info_label.size = Vector2(INFO_FLOAT_W - INFO_PAD.x * 2.0, _card_info_label.size.y)
+	_info_float.reset_size()
+	var h := _info_float.size.y
+	var hand_top := make_canvas_position_local(_hand_panel.global_position).y
+	var x := clampf(roundf((size.x - INFO_FLOAT_W) / 2.0), 8.0,
+			maxf(8.0, size.x - INFO_FLOAT_W - 8.0))
+	_info_float.position = Vector2(x, roundf(hand_top - h - 6.0))
+
+
+## 回合横幅铺满整块界面：桌布只占中间一块，「屏幕正中」的大字必须挂在根控件上，
+## 靠文本自身居中，不参与任何容器排版。
+func _build_banner() -> void:
+	_banner = GameTheme.label("", 34, GameTheme.GOLD)
+	_banner.name = "TurnBanner"
+	_banner.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.82))
+	_banner.add_theme_constant_override("shadow_offset_x", 2)
+	_banner.add_theme_constant_override("shadow_offset_y", 2)
+	_banner.modulate.a = 0.0
+	add_child(_banner)
+
+
+## 顶栏只放信息。按钮放在手牌行右侧：一来离手牌更近，
+## 二来避免「标签 + 三个按钮」的最小宽度之和把右侧日志面板挤出窗口。
+func _build_top_bar() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.custom_minimum_size = Vector2(440, 34)
+
+	# 标签一律不换行：autowrap 会把最小高度撑成多行，
+	# 连带把同一 HBox 里的控件拉变形。
+	_turn_label = _bar_label("", GameTheme.FONT_SIZE_HERO, GameTheme.TEXT, 190)
+	_turn_label.size_flags_stretch_ratio = 3.0
+	row.add_child(_turn_label)
+
+	_deck_label = _bar_label("", GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM, 110)
+	_deck_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	row.add_child(_deck_label)
+
+	_status_label = _bar_label("", GameTheme.FONT_SIZE_BODY, GameTheme.GOLD, 150)
+	_status_label.size_flags_stretch_ratio = 2.0
+	row.add_child(_status_label)
+	return row
+
+
+## 操作按钮行：主动技 + 结束回合 + 返回主菜单。
+## h_pad 从默认的 22 收到 12（主按钮 16）：这一排七个按钮各带 44 像素的横向留白，
+## 加起来 648，比中央列能拿到的 660 只少 12 —— 整张桌面就这么点余量，
+## 再宽一点右侧日志面板就被顶出窗口（全屏被遮挡的实际出处）。
+## 按钮高度维持 34，缩的只是字两侧的空，点击区域够用。
+func _build_action_buttons() -> HBoxContainer:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+
+	for s in _active_skills():
+		var btn := GameTheme.make_button("【%s】" % s, GameTheme.ACCENT2,
+				GameTheme.FONT_SIZE_SMALL, 12)
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn.custom_minimum_size = Vector2(0, 34)
+		btn.pressed.connect(_on_skill_pressed.bind(s))
+		box.add_child(btn)
+		_skill_buttons[s] = btn
+
+	## 武器主动技：装了【丈八蛇矛】才可能用得上，默认收起，由 _update_top_bar
+	## 每回合现决定露不露——用不上的按钮摆在操作排里，就是把能按的挤窄。
+	_zhangba_btn = GameTheme.make_button("【蛇矛】", GameTheme.ACCENT2,
+			GameTheme.FONT_SIZE_SMALL, 12)
+	_zhangba_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_zhangba_btn.custom_minimum_size = Vector2(0, 34)
+	_zhangba_btn.tooltip_text = "【丈八蛇矛】：点两张手牌，再点目标，把它们当一张【肘】打出"
+	_zhangba_btn.visible = false
+	_zhangba_btn.pressed.connect(_on_zhangba_pressed)
+	box.add_child(_zhangba_btn)
+
+	_end_turn_btn = GameTheme.make_button("结束回合", GameTheme.ACCENT,
+			GameTheme.FONT_SIZE_BODY, 16)
+	_end_turn_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_end_turn_btn.custom_minimum_size = Vector2(0, 34)
+	_end_turn_btn.pressed.connect(_on_end_turn)
+	box.add_child(_end_turn_btn)
+
+	_pause_btn = GameTheme.make_button("暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 12)
+	_pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pause_btn.custom_minimum_size = Vector2(0, 34)
+	_pause_btn.tooltip_text = "联机要全房真人点头才暂停，任何一人点继续就恢复；单机直接挂住机器人"
+	_pause_btn.pressed.connect(_on_pause_pressed)
+	box.add_child(_pause_btn)
+
+	var look := GameTheme.make_button("外观", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 12)
+	look.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	look.custom_minimum_size = Vector2(0, 34)
+	look.tooltip_text = "更换桌面与牌面、调节音效和背景音乐"
+	look.pressed.connect(_on_open_settings)
+	box.add_child(look)
+
+	var codex := GameTheme.make_button("牌义", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 12)
+	codex.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	codex.custom_minimum_size = Vector2(0, 34)
+	codex.tooltip_text = "改名对照表和全部卡牌的规则说明"
+	codex.pressed.connect(_on_open_codex)
+	box.add_child(codex)
+
+	var back := GameTheme.make_button("返回主菜单", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL, 12)
+	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	back.custom_minimum_size = Vector2(0, 34)
+	back.pressed.connect(_on_back_to_menu)
+	_back_btn = back
+	box.add_child(back)
+	return box
+
+
+## 观战条：只在观战时可见。左边一句「观战中 · N 人观看」，
+## 右边每个正由 AI 代打的位子挂一颗「接管·某某」按钮（_refresh_takeover 现挂）。
+## 观战席不出牌、不暂停，所以操作按钮整排收起，换成这一条。
+func _build_spectate_bar() -> HBoxContainer:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 8)
+	_spectate_bar = bar
+
+	_spectate_label = GameTheme.label("观战中", GameTheme.FONT_SIZE_BODY, GameTheme.GOLD)
+	_spectate_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.add_child(_spectate_label)
+
+	_takeover_box = HBoxContainer.new()
+	_takeover_box.add_theme_constant_override("separation", 6)
+	bar.add_child(_takeover_box)
+
+	bar.visible = false
+	return bar
+
+
+## 接管按钮按当前托管名单现挂：谁退位就多冒出一颗，接上手就少一颗。
+## 每次刷新都算一遍签名，只有名单变了才重建，免得每帧白烧控件。
+func _refresh_takeover(state: Dictionary) -> void:
+	if _takeover_box == null:
+		return
+	if not spectating:
+		_spectate_label.text = "观战中"
+		return
+	var names := {}
+	for info in _as_array(state.get("players")):
+		var d := info as Dictionary
+		if bool(d.get("ai_controlled", false)) and bool(d.get("is_alive", true)):
+			names[String(d.get("player_id", ""))] = String(d.get("name", "玩家"))
+	var watch := int(state.get("spectators", 0))
+	_spectate_label.text = "观战中 · %d 人观看" % watch if watch > 0 else "观战中"
+	var keys := names.keys()
+	keys.sort()
+	var sig := ",".join(keys)
+	if sig == _takeover_sig:
+		return
+	_takeover_sig = sig
+	GameTheme.clear_children_sync(_takeover_box)
+	for pid in keys:
+		var btn := GameTheme.make_button("接管 · %s" % String(names[pid]),
+				GameTheme.ACCENT, GameTheme.FONT_SIZE_SMALL, 12)
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn.custom_minimum_size = Vector2(0, 34)
+		btn.tooltip_text = "%s 中途退出，位子正由 AI 代打；点这里接手继续打" % String(names[pid])
+		btn.pressed.connect(_on_take_over_pressed.bind(String(pid)))
+		_takeover_box.add_child(btn)
+
+
+func _on_take_over_pressed(seat: String) -> void:
+	if Net != null:
+		Net.take_over(seat)
+
+
+## 观战 / 上桌两套界面之间切换：坐着的走操作按钮，观战的走观战条。
+## 只在开局和接管成功两个时刻调用一次，具体接管按钮由 _refresh_takeover 现挂。
+func _apply_mode_ui() -> void:
+	var actions := not spectating
+	if _end_turn_btn != null:
+		_end_turn_btn.visible = actions
+	if _pause_btn != null:
+		_pause_btn.visible = actions
+	for s in _skill_buttons:
+		var b := _skill_buttons[s] as Button
+		if b != null:
+			b.visible = actions
+	if _spectate_bar != null:
+		_spectate_bar.visible = spectating
+	if _back_btn != null:
+		_back_btn.text = "退出观战" if spectating else "返回主菜单"
+	## 观战席没有「我自己」这块牌位：全桌的人都当普通座位行画。
+	if _own_hero_box != null:
+		_own_hero_box.visible = not spectating
+	## 接管后本人座位号变了：观战时那一整列座位行里含「自己」这一行，
+	## 现在它该并进头顶牌位。清掉旧的行，让 _update_players 按新身份重画一遍，
+	## 免得左边既有一行「自己」又有一块「自己」的牌位。
+	if _player_rows.has("list"):
+		var list_node = _player_rows["list"]
+		for key in _player_rows.keys():
+			if key == "list":
+				continue
+			var node = _player_rows[key]
+			if node is Control and node != _own_hero_box:
+				(node as Control).queue_free()
+		_player_rows = {"list": list_node}
+		_takeover_sig = ""
+
+
+func _on_open_settings() -> void:
+	if is_instance_valid(_settings_panel):
+		return
+	_settings_panel = SettingsPanel.popup(self)
+	_settings_panel.closed.connect(func(): _settings_panel = null)
+
+
+func _on_open_codex() -> void:
+	if is_instance_valid(_codex):
+		return
+	_codex = CardCodex.popup(self)
+	_codex.closed.connect(func(): _codex = null)
+
+
+# ---------------------------------------------------------------------------
+# 暂停
+# ---------------------------------------------------------------------------
+
+## 状态包里的暂停信息并进来：断线重连只补得到 your_state，
+## 停没停、谁发起的、还欠谁一票，都得跟着这一包回来。
+func _merge_pause_state(data: Dictionary) -> void:
+	var vote: Variant = data.get("pause_vote")
+	if typeof(vote) == TYPE_DICTIONARY and not (vote as Dictionary).is_empty():
+		_pause_state = (vote as Dictionary).duplicate(true)
+		return
+	_pause_state["paused"] = bool(data.get("paused", false))
+	var prop := String(data.get("pause_proposer", ""))
+	if prop != "":
+		_pause_state["proposer"] = prop
+	elif not _is_paused():
+		## 没人发起就把残留票数抹掉：按钮不该挂在桌上等一张已经不存在的票。
+		_pause_state["proposer"] = ""
+		_pause_state["waiting"] = []
+
+
+## 单机自己挂住；联机交给服务器裁决——在线真人全票才停，任何一人点继续就恢复。
+func _on_pause_pressed() -> void:
+	Sfx.play("click")
+	if not online_mode:
+		_local_paused = not _local_paused
+		if _local_paused:
+			if _bot_timer != null:
+				_bot_timer.stop()
+			_show_toast("已暂停，机器人和倒计时都停住")
+			_refresh()
+		else:
+			_show_toast("牌局继续")
+			## 暂停时把节拍器掐停了，恢复得自己再踹一脚：
+			## 不然停在机器人回合上时没人接手，桌子就永远卡在那一帧。
+			_after_action()
+		return
+	if Net == null or not Net.is_connected:
+		_show_toast("还没连上服务器，暂时发不出暂停请求")
+		return
+	Net.send({"type": "pause_resume"} if _is_paused() else {"type": "pause_request"})
+
+
+func _is_paused() -> bool:
+	return bool(_pause_state.get("paused", false)) if online_mode else _local_paused
+
+
+## 别人发起了暂停、这张票还欠着我。
+func _pause_vote_pending() -> bool:
+	if not online_mode or _is_paused():
+		return false
+	if String(_pause_state.get("proposer", "")) == "":
+		return false
+	return player_id in _as_array(_pause_state.get("waiting", []))
+
+
+func _send_pause_vote(accept: bool) -> void:
+	Sfx.play("click")
+	if Net != null:
+		Net.send({"type": "pause_vote", "accept": accept})
+
+
+## 遮罩盖住整张桌子：暂停时点不到牌也点不到按钮，免得手快把牌打出去。
+func _update_pause_overlay() -> void:
+	if _pause_btn != null:
+		_pause_btn.text = "继续" if _is_paused() else "暂停"
+	var voting := _pause_vote_pending()
+	if not _is_paused() and not voting:
+		if is_instance_valid(_pause_overlay):
+			_pause_overlay.queue_free()
+		_pause_overlay = null
+		return
+	if not is_instance_valid(_pause_overlay):
+		_pause_overlay = _build_pause_overlay()
+		add_child(_pause_overlay)
+
+	if _is_paused():
+		var who := String(_pause_state.get("proposer_name", ""))
+		_pause_title.text = "牌局已暂停"
+		_pause_detail.text = "单机暂停：机器人与倒计时都停住" \
+				if not online_mode else ("%s 发起，全房同意" % who if who != "" else "全房同意，牌局暂停")
+		_pause_main_btn.visible = true
+		_pause_yes_btn.visible = false
+		_pause_no_btn.visible = false
+	else:
+		var name2 := String(_pause_state.get("proposer_name", "有人"))
+		_pause_title.text = "%s 请求暂停" % name2
+		_pause_detail.text = "要全房在线玩家都同意才停得下来（%d/%d）" \
+				% [int(_pause_state.get("voted", 0)), int(_pause_state.get("total", 1))]
+		_pause_main_btn.visible = false
+		_pause_yes_btn.visible = true
+		_pause_no_btn.visible = true
+
+
+func _build_pause_overlay() -> Control:
+	var shade := ColorRect.new()
+	shade.name = "PauseOverlay"
+	shade.color = Color(0.02, 0.02, 0.05, 0.74)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.add_child(center)
+
+	var shell := GameTheme.make_panel(GameTheme.PANEL, 12)
+	center.add_child(shell)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	box.custom_minimum_size = Vector2(380, 0)
+	shell.add_child(box)
+
+	_pause_title = GameTheme.label("", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
+	_pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_pause_title)
+
+	_pause_detail = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_pause_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_pause_detail.custom_minimum_size = Vector2(340, 0)
+	box.add_child(_pause_detail)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+
+	_pause_main_btn = GameTheme.make_button("继续牌局", GameTheme.ACCENT, GameTheme.FONT_SIZE_BODY)
+	_pause_main_btn.pressed.connect(_on_pause_pressed)
+	row.add_child(_pause_main_btn)
+
+	_pause_yes_btn = GameTheme.make_button("同意暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
+	_pause_yes_btn.pressed.connect(func(): _send_pause_vote(true))
+	row.add_child(_pause_yes_btn)
+
+	_pause_no_btn = GameTheme.make_button("不同意", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
+	_pause_no_btn.pressed.connect(func(): _send_pause_vote(false))
+	row.add_child(_pause_no_btn)
+	return shade
+
+
+## 顶栏标签：固定最小宽度 + 单行裁剪，保证窗口再窄也不会把按钮挤变形。
+func _bar_label(text: String, size_px: int, color: Color, min_w: int) -> Label:
+	var lbl := GameTheme.label(text, size_px, color)
+	lbl.custom_minimum_size = Vector2(min_w, 0)
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.clip_text = true
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return lbl
+
+
+func _build_table_area() -> Control:
+	var wrap := Control.new()
+	wrap.name = "TableArea"
+	wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	wrap.custom_minimum_size = Vector2(0, 190)
+	wrap.clip_contents = true
+	_table_area = wrap
+
+	_surface = TableSurface.new()
+	_surface.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wrap.add_child(_surface)
+
+	## 牌堆与弃牌堆贴在桌布左下角：离手牌区近，又不压住中央的出牌展示区。
+	_deck_pile = CardPile.new()
+	_deck_pile.name = "DeckPile"
+	_discard_pile = CardPile.new()
+	_discard_pile.name = "DiscardPile"
+	## 弃牌堆要把堆顶画成一张能读出来的牌，先放大再排锚位。
+	_discard_pile.make_face_up()
+	_anchor_bottom_left(_deck_pile, 14.0)
+	_anchor_bottom_left(_discard_pile, 14.0 + _deck_pile.custom_minimum_size.x + 16.0)
+	wrap.add_child(_deck_pile)
+	wrap.add_child(_discard_pile)
+	return wrap
+
+
+## 把控件钉在父控件左下角，横向偏移 x，四周留 10px。
+## TableArea 不是容器，锚点就是它唯一的定位手段。
+func _anchor_bottom_left(node: Control, x: float) -> void:
+	node.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	node.offset_left = x
+	node.offset_right = x + node.custom_minimum_size.x
+	node.offset_bottom = -10.0
+	node.offset_top = -10.0 - node.custom_minimum_size.y
+
+
+## 出牌展示区跟随桌面尺寸：水平居中、贴顶。
+func _sync_fx_area() -> void:
+	if _fx == null or _surface == null:
+		return
+	## 先把座位环量出来：展示区的高度是从环内部剩下的那点空间里算的。
+	_layout_seat_badges()
+	var tl := _fx_local(_surface.global_position)
+	var br := _fx_local(_surface.global_position + _surface.size)
+	var width := clampf((br.x - tl.x) * 0.42, 220.0, 320.0)
+	## 出牌展示区挪到桌布正中：上沿那一圈现在归座位牌用。
+	## 对家两张牌挂在环上 0.866 个短半轴的位置（它们最靠近中央），真人牌位在正下方
+	## 占满一个短半轴，两头各让出半张牌高，中间这段才是展示区能占的地盘。
+	var room := (_seat_ry * 1.866 - _seat_bh) if _seat_ry > 0.0 else 150.0
+	var height := clampf(room, 64.0, 150.0)
+	_fx.place_plaques((tl.x + br.x) / 2.0, (tl.y + br.y) / 2.0 - height * 0.5, width, height)
+	## 窗口一改尺寸，浮层和手牌区的相对位置就偏了，跟着重摆一次。
+	_place_card_float()
+
+
+func _build_player_panel() -> Control:
+	var panel := GameTheme.make_panel(GameTheme.CARD_BG)
+	## 300：座位行要横着摆下四格装备栏（4×47 + 间隔 = 194），
+	## 加上左边牌位列（立绘 + 技能角标 ≈ 56）和留白，比纯文字时代宽了一截。
+	panel.custom_minimum_size = Vector2(300, 0)
+
+	var sb := panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		## 五张座位 + 本人牌位要在 720 高的窗口里全露出来，留白只能抠着给。
+		sb.content_margin_top = 6
+		sb.content_margin_bottom = 6
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	panel.add_child(box)
+
+	## 「玩家」标题由 _rebuild_own_hero() 一并发出来：本人有武将时，
+	## 这里换成一块更大的立绘 + 皮肤按钮，没有立绘时它就只是一行标题。
+	## 这块牌位同时充当本人的座位：点它等于点自己的座位行
+	## （直升机这类自残锦囊要靠它落到自己头上）。
+	_own_hero_box = VBoxContainer.new()
+	_own_hero_box.name = "OwnPlaque"
+	_own_hero_box.add_theme_constant_override("separation", 3)
+	_own_hero_box.mouse_filter = Control.MOUSE_FILTER_STOP
+	## 用 lambda 现读 player_id：接管成功后本人座位号会从观战 id 换成椅子 id，
+	## bind 当初捕获的是建桌那一刻的旧值，不这样改就会把自残锦囊打到空气上。
+	_own_hero_box.gui_input.connect(func(e: InputEvent): _on_player_row_clicked(e, player_id))
+	box.add_child(_own_hero_box)
+	_rebuild_own_hero("", {}, {})
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 4)
+	scroll.add_child(list)
+	_player_rows["list"] = list
+	return panel
+
+
+func _build_hand_area() -> Control:
+	var panel := GameTheme.make_panel(GameTheme.CARD_BG)
+	panel.custom_minimum_size = Vector2(0, 140)
+	_hand_panel = panel
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	panel.add_child(box)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	box.add_child(header)
+
+	var hand_info := GameTheme.label("手牌 0 / 上限 0", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	hand_info.name = "HandInfo"
+	## 个数和上限是每帧都要读的数字，不给它省略号：这一格被切成「上限…」就等于没显示。
+	_hand_info_label = hand_info
+	header.add_child(hand_info)
+
+	## 后半句是入门提示，看一遍就会了，让它先被省略号吃掉。
+	## 整行不裁字的话它的最小宽度会把手牌面板撑到 750 宽，中央列跟着一起撑，
+	## 右侧日志面板被挤出窗口 —— 全屏时看到的是日志最后一列字被切掉。
+	var hint := GameTheme.label("先点牌，再点人",
+			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	hint.name = "HandHint"
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.clip_text = true
+	hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	header.add_child(hint)
+
+	header.add_child(_build_action_buttons())
+	header.add_child(_build_spectate_bar())
+
+	## 牌义不在这里：它挂在 _build_card_float() 那块浮层上。
+	## 塞进这条 VBox 的话，鼠标每扫过一张牌就多出一行，
+	## 整个手牌面板被顶高一截、桌上所有控件跟着重排，看着像在抖。
+
+	## 技能正文铺在手牌区这一整行：座位栏只有 ~200px，说明写不全；
+	## 这里横向有几百像素，能把「【仁德】出牌阶段…」一次摆平。
+	## 一局里只在换将时改一次，不会跟着悬停抖，留在布局里。
+	_skill_info_label = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_skill_info_label.name = "SkillInfo"
+	_skill_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_skill_info_label.visible = false
+	box.add_child(_skill_info_label)
+
+	_response_box = VBoxContainer.new()
+	_response_box.add_theme_constant_override("separation", 6)
+	box.add_child(_response_box)
+
+	var clip := Control.new()
+	clip.custom_minimum_size = Vector2(0, GameTheme.CARD_H + 16)
+	clip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(clip)
+
+	_hand_box = Control.new()
+	_hand_box.name = "HandBox"
+	_hand_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hand_box.resized.connect(_layout_hand)
+	clip.add_child(_hand_box)
+	return panel
+
+
+func _build_log_panel() -> Control:
+	var panel := GameTheme.make_panel(GameTheme.CARD_BG)
+	panel.custom_minimum_size = Vector2(280, 0)
+
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+	box.add_child(GameTheme.label("游戏日志", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD))
+
+	_log_view = RichTextLabel.new()
+	_log_view.bbcode_enabled = true
+	_log_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log_view.scroll_following = true
+	_log_view.add_theme_font_size_override("normal_font_size", GameTheme.FONT_SIZE_SMALL)
+	box.add_child(_log_view)
+	box.add_child(_build_chat_block())
+	return panel
+
+
+## 牌桌公屏：说话不用退出对局回大厅。联机才有意义，单机那块直接收掉——
+## 机器人不会接话，留个空输入框只会让人以为能打字聊天。
+func _build_chat_block() -> Control:
+	_chat_box = VBoxContainer.new()
+	_chat_box.name = "ChatBox"
+	_chat_box.add_theme_constant_override("separation", 4)
+	_chat_box.custom_minimum_size = Vector2(0, 150)
+	_chat_box.visible = online_mode
+	_chat_box.add_child(GameTheme.label("房间聊天", GameTheme.FONT_SIZE_BODY, GameTheme.GOLD))
+
+	_chat_view = RichTextLabel.new()
+	_chat_view.bbcode_enabled = true
+	_chat_view.scroll_following = true
+	_chat_view.custom_minimum_size = Vector2(0, 92)
+	_chat_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_chat_view.add_theme_font_size_override("normal_font_size", GameTheme.FONT_SIZE_SMALL)
+	_chat_box.add_child(_chat_view)
+
+	_chat_edit = GameTheme.make_input("说点什么，回车发送", "")
+	_chat_edit.max_length = 120
+	_chat_edit.text_submitted.connect(_on_chat_submitted)
+	_chat_box.add_child(_chat_edit)
+	return _chat_box
+
+
+func _on_chat_submitted(raw: String) -> void:
+	var text := raw.strip_edges()
+	_chat_edit.text = ""
+	if text == "":
+		return
+	if Net == null or not Net.is_connected:
+		_show_toast("还没连上服务器，消息发不出去")
+		return
+	Sfx.play("click")
+	Net.send({"type": "chat", "text": text})
+
+
+## 名字上色、正文原样。自己说的话也走这条路径：服务器把消息原样广播回来，
+## 本地再回显一次就会重复一行。
+func _append_chat(msg: Dictionary) -> void:
+	if _chat_view == null:
+		return
+	_chat_view.push_color(GameTheme.GOLD)
+	_chat_view.add_text("%s：" % String(msg.get("name", "有人")))
+	_chat_view.pop()
+	_chat_view.add_text(String(msg.get("text", "")) + "\n")
+
+
+func _fill_chat(lines: Array) -> void:
+	if _chat_view == null:
+		return
+	_chat_view.clear()
+	for line in lines:
+		if typeof(line) == TYPE_DICTIONARY:
+			_append_chat(line as Dictionary)
+
+
+# ---------------------------------------------------------------------------
+# 刷新
+# ---------------------------------------------------------------------------
+
+func _refresh() -> void:
+	if engine == null:
+		return
+	var state: Dictionary = engine.get_game_state(player_id)
+	if state.is_empty():
+		return
+
+	_update_top_bar(state)
+	## 行动者一确定就把高光和桌布颜色一起定下来：整回合（判定/出牌/弃牌）都算我的，
+	## 不只出牌那一段，否则颜色会在阶段切换时一闪一闪。
+	var playing := int(state.get("phase", 0)) == GameEngine.GamePhase.PLAYING
+	var cur := String(state.get("current_player_id", ""))
+	_set_turn_focus(cur if playing else "", playing and cur == player_id)
+	_update_status_line(state)
+	_update_players(state)
+	_update_own_hero(state)
+	_update_skill_line()
+	## 座位牌要在日志特效之前排好：飞牌、脉冲这些锚点现在就指着桌上的牌子。
+	_update_seat_badges(state)
+	_refresh_takeover(state)
+	_update_hand(state)
+	_update_log(state)
+	_update_response_panel(state)
+	## 放在最后：座位行这时已经重建完，框才量得准。
+	_paint_target_marks(state)
+	_update_pause_overlay()
+	_sync_last_stand_music(state)
+
+	if int(state.get("phase", 0)) == GameEngine.GamePhase.FINISHED:
+		_show_victory(state)
+
+
+## 牌桌打进绝境时换那首绝境歌，循环到这一局打完。
+## 口径在引擎那边（某条阵营线只剩一个活人，或场上只剩两个活人单挑），
+## 而且是全桌同一个布尔值——活着的那位、已经阵亡那一格、观战席一起听到。
+## 这里只看引擎随状态包送来的布尔：单机是本地引擎算的，联机是宿主算的。
+func _sync_last_stand_music(state: Dictionary) -> void:
+	if bool(state.get("last_stand", false)):
+		Music.play_track("last_stand")
+	elif Music.current() == "last_stand":
+		## 打完仗（或人没了）就把常规战斗曲还回来，别让这首歌赖到结算画面之后。
+		Music.play_track("battle")
+
+
+func _update_top_bar(state: Dictionary) -> void:
+	var turn := int(state.get("turn_number", 0))
+	var current := String(state.get("current_player_id", ""))
+	var current_name := _name_of(state, current)
+	var phase_name := String(state.get("turn_phase_name", ""))
+	## 顶栏把 2V2 的两档分开写：明牌/谜底打的是完全不同的牌，
+	## 只标一个 [2V2] 的话，玩家分不清自己这局该不该猜对面主公是谁。
+	var mode_tag := ("[2V2 %s] " % ("明牌" if bool(state.get("team_open", false)) else "谜底")) \
+			if bool(state.get("team_mode", false)) \
+			else ("[大乱斗] " if bool(state.get("brawl_mode", false)) else "")
+
+	var zh_phase := String({"START": "准备阶段", "JUDGE": "判定阶段", "PLAY": "出牌阶段",
+			"DISCARD": "弃牌阶段", "END": "结束阶段"}.get(phase_name, phase_name))
+	_turn_label.text = "%s第 %d 回合 · %s · %s" % [mode_tag, turn, zh_phase, current_name]
+	var deck_n := int(state.get("deck_count", 0))
+	var disc_n := _discard_count(state)
+	_deck_label.text = "牌堆 %d | 弃牌 %d" % [deck_n, disc_n]
+
+	## 顶栏是数字，桌角是牌摞：牌摞会滚动计数并轻弹一下，
+	## 玩家不必盯着文字看也知道牌从哪来、往哪去。
+	if _deck_pile != null:
+		_deck_pile.set_count(deck_n)
+	if _discard_pile != null:
+		_discard_pile.set_count(disc_n)
+		## 本地引擎给完整牌堆，面上那张以它为准；联机只下发数量，
+		## 面上那张改由落牌事件填（_on_card_landed），这里不去盖掉。
+		if not online_mode:
+			_discard_pile.set_top(_top_discard_card(state))
+
+	_end_turn_btn.disabled = not _is_my_play_turn(state) or _has_blocking_pending(state)
+
+	for s in _skill_buttons:
+		(_skill_buttons[s] as Button).disabled = not _is_my_play_turn(state) or _has_blocking_pending(state)
+
+	if _zhangba_btn != null:
+		## 观战席没有座位，get_player 拿不到人，zhangba_ready 直接判 false。
+		_zhangba_btn.visible = engine.zhangba_ready(engine.get_player(player_id))
+
+
+## 本地引擎给出弃牌堆数组，服务器只给数量。
+func _discard_count(state: Dictionary) -> int:
+	if state.has("discard_count"):
+		return int(state.get("discard_count"))
+	return _as_array(state.get("discard_pile")).size()
+
+
+## 弃牌堆面上那张牌：只认本地牌堆数组，服务器不下发内容时留空，
+## 拿旧日志凑一个名字会让人误以为那是堆顶。
+func _top_discard_card(state: Dictionary) -> Dictionary:
+	var pile := _as_array(state.get("discard_pile"))
+	if pile.is_empty():
+		return {}
+	var card := pile[pile.size() - 1] as Dictionary
+	return {} if card == null else card
+
+
+## 顶部提示行：把“现在该做什么”说清楚，避免玩家靠猜。
+func _update_status_line(state: Dictionary) -> void:
+	if _status_label == null:
+		return
+	if _net_down:
+		_status_label.text = "⚠ 已断开服务器（%s），正在自动重连…" % _net_note
+		return
+	if _skill_aim != "":
+		if _skill_aim == GameEngine.ZHANGBA:
+			## 蛇矛吃两张牌：没点齐就催他继续点牌，点齐了才催他点人。
+			var picked := pending_target_card_ids.size()
+			_status_label.text = "【丈八蛇矛】已选 %d/2 张 · %s" % [
+					picked, "点击目标出【肘】" if picked >= 2 else "继续点击手牌"]
+		elif _skill_aim == "反间":
+			_status_label.text = "【反间】交出的牌随机抽 · 点击一名其他角色"
+		else:
+			_status_label.text = "【%s】已选 %d 张，点击玩家送出" % [
+					_skill_aim, pending_target_card_ids.size()]
+		return
+	if selected_card_id >= 0:
+		var card := _find_card(selected_card_id)
+		if not card.is_empty():
+			if _needs_target(card):
+				var borrow_step1 := GameEngine.card_tag(card) == "borrow_sword" and _borrow_holder == ""
+				var hint := "点击武器持有者" if borrow_step1 else "点击目标玩家"
+				_status_label.text = "已选【%s】· %s" % [String(card.get("name", "")), hint]
+			else:
+				_status_label.text = "已选【%s】" % String(card.get("name", ""))
+			return
+		_status_label.text = ""
+		return
+	var pa: Dictionary = state.get("pending_action", {})
+	if not pa.is_empty() and String(pa.get("type", "")) != "await_play" \
+			and _pending_waits_for_me(pa):
+		_status_label.text = "等待你的响应"
+		return
+	var cur := String(state.get("current_player_id", ""))
+	if cur == player_id:
+		var my: GameEngine.PlayerState = engine.players.get(player_id)
+		if my != null and not _is_my_play_turn(state):
+			_status_label.text = "弃牌阶段：手牌需 ≤ %d" % my.hand_limit()
+		elif my != null:
+			_status_label.text = "出牌阶段（本回合已出肘 %d）" % my.attack_used
+		else:
+			_status_label.text = "轮到你行动"
+	else:
+		_status_label.text = "等待 %s 行动" % _display_name(cur)
+
+
+func _update_players(state: Dictionary) -> void:
+	var list: VBoxContainer = _player_rows["list"]
+	var seen := {}
+	for info in (state.get("players") as Array):
+		var pid := String(info["player_id"])
+		seen[pid] = true
+		## 本人不占座位行：头顶那块武将牌位就是我的座位，装备、手牌、判定都写在上面。
+		## 少一行等于省出一整格行高，五个座位才挤得进 720 的窗口。
+		## 注册进 _player_rows 是为了让飞牌、脉冲、瞄准这些特效照样能找到「我」。
+		if pid == player_id:
+			_player_rows[player_id] = _own_hero_box
+			continue
+		var row: PanelContainer = _player_rows.get(pid)
+		if row == null:
+			row = _make_player_row(pid)
+			_player_rows[pid] = row
+			list.add_child(row)
+		_fill_player_row(row, info, state)
+
+	# 清理已不存在的行（重开局人数变化）
+	for key in _player_rows.keys():
+		if key == "list" or key == player_id or seen.has(key):
+			continue
+		(_player_rows[key] as Control).queue_free()
+		_player_rows.erase(key)
+
+
+func _make_player_row(pid: String) -> PanelContainer:
+	var row := GameTheme.make_panel(GameTheme.PANEL, 6)
+	row.name = "Row_" + pid
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.gui_input.connect(_on_player_row_clicked.bind(pid))
+
+	## 行内留白收一收：宽度让给牌位后面的文字列，高度让给装备栏，
+	## 五个座位全塞在一张不用滚动的玩家栏里。
+	var sb := row.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		sb.content_margin_left = 9
+		sb.content_margin_right = 9
+		sb.content_margin_top = 6
+		sb.content_margin_bottom = 6
+	return row
+
+
+## 桌面那一圈座位牌：谁在哪个方位、还剩几点体力、手里几张牌，抬头就能读。
+## 左侧名册是逐人详情，这一圈给的是全局视野；特效锚点也一并挪到桌上，
+## 飞牌和伤害数字从此长在座位本身，而不是名册里那一行字。
+func _update_seat_badges(state: Dictionary) -> void:
+	if _table_area == null:
+		return
+	var seen := {}
+	for raw in (state.get("players") as Array):
+		var info := raw as Dictionary
+		var pid := String(info.get("player_id", ""))
+		seen[pid] = true
+		var badge := _seat_badges.get(pid) as SeatBadge
+		if badge == null:
+			badge = SeatBadge.new()
+			badge.name = "Seat_" + pid
+			badge.pressed_seat.connect(_on_seat_badge_pressed)
+			_seat_badges[pid] = badge
+			_table_area.add_child(badge)
+		badge.setup(info, _seat_relation(pid), _distance_text(state, pid))
+		badge.tooltip_text = _seat_tooltip(info, state)
+		_upsert_strip(_seat_equip, pid, "Equip_" + pid,
+				_equipped_cards(info), "装备", "装备")
+		_upsert_strip(_seat_judge, pid, "Judge_" + pid,
+				_as_array(info.get("judge_area", [])), "锦囊", "判定")
+
+	## 重开局人数变少时把多余的牌子收掉，不然旧座位会一直杵在桌上。
+	for key in _seat_badges.keys():
+		if seen.has(key):
+			continue
+		(_seat_badges[key] as SeatBadge).queue_free()
+		_seat_badges.erase(key)
+	for strips in [_seat_equip, _seat_judge]:
+		for key2 in strips.keys():
+			if seen.has(key2):
+				continue
+			(strips[key2] as Control).queue_free()
+			strips.erase(key2)
+	_layout_seat_badges()
+
+
+## 外侧装备 / 内侧判定共用的一种小条：没有就摆一条写着用途的空槽，
+## 免得玩家以为这块地方漏画了。
+func _upsert_strip(store: Dictionary, pid: String, node_name: String,
+		cards: Array, kind: String, caption: String) -> void:
+	if _table_area == null:
+		return
+	var strip := store.get(pid) as MiniStrip
+	if strip == null:
+		strip = MiniStrip.new()
+		strip.name = node_name
+		strip.mouse_filter = Control.MOUSE_FILTER_PASS
+		store[pid] = strip
+		_table_area.add_child(strip)
+	strip.setup(cards, kind, caption)
+
+
+## 状态包里那一格装备（槽位 → 牌）摊成按槽位排序的牌面列表。
+func _equipped_cards(info: Dictionary) -> Array:
+	var out: Array = []
+	var equip: Dictionary = info.get("equipment", {})
+	for slot in GameEngine.EQUIP_SLOTS:
+		var card: Dictionary = equip.get(slot, {})
+		if not card.is_empty():
+			out.append(card)
+	return out
+
+
+func _on_seat_badge_pressed(pid: String, event: InputEvent) -> void:
+	_on_player_row_clicked(event, pid)
+
+
+## 方位称呼按回合顺序算：下家、上家，隔了别人的统称对家。
+## 阵亡座位仍留在 seat_order 里，所以人死了牌子也不会跟着跳位。
+func _seat_relation(pid: String) -> String:
+	var n := engine.seat_order.size()
+	if pid == player_id or n < 2:
+		return ""
+	var step := _seat_after_me(pid)
+	if step < 0:
+		return ""
+	if step == 1:
+		return "下家"
+	if step == n - 1:
+		return "上家"
+	return "对家"
+
+
+func _seat_after_me(pid: String) -> int:
+	var seats: Array = engine.seat_order
+	var mine := seats.find(player_id)
+	var idx := seats.find(pid)
+	if mine < 0 or idx < 0:
+		return -1
+	return (idx - mine + seats.size()) % seats.size()
+
+
+func _by_seat_after_me(a, b) -> bool:
+	return _seat_after_me(str(a)) < _seat_after_me(str(b))
+
+
+## 沿桌布椭圆排开：真人钉在下沿正中，其余从右手边顺时针绕到左手边，
+## 于是「下家永远在我右边、上家在左边」，不用念名字也知道行动往下走到哪。
+## 座位越多牌子越窄：一周弧长塞不下就会互相压住，宁可让名字早一步出省略号。
+func _layout_seat_badges() -> void:
+	if _table_area == null or _seat_badges.is_empty():
+		return
+	var area := _table_area.size
+	if area.x < 160.0 or area.y < 140.0:
+		return
+	var n := _seat_badges.size()
+	var bw := clampf(area.x * PI * 0.36 / float(maxi(1, n)), 84.0, SeatBadge.WIDE.x)
+	## 高度恒等于牌面自己那三行字：八人局也不缩，缩了「手 5」就被切掉半截。
+	var bh := SeatBadge.WIDE.y
+	var center := area / 2.0
+	## 环要贴着桌布边走：0.42/0.40 那一档八人局一圈量下来每家只有 76 宽，
+	## 体力行的「4/4」正被切在半道上。横竖各多让几个百分点，牌宽回到 100 上下，
+	## 收紧珠加数字就都塞得下了，代价只是桌子中间少一圈空地——那块本来也只放展示牌。
+	var rx := area.x * 0.48 - bw * 0.5
+	var ry := area.y * 0.60 - bh * 0.5
+	## 但也不能大过桌布：牌子一贴边就会被 _place_badge 往里推进桌布，
+	## 被推进来的那几家跟邻座挤成同一排，而下面收牌宽量的是理想间距，那种叠法量不到。
+	rx = minf(rx, (area.x - bw) * 0.5 - 2.0 - STRIP_ROOM)
+	ry = minf(ry, (area.y - bh) * 0.5 - 2.0 - STRIP_ROOM)
+	_seat_ry = ry
+	_seat_bh = bh
+
+	var others: Array[String] = []
+	for key in _seat_badges.keys():
+		if str(key) != player_id:
+			others.append(str(key))
+	others.sort_custom(_by_seat_after_me)
+
+	var k := others.size()
+	var thetas := _arc_thetas(k, rx, ry)
+	var spots: Array[Vector2] = []
+	for i in k:
+		spots.append(center + _arc_pos(thetas[i], rx, ry))
+
+	## 邻座能不能各摆一张宽牌：竖着已经错开一个牌高就怎么宽都不叠，
+	## 只横向排开的那几对（顶上那一弧）按横向间距收，收到 76 为止。
+	if k > 1:
+		for i in range(1, k):
+			var d := spots[i] - spots[i - 1]
+			if absf(d.y) < bh:
+				bw = minf(bw, absf(d.x) - 4.0)
+		bw = maxf(bw, 76.0)
+
+	_place_badge(player_id, center + Vector2(0.0, ry), bw, bh)
+	for i in k:
+		_place_badge(others[i], spots[i], bw, bh)
+	_layout_strips(center, bw, bh)
+
+
+## 座位外侧/内侧那两条小牌带占的径向空间：环要往里收这么多，
+## 不然最外圈的装备条会被 _place_strip 推进座位牌里。
+const STRIP_ROOM := 26.0
+const STRIP_GAP := 4.0
+
+
+## 装备在远离桌面中心的一侧，判定区在靠近中心的一侧：同一条半径上分两侧，
+## 谁的牌带压着谁的座位就说不清了，所以按座位到中心的方位推出去。
+func _layout_strips(table_center: Vector2, bw: float, bh: float) -> void:
+	for key in _seat_badges.keys():
+		var pid := str(key)
+		var badge := _seat_badges[key] as SeatBadge
+		if badge == null:
+			continue
+		var at := badge.position + Vector2(bw, bh) / 2.0
+		var d := at - table_center
+		var dir := Vector2(0.0, 1.0) if d.length() < 1.0 else d.normalized()
+		_place_strip(_seat_equip.get(pid), at, dir, bw, bh, true)
+		_place_strip(_seat_judge.get(pid), at, dir, bw, bh, false)
+
+
+## outward = 装备（往外推），false = 判定区（往桌面中心收）。
+func _place_strip(strip: MiniStrip, at: Vector2, dir: Vector2,
+		bw: float, bh: float, outward: bool) -> void:
+	if strip == null:
+		return
+	## 座位牌和牌带都是矩形，沿这个方向的半宽各按 x/y 分量占多少来估，
+	## 斜着那几家才不会把牌带压在牌面上。
+	var edge := (absf(dir.x) * bw + absf(dir.y) * bh) * 0.5
+	var span := (absf(dir.x) * strip.size.x + absf(dir.y) * strip.size.y) * 0.5
+	var step := edge + STRIP_GAP + span
+	var mid := at + dir * (step if outward else -step)
+	var pos := mid - strip.size / 2.0
+	pos.x = clampf(pos.x, 2.0, _table_area.size.x - strip.size.x - 2.0)
+	pos.y = clampf(pos.y, 2.0, _table_area.size.y - strip.size.y - 2.0)
+	strip.position = pos
+
+
+## 扁桌布上直接套圆环会「两头挤、顶上空」：同一个角度增量在两端几乎只竖着挪一点点，
+## 邻座的横向间距被压到 80 以下，牌宽跟着一起塌。换成超椭圆（指数 4）把两端往上提、
+## 顶上那一段摊平，八人局也能保住 100 宽。指数 2 就是普通椭圆。
+const ARC_POWER := 4.0
+
+
+## 环上一点（相对桌面中心，y 轴向上为正 → 屏幕坐标取负）。
+func _arc_pos(theta: float, rx: float, ry: float) -> Vector2:
+	var c := cos(theta)
+	var s := sin(theta)
+	var e := 2.0 / ARC_POWER
+	return Vector2(rx * signf(c) * pow(absf(c), e), -ry * signf(s) * pow(absf(s), e))
+
+
+## 上半圈按弧长均分，返回 k 个参数角（0 = 我右手边，PI = 左手边）。
+## 按角度等分会把牌子堆在左右两端、顶上白留一大片空：桌子是扁的，
+## 同一个 dθ 在顶部横着挪得远、在两端只竖着挪一点点。改成量着弧长分，
+## 邻座之间的桌面距离才真的处处相等，六人局往上加到八人也不会挤成一坨。
+## 两头各让出一格，避免第一家的牌子压到我这张上。
+func _arc_thetas(k: int, rx: float, ry: float) -> Array[float]:
+	var out: Array[float] = []
+	if k <= 0:
+		return out
+	const SAMPLES := 96
+	var step := PI / float(SAMPLES)
+	var cum := PackedFloat64Array()
+	cum.resize(SAMPLES + 1)
+	cum[0] = 0.0
+	for i in SAMPLES:
+		var a := _arc_pos(step * float(i), rx, ry)
+		var b := _arc_pos(step * float(i) + step, rx, ry)
+		cum[i + 1] = cum[i] + a.distance_to(b)
+	var total := maxf(cum[SAMPLES], 0.001)
+	for i in k:
+		var want := total * float(i + 1) / float(k + 1)
+		var lo := 0
+		var hi := SAMPLES
+		while hi - lo > 1:
+			var mid := (lo + hi) >> 1
+			if cum[mid] < want:
+				lo = mid
+			else:
+				hi = mid
+		var seg := cum[hi] - cum[lo]
+		var f := 0.0 if seg <= 0.000001 else (want - cum[lo]) / seg
+		out.append(step * (float(lo) + f))
+	return out
+
+
+func _place_badge(pid: String, at: Vector2, bw: float, bh: float) -> void:
+	var badge := _seat_badges.get(pid) as SeatBadge
+	if badge == null:
+		return
+	## 尺寸先钉死再定位：牌子跟着名字长，一圈的位置就全歪了。
+	badge.fit(bw, bh)
+	var pos := at - Vector2(bw, bh) / 2.0
+	## 压出界的那一截会被 TableArea 裁掉，宁可整块往里收进桌布。
+	pos.x = clampf(pos.x, 2.0, _table_area.size.x - bw - 2.0)
+	pos.y = clampf(pos.y, 2.0, _table_area.size.y - bh - 2.0)
+	badge.position = pos
+	badge.size = Vector2(bw, bh)
+
+
+func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) -> void:
+	# 同步重建：先摘除旧节点，避免 queue_free 的延迟导致同一帧内重复计数。
+	GameTheme.clear_children_sync(row)
+
+	var pid := String(info["player_id"])
+	var is_current := bool(info.get("is_current", false))
+	var is_alive := bool(info.get("is_alive", true))
+	var hero_name := String(info.get("hero_name", ""))
+	var role := String(info.get("role", ""))
+
+	var box := VBoxContainer.new()
+	box.name = "RowBox"
+	box.add_theme_constant_override("separation", 2)
+	row.add_child(box)
+	row.tooltip_text = _seat_tooltip(info, state)
+
+	var outer := HBoxContainer.new()
+	outer.name = "TopRow"
+	outer.add_theme_constant_override("separation", 6)
+	box.add_child(outer)
+
+	## 牌位左列：立绘在上、技能角标往下排。这两样每个座位都要有，
+	## 竖着排只撑左列高度，右侧文字列不必为它们各多出一行。
+	var plaque := VBoxContainer.new()
+	plaque.name = "HeroPlaque"
+	plaque.add_theme_constant_override("separation", 2)
+	plaque.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	plaque.add_child(_hero_slot(hero_name))
+	outer.add_child(plaque)
+
+	var fresh := VBoxContainer.new()
+	fresh.add_theme_constant_override("separation", 1)
+	fresh.name = "Box"
+	fresh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer.add_child(fresh)
+
+	var hp := int(info.get("hp", 0))
+	var max_hp := int(info.get("max_hp", 1))
+	var pname := String(info.get("name", ""))
+
+	var title := "%s %s" % [pname, ("·" + hero_name) if hero_name != "" else ""]
+	var title_lbl := GameTheme.label(title, GameTheme.FONT_SIZE_BODY,
+			GameTheme.GOLD if is_current else GameTheme.TEXT)
+	title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	## 进了 HBox 就得自己声明占满剩余宽度：色块只有几十字像素，
+	## 不给 EXPAND_FILL 的话标签会被压成 1px，名字竖着一行一个字。
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	## 队色块和身份牌都钉在名字前面：整行描边会和选中/回合高亮打架，
+	## 小色块既一眼分得清敌我，又不额外占行高。
+	var team := int(info.get("team", -1))
+	var title_row := HBoxContainer.new()
+	title_row.name = "TitleRow"
+	title_row.add_theme_constant_override("separation", 5)
+	if bool(state.get("team_mode", false)) and team >= 0:
+		title_row.add_child(_team_chip(team))
+	## 大乱斗没有身份（role 为空串）；联机多人身份局里别人的身份是 "??"，
+	## 那种情况要摆个灰问号，不能和「这一局压根没身份」画成同一个样子。
+	if role != "":
+		title_row.add_child(_role_chip(role))
+	title_row.add_child(title_lbl)
+	fresh.add_child(title_row)
+
+	## 体力珠 + 一行数值：掉血是这局里最需要秒读的信息，数字排在珠子后面。
+	var hp_row := HBoxContainer.new()
+	hp_row.name = "HpRow"
+	hp_row.add_theme_constant_override("separation", 6)
+	var orbs := HpOrbs.new()
+	orbs.name = "HpOrbs"
+	orbs.setup(hp, max_hp, not is_alive, role == "主公")
+	orbs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_row.add_child(orbs)
+	var hp_lbl := GameTheme.label(_hp_text(hp, max_hp, is_alive, bool(info.get("is_dying", false))),
+			GameTheme.FONT_SIZE_SMALL, _hp_color(hp, is_alive, bool(info.get("is_dying", false))))
+	hp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_row.add_child(hp_lbl)
+	fresh.add_child(hp_row)
+
+	if not is_alive:
+		row.modulate.a = 0.45
+		return
+
+	## 手牌数 + 判定区里的延时锦囊，一行写完。座位行和本人牌位共用。
+	var summary := _summary_text(info)
+	var dist := _distance_text(state, pid)
+	if dist != "":
+		summary += " · " + dist
+	var sum_lbl := _row_line(summary, GameTheme.ACCENT if dist.contains("可肘") else GameTheme.TEXT_DIM)
+	sum_lbl.name = "SummaryRow"
+	fresh.add_child(sum_lbl)
+
+	for s in HeroData.skills(hero_name):
+		plaque.add_child(_skill_chip(s as Dictionary))
+
+	var bar := EquipSlots.new()
+	bar.name = "EquipBar"
+	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)))
+	box.add_child(bar)
+
+
+## 体力行的文案：阵亡和濒死都要写在脸上，不能只靠珠子颜色猜。
+func _hp_text(hp: int, max_hp: int, alive: bool, dying: bool) -> String:
+	if not alive:
+		return "已阵亡"
+	## 求大台北已经改成逐位询问，濒死标记必须让所有人看到（含联机）。
+	return "%d/%d   ⚠ 濒死" % [hp, max_hp] if dying else "%d/%d" % [hp, max_hp]
+
+
+func _hp_color(hp: int, alive: bool, dying: bool) -> Color:
+	if not alive or dying or hp <= 1:
+		return GameTheme.SUIT_RED
+	return GameTheme.TEXT_DIM
+
+
+func _row_line(text: String, color: Color) -> Label:
+	var lbl := GameTheme.label(text, GameTheme.FONT_SIZE_SMALL, color)
+	lbl.clip_text = true
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return lbl
+
+
+## 座位行/牌位共用的那一行小字：手牌数和判定区挨在一起，
+## 判定区单独占一行的话五个座位就把整张玩家栏顶出窗口了。
+func _summary_text(info: Dictionary) -> String:
+	var out := "手牌 %d / 上限 %d" % [int(info.get("hand_count", 0)), int(info.get("hand_limit", 1))]
+	var judge: Array = info.get("judge_area", []) as Array
+	if not judge.is_empty():
+		var delayed := ""
+		for c in judge:
+			if delayed != "":
+				delayed += "、"
+			delayed += String((c as Dictionary).get("name", "?"))
+		out += " · 判定 " + delayed
+	return out
+
+
+## 座位悬停说明：判定区里的延时锦囊在行里只剩个牌名，效果写在这里。
+func _seat_tooltip(info: Dictionary, state: Dictionary) -> String:
+	var out := "%s · %s　体力 %d/%d　手牌 %d" % [
+			String(info.get("name", "")), String(info.get("hero_name", "")),
+			int(info.get("hp", 0)), int(info.get("max_hp", 1)),
+			int(info.get("hand_count", 0))]
+	var role := String(info.get("role", ""))
+	if role != "" and role != "??":
+		out += "　身份：" + role
+	elif role == "??":
+		out += "　身份未公开"
+	var dist := _distance_text(state, String(info.get("player_id", "")))
+	if dist != "":
+		out += "　" + dist
+	for c in (info.get("judge_area", []) as Array):
+		var jname := String((c as Dictionary).get("name", ""))
+		out += "\n判定区【%s】%s" % [jname, CardData.desc_of(jname)]
+	return out
+
+
+## 牌位左列：有立绘用立绘，没有就用同尺寸的暗格 + 武将首字顶着，
+## 保证每行的文字列起点一致。
+func _hero_slot(hero_name: String) -> Control:
+	var avatar := HeroPortrait.try_make(hero_name, 36, 48, 0.30)
+	if avatar != null:
+		avatar.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		return avatar
+	var slot := PanelContainer.new()
+	slot.name = "HeroSlot"
+	slot.mouse_filter = Control.MOUSE_FILTER_PASS
+	slot.custom_minimum_size = Vector2(36, 48)
+	slot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.11, 0.17, 0.9)
+	sb.set_corner_radius_all(3)
+	sb.set_border_width_all(1)
+	sb.border_color = Color(0.32, 0.34, 0.45)
+	slot.add_theme_stylebox_override("panel", sb)
+	var initial := GameTheme.label(_initial(hero_name) if hero_name != "" else "?",
+			GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
+	initial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	initial.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	slot.add_child(initial)
+	return slot
+
+
+## 技能角标：主动技蓝、锁定/被动灰，一个字说明类型，全称和说明放 tooltip。
+## 说明正文排在手牌区上方那一行（这里宽度不够，硬塞会把座位行拉变形）。
+func _skill_chip(sd: Dictionary) -> PanelContainer:
+	var skill_name := String(sd.get("name", ""))
+	var passive := bool(sd.get("is_passive", false))
+	var mark := "锁" if passive else "主"
+	var bg := GameTheme.ACCENT if passive else GameTheme.ACCENT2
+	## 同名兄弟会被 Godot 自动改名成 @PanelContainer@N，前缀匹配就漏数了。
+	## 拿技能名当后缀，一个武将两颗角标也各不重复。
+	var chip := _chip("%s·%s" % [skill_name, mark], bg, "SkillChip_" + skill_name)
+	## 牌位那一列是 VBox：不声明起始对齐，角标会被拉成整列宽。
+	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	chip.tooltip_text = "【%s】%s技：%s" % [skill_name, mark, String(sd.get("description", ""))]
+	return chip
+
+
+## 小色块标签。Label 不画主题样式盒，所以套一层 PanelContainer 上底色。
+## 座位栏只有 ~150px 给名字，色块一律收成一个字，全称放 tooltip，悬停看细节。
+func _chip(text: String, bg: Color, tag: String, full: String = "") -> PanelContainer:
+	var box := PanelContainer.new()
+	box.name = tag
+	## 色块只是装饰，不能把点击吃掉：PanelContainer 默认 STOP，
+	## 按住【直升机】这类自残锦囊点自己牌位时，落在角标上就没人接单了。
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 4
+	sb.content_margin_right = 4
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 1
+	box.add_theme_stylebox_override("panel", sb)
+	var lbl := GameTheme.label(text, GameTheme.FONT_SIZE_SMALL, Color("#0d1220"))
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.add_child(lbl)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if full != "":
+		box.tooltip_text = full
+	return box
+
+
+func _team_chip(team: int) -> PanelContainer:
+	var names: Array = GameEngine.TEAM_NAMES
+	var team_name := String(names[team]) if team >= 0 and team < names.size() else "?"
+	var bg: Color = GameTheme.TEAM_COLOR.get(team, GameTheme.ACCENT2)
+	return _chip(_initial(team_name), bg, "TeamChip", team_name)
+
+
+## 身份牌明牌后，座位行用色块直接标出身份，不用去日志里翻。
+## "??" 是服务器替你把别人的身份藏起来了：给个灰问号，看得见「藏着」这件事。
+func _role_chip(role_name: String) -> PanelContainer:
+	if role_name == "??":
+		return _chip("?", GameTheme.TEXT_DIM, "RoleChip", "身份未公开，阵亡时才会翻开")
+	var bg: Color = GameTheme.ROLE_COLOR.get(role_name, GameTheme.TEXT_DIM)
+	return _chip(_initial(role_name), bg, "RoleChip", "身份：" + role_name)
+
+
+func _initial(text: String) -> String:
+	return text.substr(0, 1) if text != "" else "?"
+
+
+# ---------------------------------------------------------------------------
+# 本人立绘 / 皮肤
+# ---------------------------------------------------------------------------
+
+## 武将、皮肤或体力变了才重建：玩家栏每帧都在刷新，这里不能跟着造控件。
+func _update_own_hero(state: Dictionary) -> void:
+	var hero := _my_hero_name()
+	var info := _my_info(state)
+	## 牌位现在兼作本人的座位行，装备、手牌、判定都写在这里，
+	## 所以这些也得进重建的 key：只按武将/体力重建的话，
+	## 装上一把武器牌位上的装备栏不会动。
+	var key := "%s|%d|%d/%d|%s|%s|%s|%d|%s|%s" % [
+			hero, HeroData.current_skin_index(hero),
+			int(info.get("hp", 0)), int(info.get("max_hp", 1)),
+			str(bool(info.get("is_alive", true))), String(info.get("role", "")),
+			_equip_signature(info), int(info.get("hand_count", 0)),
+			_judge_signature(info), str(bool(info.get("is_current", false)))]
+	if key == _own_hero_key:
+		return
+	_own_hero_key = key
+	_rebuild_own_hero(hero, info, state)
+
+
+## 装备槽签名：只要哪个槽的牌名变了就要重画牌位。
+func _equip_signature(info: Dictionary) -> String:
+	var equip: Dictionary = info.get("equipment", {}) as Dictionary
+	var sig := ""
+	for slot in GameEngine.EQUIP_SLOTS:
+		var c: Dictionary = equip.get(slot, {}) as Dictionary
+		sig += ("-" if c.is_empty() else String(c.get("name", "?")))
+	return sig
+
+
+func _judge_signature(info: Dictionary) -> String:
+	var out := ""
+	for c in (info.get("judge_area", []) as Array):
+		out += String((c as Dictionary).get("name", "?"))
+	return out
+
+
+## 状态快照里属于本人的一行；联机时以服务器下发的为准。
+func _my_info(state: Dictionary) -> Dictionary:
+	for info in (state.get("players") as Array):
+		if String((info as Dictionary).get("player_id", "")) == player_id:
+			return info as Dictionary
+	return {}
+
+
+func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> void:
+	GameTheme.clear_children_sync(_own_hero_box)
+	## 没配皮肤的旧武将：这块退回原来那行「玩家」标题。
+	if hero == "" or HeroData.skin_count(hero) == 0:
+		_own_hero_box.add_child(GameTheme.label("玩家", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD))
+		return
+
+	var alive := bool(info.get("is_alive", true))
+	_own_hero_box.modulate.a = 1.0 if alive else 0.45
+	_own_hero_box.tooltip_text = _seat_tooltip(info, state)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_own_hero_box.add_child(row)
+
+	var big := HeroPortrait.try_make(hero, 50, 66, 0.32)
+	if big != null:
+		big.enable_click()
+		big.clicked.connect(_on_cycle_skin)
+		row.add_child(big)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 3)
+	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(col)
+
+	var title_row := HBoxContainer.new()
+	title_row.name = "TitleRow"
+	title_row.add_theme_constant_override("separation", 5)
+	col.add_child(title_row)
+	## 牌位兼作本人座位，队色块和身份牌都得在这儿摆齐，不然 2V2 认不出敌我。
+	var team := int(info.get("team", -1))
+	if bool(state.get("team_mode", false)) and team >= 0:
+		title_row.add_child(_team_chip(team))
+	var kingdom := HeroData.kingdom(hero)
+	if kingdom != "":
+		var kcol: Color = GameTheme.KINGDOM_COLOR.get(kingdom, GameTheme.TEXT_DIM)
+		title_row.add_child(_chip(kingdom, kcol, "KingdomChip", "势力：" + kingdom))
+	## 身份牌在牌位上再摆一次：座位行里那份跟着列表滚，这份始终在眼前。
+	var my_role := String(info.get("role", ""))
+	if my_role != "" and my_role != "??":
+		title_row.add_child(_role_chip(my_role))
+	## 轮到本人时箭头写在名字前——没有座位行可高亮了，这里得自己报信。
+	var title := GameTheme.label(("▶ " if bool(info.get("is_current", false)) else "") + hero,
+			GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_row.add_child(title)
+	var my_name := GameTheme.label(String(info.get("name", "")),
+			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	my_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	my_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	my_name.clip_text = true
+	my_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_row.add_child(my_name)
+
+	## 体力珠紧跟名字那一行：本人最关心的就是自己还剩几格。
+	var dying := bool(info.get("is_dying", false))
+	var my_hp := int(info.get("hp", 0))
+	var my_max := int(info.get("max_hp", 1))
+	var hp_row := HBoxContainer.new()
+	hp_row.name = "OwnHpRow"
+	hp_row.add_theme_constant_override("separation", 6)
+	col.add_child(hp_row)
+	var orbs := HpOrbs.new()
+	orbs.name = "OwnHpOrbs"
+	orbs.setup(my_hp, my_max, not alive, my_role == "主公")
+	orbs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_row.add_child(orbs)
+	var hp_lbl := GameTheme.label(_hp_text(my_hp, my_max, alive, dying),
+			GameTheme.FONT_SIZE_SMALL, _hp_color(my_hp, alive, dying))
+	hp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_row.add_child(hp_lbl)
+
+	var skin_row := HBoxContainer.new()
+	skin_row.add_theme_constant_override("separation", 6)
+	col.add_child(skin_row)
+
+	var skin := HeroData.skin_name(hero, HeroData.current_skin_index(hero))
+	if skin != "":
+		var skin_lbl := GameTheme.label("「%s」" % skin,
+				GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+		skin_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		skin_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		skin_lbl.clip_text = true
+		skin_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		skin_row.add_child(skin_lbl)
+
+	var btn := GameTheme.make_button("皮肤", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.tooltip_text = "切换立绘皮肤（选择记在 user://hero_skins.cfg）"
+	btn.pressed.connect(_on_cycle_skin)
+	skin_row.add_child(btn)
+
+	## 牌位上只摆技能名，说明正文铺在下方手牌区那一整行——这里宽度不够，
+	## 硬塞两行说明会把最后一个座位挤出可视区。
+	var skill_row := HBoxContainer.new()
+	skill_row.name = "OwnSkillRow"
+	skill_row.add_theme_constant_override("separation", 4)
+	for s in HeroData.skills(hero):
+		skill_row.add_child(_skill_chip(s as Dictionary))
+	col.add_child(skill_row)
+
+	## 阵亡了就没有手牌和装备可报了，座位行那边也是同样处理。
+	if not alive:
+		return
+
+	var sum_lbl := _row_line(_summary_text(info), GameTheme.TEXT_DIM)
+	sum_lbl.name = "SummaryRow"
+	_own_hero_box.add_child(sum_lbl)
+
+	var bar := EquipSlots.new()
+	bar.name = "EquipBar"
+	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)))
+	_own_hero_box.add_child(bar)
+
+
+## 只有一张皮肤时给句说明，不做「点了没反应」的哑按钮。
+func _on_cycle_skin() -> void:
+	var hero := _my_hero_name()
+	if hero == "":
+		return
+	## 立绘这块同时是本人的座位：手里已经选了牌、或者技能正在瞄准，
+	## 这一点就该落在自己身上（【直升机】要进自己的判定区），
+	## 不能拿去换皮肤。真要换皮肤还有旁边的「皮肤」按钮。
+	if _skill_aim != "" or selected_card_id >= 0:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = true
+		_on_player_row_clicked(ev, player_id)
+		return
+	if HeroData.skin_count(hero) <= 1:
+		_show_toast("%s 目前只有「%s」一张立绘" % [hero, HeroData.skin_name(hero)], true)
+		return
+	HeroData.cycle_skin(hero)
+	_refresh()
+
+
+func _distance_text(state: Dictionary, pid: String) -> String:
+	if pid == player_id:
+		return ""
+	if not engine.players.has(player_id) or not engine.players.has(pid):
+		return ""
+	var me: GameEngine.PlayerState = engine.players[player_id]
+	var target: GameEngine.PlayerState = engine.players[pid]
+	if not me.is_alive or not target.is_alive:
+		return ""
+	var d := me.distance_to(pid, engine.seat_order, engine.players)
+	var reachable := d <= me.attack_range()
+	## 这一行要跟方位、判定区、手牌数挤在同一条座位牌小字里，
+	## 「可攻击 / 超出范围」那种写法会把句尾顶出省略号，一律压成两个字。
+	return "距%d%s" % [d, "可肘" if reachable else "太远"]
+
+
+# ---------------------------------------------------------------------------
+# 手牌
+# ---------------------------------------------------------------------------
+
+func _update_hand(state: Dictionary) -> void:
+	GameTheme.clear_children_sync(_hand_box)
+
+	var cards := _my_hand_from_state(state)
+	## 手牌换了（打出、被弃、被顺）就把还挂在下面的说明收掉，
+	## 重建 CardView 时旧控件是摘掉的，mouse_exited 不会补发。
+	if _card_info_id >= 0:
+		var still := false
+		for held in cards:
+			if int((held as Dictionary).get("card_id", -1)) == _card_info_id:
+				still = true
+		if not still:
+			_clear_card_info()
+	var my: GameEngine.PlayerState = engine.players.get(player_id)
+	var limit := 4
+	if my != null:
+		limit = my.hand_limit()
+
+	var info: Label = _hand_area_info()
+	if info != null:
+		## 观战席不落座位，本就没有手牌；写清楚「只看不出」，别让人以为渲染坏了。
+		info.text = "观战席 · 只看不出牌" if spectating \
+				else "手牌 %d / 上限 %d" % [cards.size(), limit]
+
+	var playable_ids := _playable_card_ids(state)
+	# 弃牌阶段所有手牌都可以选（都要作为弃牌候选），不能整排置灰
+	var in_my_discard := String(state.get("current_player_id", "")) == player_id \
+			and String(state.get("turn_phase_name", "")) == "DISCARD"
+	for raw in cards:
+		var card: Dictionary = raw
+		var cid := int(card.get("card_id", -1))
+		## 挑牌模式下整排都要亮着：这时候没有哪张牌「打不出」，只有「弃不弃」。
+		var can := in_my_discard or _hand_pick_need > 0 or cid in playable_ids
+		## 送牌模式下已经点进去的那几张也要保持「选中」的样子：
+		## 【仁德】【丈八蛇矛】都要攒两三张，弃牌和贯石斧又能一次点好几张，
+		## 只有头顶一句「已选 2 张」的话，玩家回头就得自己数牌。
+		var chosen := cid == selected_card_id or cid in pending_target_card_ids \
+				or cid in _hand_pick_ids
+		var view := CardView.new()
+		view.setup(card, chosen, can)
+		view.set_backdrop(GameTheme.CARD_BG)
+		view.clicked.connect(_on_card_clicked)
+		view.blocked.connect(_on_card_blocked)
+		view.right_clicked.connect(_on_card_info)
+		## 悬停即在下面那行铺开牌义：改名过的牌必须先看懂才谈得上出。
+		view.mouse_entered.connect(_on_hand_card_hovered.bind(card))
+		view.mouse_exited.connect(_on_hand_card_left)
+		_hand_box.add_child(view)
+	_layout_hand()
+
+
+## 手牌排布：放得下就居中不重叠，放不下就等距叠压（经典手牌观感）。
+func _layout_hand() -> void:
+	var kids := _hand_box.get_children()
+	var n := kids.size()
+	var avail := _hand_box.size.x
+	if n == 0 or avail <= 0:
+		return
+	var card_w := float(GameTheme.CARD_W)
+	var gap := 5.0
+	var needed := float(n) * card_w + float(n - 1) * gap
+	var step: float
+	if needed <= avail:
+		step = card_w + gap
+	else:
+		var usable := avail - card_w
+		step = clampf(usable / float(maxi(1, n - 1)), card_w * 0.22, card_w + gap)
+	var row_w := step * float(n - 1) + card_w
+	var start := maxf(0.0, (avail - row_w) / 2.0)
+	var y := maxf(0.0, (_hand_box.size.y - GameTheme.CARD_H) / 2.0)
+	for i in n:
+		var c := kids[i] as Control
+		if c != null:
+			c.position = Vector2(start + step * float(i), y)
+
+
+func _hand_area_info() -> Label:
+	return _hand_info_label
+
+
+## 从状态快照中取本人手牌（联机模式下以服务端下发的状态为准）。
+func _my_hand_from_state(state: Dictionary) -> Array:
+	for info in state.get("players", []):
+		if String(info["player_id"]) == player_id:
+			var hand: Array = info.get("hand_cards", []) as Array
+			return hand
+	return []
+
+
+## 当前真正可以打出的手牌 id 集合：能出的高亮、出不了的置灰，
+## 玩家不必点下去才知道规则不允许。合法性尽量复用引擎自带的判定函数。
+func _playable_card_ids(state: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	if _has_blocking_pending(state) or not _is_my_play_turn(state):
+		return out
+	var my: GameEngine.PlayerState = engine.players.get(player_id)
+	if my == null:
+		return out
+	var opponents := engine.foes_of(player_id)
+	## 【制衡】【仁德】吃的是任意手牌：这两个技能本回合还没用过时，
+	## 全部手牌都得保持可选，否则孙权想制衡一张【闪】连选都选不上。
+	var feedable := _can_feed_skill(my)
+	for card in my.hand_cards:
+		if feedable or _can_play_now(card as Dictionary, my, opponents):
+			out.append(int((card as Dictionary).get("card_id", -1)))
+	return out
+
+
+## 这张牌除了自己打出，还有没有第二条出路（喂给主动技）。
+func _can_feed_skill(my: GameEngine.PlayerState) -> bool:
+	if my == null:
+		return false
+	if _skill_aim != "":
+		return true   # 已经在送牌了，中途别把手牌锁住
+	if my.has_weapon(GameEngine.ZHANGBA):
+		## 【丈八蛇矛】吃的是任意两张手牌：装了它，一整排牌都得点得动，
+		## 否则手里那把【闪】明明能当肘使，界面却先把它按灰了。
+		return true
+	var acts := _active_skills()
+	if acts.has("制衡") and not my.zhiheng_used:
+		return true
+	return acts.has("仁德") and not my.rende_used
+
+
+func _can_play_now(card: Dictionary, my: GameEngine.PlayerState, opponents: Array[String]) -> bool:
+	return _play_block_reason(card, my, opponents) == ""
+
+
+## 这张牌现在打不打得出：空串代表可以，否则是不成立的原因。
+## 置灰、点灰牌的提示、目标金框三处都从这里取值。写成一张表而不是散在
+## 三个 if 里，规则才不会各说各话。
+func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents: Array[String]) -> String:
+	match GameEngine.card_tag(card):
+		"attack":
+			if engine._attack_limit_reached(my):
+				return "本回合已经用过【肘】"
+			if _legal_attack_targets(card, my).is_empty():
+				return "没有够得着的【肘】目标"
+			return ""
+		"dodge", "nullification":
+			return "只能在别人的牌结算时打出"
+		"peach":
+			return "" if my.hp < my.max_hp else "体力已满，用不上【大台北】"
+		"duel":
+			return "" if not opponents.is_empty() else "没有能当【垫脚】目标的角色"
+		"discard":
+			return "" if not _lose_targets(opponents).is_empty() else "没有人身上有牌可拆"
+		"steal":
+			return "" if not _steal_targets(my, opponents).is_empty() else "距离 1 内没有牌可拿"
+		"borrow_sword":
+			return "" if not _borrow_holders(opponents).is_empty() else "没人拿着能打到的武器"
+		"barbarian", "archery":
+			return "" if not opponents.is_empty() else "场上没有其他人"
+		"draw2", "peach_garden", "harvest":
+			return ""
+		## 延时锦囊进判定区：同一区域不许有两张同名牌。
+		"indulgence":
+			return "" if not _indulgence_targets(opponents).is_empty() else "他们的判定区都有【音乐】"
+		"lightning":
+			return "" if not engine._judge_area_has(my, "lightning") else "自己的判定区已经有【直升机】"
+		"weapon", "armor", "horse_plus", "horse_minus":
+			return ""
+	return "现在打不出这张牌"
+
+
+## 可以成为【肘】目标的座位（距离 / 防具 / 青釭剑无视）。
+func _legal_attack_targets(card: Dictionary, my: GameEngine.PlayerState) -> Array[String]:
+	var out: Array[String] = []
+	var ignore_armor := my.has_weapon("青釭剑")
+	## 装了【朱雀羽扇】，这一刀就是火刀：【藤甲】非但挡不住，还多烧 1 点，
+	## 所以戴着藤甲的那个人照样是框得住的目标。
+	var is_fire := my.has_weapon(GameEngine.FIRE_FAN)
+	var foes := engine.foes_of(player_id)
+	for pid in engine.seat_order:
+		var t := engine.get_player(str(pid))
+		if t == null or not t.is_alive or not foes.has(str(pid)):
+			continue
+		if engine._armor_blocks_attack(t, card, ignore_armor, is_fire) != "":
+			continue
+		if my.distance_to(str(pid), engine.seat_order, engine.players) > my.attack_range():
+			continue
+		out.append(str(pid))
+	return out
+
+
+## 【小测】目标：手里或装备区得有牌。
+func _lose_targets(opponents: Array[String]) -> Array[String]:
+	var out: Array[String] = []
+	for pid in opponents:
+		var t := engine.get_player(pid)
+		if t != null and (not t.hand_cards.is_empty() or not t.equipment_cards().is_empty()):
+			out.append(pid)
+	return out
+
+
+## 【音乐】目标：判定区里还没有【音乐】的人。
+func _indulgence_targets(opponents: Array[String]) -> Array[String]:
+	var out: Array[String] = []
+	for pid in opponents:
+		var t := engine.get_player(pid)
+		if t != null and not engine._judge_area_has(t, "indulgence"):
+			out.append(pid)
+	return out
+
+
+## 【融侨楼废墟】可用目标：距离 1 内、非陆逊、有牌可拿。
+func _steal_targets(my: GameEngine.PlayerState, opponents: Array[String]) -> Array[String]:
+	var out: Array[String] = []
+	for pid in opponents:
+		var t := engine.get_player(pid)
+		if t == null or t.hero_name == "陆逊":
+			continue
+		if t.hand_cards.is_empty() and t.equipment_cards().is_empty():
+			continue
+		if my.distance_to(pid, engine.seat_order, engine.players) <= 1:
+			out.append(pid)
+	return out
+
+
+## 【借刀杀人】可选的武器持有者：有武器，且武器范围能够到别的活人。
+## 传进来的是「我能指定为目标的那些座位」（引擎也只收这个名单里的两位）：
+## 持有者要能打到其中除他自己以外的某一位，这张牌才有的谈。
+func _borrow_holders(opponents: Array[String]) -> Array[String]:
+	var out: Array[String] = []
+	for pid in opponents:
+		var holder := engine.get_player(pid)
+		if holder == null:
+			continue
+		var weapon: Dictionary = holder.equipment.get("weapon", {})
+		if weapon.is_empty():
+			continue
+		var found := false
+		for vid in opponents:
+			if vid == pid:
+				continue
+			if holder.distance_to(vid, engine.seat_order, engine.players) <= holder.attack_range():
+				found = true
+				break
+		if found:
+			out.append(pid)
+	return out
+
+
+## 借刀杀人第二步：那位持有者能【肘】到的目标。
+## 名单口径跟引擎一字不差——两个目标都得在「我能指定为目标」的集合里，
+## 所以我自己那格和 2V2 的队友都不该被框住（框了点下去必然被挡，比不框更坑）。
+func _borrow_victims() -> Array[String]:
+	var out: Array[String] = []
+	var holder: GameEngine.PlayerState = engine.get_player(_borrow_holder)
+	if holder == null or not holder.is_alive:
+		return out
+	for other in engine.foes_of(player_id):
+		if other == _borrow_holder:
+			continue
+		var t: GameEngine.PlayerState = engine.get_player(other)
+		if t == null or not t.is_alive:
+			continue
+		if holder.distance_to(other, engine.seat_order, engine.players) <= holder.attack_range():
+			out.append(other)
+	return out
+
+
+## 这一格能不能作为「这一下点击」的目标：2V2 的队友一律排除，
+## 自己的牌位永远是确认键。与 _on_player_row_clicked 的分流保持一致。
+func _clickable(pid: String) -> bool:
+	if pid == player_id:
+		return true
+	return not engine.team_mode or engine.foes_of(player_id).has(pid)
+
+
+## 选中这张牌后「点下去有意义」的座位集合，桌面金框按它来画。
+## 说的是点击语义而不是牌义：跑操/月考影响所有人，但那一下点的是自己（确认），
+## 所以它们算自目标牌；只有需要指定对象的牌才会框别人。
+func _legal_targets(card: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	if engine == null or card.is_empty():
+		return out
+	var my: GameEngine.PlayerState = engine.get_player(player_id)
+	if my == null or not my.is_alive:
+		return out
+	var opponents := engine.foes_of(player_id)
+	match GameEngine.card_tag(card):
+		"attack":
+			return _legal_attack_targets(card, my)
+		"duel":
+			return opponents
+		"discard":
+			return _lose_targets(opponents)
+		"steal":
+			return _steal_targets(my, opponents)
+		"indulgence":
+			return _indulgence_targets(opponents)
+		"borrow_sword":
+			if _borrow_holder == "":
+				return _borrow_holders(opponents)
+			return _borrow_victims()
+		"dodge", "nullification":
+			return out
+	return [player_id]
+
+
+## 【仁德】送牌：活着的其他角色都能接，2V2 里给队友也算。
+## 【丈八蛇矛】是当【肘】打：目标要够得着、防具也得过一遍。
+func _skill_aim_targets() -> Array[String]:
+	var out: Array[String] = []
+	if engine == null:
+		return out
+	if _skill_aim == GameEngine.ZHANGBA:
+		## 两张牌没点齐就不框人：这时候点谁都发不出去，框住反而像骗他点。
+		return _zhangba_targets() if pending_target_card_ids.size() >= 2 else out
+	for raw in engine.seat_order:
+		var other := str(raw)
+		if other == player_id:
+			continue
+		var t: GameEngine.PlayerState = engine.get_player(other)
+		if t != null and t.is_alive:
+			out.append(other)
+	return out
+
+
+## 蛇矛这一肘能够到谁：距离按武器范围算，两张全黑才算黑色【肘】。
+func _zhangba_targets() -> Array[String]:
+	var out: Array[String] = []
+	var my: GameEngine.PlayerState = engine.get_player(player_id)
+	if my == null:
+		return out
+	var both_black := _zhangba_both_black()
+	var foes := engine.foes_of(player_id)
+	for raw in engine.seat_order:
+		var pid := str(raw)
+		var t := engine.get_player(pid)
+		if t == null or not t.is_alive or not foes.has(pid):
+			continue
+		if t.has_armor("藤甲") or (both_black and t.has_armor("仁王盾")):
+			continue
+		if my.distance_to(pid, engine.seat_order, engine.players) > my.attack_range():
+			continue
+		out.append(pid)
+	return out
+
+
+func _zhangba_both_black() -> bool:
+	var ids := pending_target_card_ids
+	if ids.size() < 2:
+		return false
+	for cid in ids:
+		var card := _find_card(cid)
+		if card.is_empty() or GameEngine.card_color(card) != "black":
+			return false
+	return true
+
+
+## 该被框住的座位。回合不对、正在等响应、这张牌其实打不出——一律不框：
+## 框住了却点不动，比不框更容易让人误判规则。
+func _marked_pids(state: Dictionary) -> Array[String]:
+	if engine == null or _has_blocking_pending(state):
+		return []
+	if _skill_aim != "":
+		return _skill_aim_targets()
+	if selected_card_id < 0 or not _is_my_play_turn(state):
+		return []
+	var card := _find_card(selected_card_id)
+	if card.is_empty():
+		return []
+	var my: GameEngine.PlayerState = engine.get_player(player_id)
+	if my == null:
+		return []
+	if _play_block_reason(card, my, engine.foes_of(player_id)) != "":
+		return []
+	var out: Array[String] = []
+	for pid in _legal_targets(card):
+		if _clickable(pid):
+			out.append(pid)
+	return out
+
+
+## 把目标框交给特效层，并顺手调整各座位的光标形状。
+## 非法座位只是不框，不禁点：点下去还能听到具体原因，比没反应强。
+func _paint_target_marks(state: Dictionary) -> void:
+	if _fx == null:
+		return
+	_mark_pids = _marked_pids(state)
+	_apply_aim_cursor(_mark_pids)
+	_sync_mark_rects()
+	_sync_focus_rect()
+
+
+## 谁在动手：桌面上那圈座位牌里，当前行动者被特效层罩一层呼吸金光；
+## 轮到自己时桌布整块泛暖，两条线索分开 —— 一个说「看这个人」，
+## 一个说「现在该你出手」。回合结束、别人接手时金光跟着搬走，桌布退回原色。
+func _set_turn_focus(pid: String, mine: bool) -> void:
+	_focus_pid = pid
+	if _surface != null:
+		_surface.set_mine_turn(mine)
+	_sync_focus_rect()
+
+
+## 座位牌由桌面排版，位置每帧都可能变（窗口一拉就重排），所以每帧重量一次；
+## Rect2 相同就原地返回，静息时只是几个浮点比较。
+func _sync_focus_rect() -> void:
+	if _fx == null:
+		return
+	var anchor := _seat_anchor(_focus_pid)
+	if anchor == null:
+		_fx.set_focus(Rect2())
+		return
+	_fx.set_focus(Rect2(_fx_local(anchor.global_position - Vector2(3, 3)),
+			anchor.size + Vector2(6, 6)))
+
+
+## 框的位置每帧重量一次：座位行由容器排版，刚重建的那一帧尺寸还是 0，
+## 只在刷新时量一次会画出一张空框。目标集合本身仍只在 _refresh() 里变。
+func _sync_mark_rects() -> void:
+	if _fx == null:
+		return
+	var rects: Array = []
+	for pid in _mark_pids:
+		var row := _player_rows.get(pid) as Control
+		if row == null or row.size.x <= 1.0:
+			continue
+		rects.append(Rect2(_fx_local(row.global_position - Vector2(2, 2)),
+				row.size + Vector2(4, 4)))
+	_fx.set_marks(rects)
+
+
+func _apply_aim_cursor(ids: Array[String]) -> void:
+	for key in _player_rows.keys():
+		if str(key) == "list":
+			continue
+		var row := _player_rows[key] as Control
+		if row == null:
+			continue
+		row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND \
+				if ids.has(str(key)) else Control.CURSOR_ARROW
+	## 桌上的座位牌也要跟着亮：狙人的时候眼睛盯着桌面，不会去扫左侧名册。
+	## 牌自己描红框就够了，不再往 _sync_mark_rects 里加一份特效框，免得叠成双重边。
+	for key in _seat_badges.keys():
+		var badge := _seat_badges[key] as SeatBadge
+		if badge != null:
+			badge.set_marked(ids.has(str(key)))
+
+
+func _is_my_play_turn(state: Dictionary) -> bool:
+	return String(state.get("current_player_id", "")) == player_id \
+			and String(state.get("turn_phase_name", "")) == "PLAY" \
+			and int(state.get("phase", 0)) == GameEngine.GamePhase.PLAYING
+
+
+func _has_blocking_pending(state: Dictionary) -> bool:
+	var pa: Dictionary = state.get("pending_action", {})
+	if pa.is_empty():
+		return false
+	return engine._blocking_pending()
+
+
+## 该 pending 是否在等本人操作。
+func _pending_waits_for_me(pa: Dictionary) -> bool:
+	if pa.is_empty():
+		return false
+	var t := String(pa.get("type", ""))
+	match t:
+		"await_play":
+			return String(pa.get("player", "")) == player_id
+		"await_dodge":
+			return String(pa.get("target", "")) == player_id
+		"await_duel":
+			return String(pa.get("current", "")) == player_id
+		"await_aoe":
+			var q: Array = pa.get("queue", [])
+			return not q.is_empty() and String(q[0]) == player_id
+		"await_nullify":
+			var aq: Array = pa.get("ask_queue", [])
+			return not aq.is_empty() and String(aq[0]) == player_id
+		"await_peach":
+			var pq: Array = pa.get("ask_queue", [])
+			return not pq.is_empty() and String(pq[0]) == player_id
+		"await_borrow_sword":
+			return String(pa.get("player", "")) == player_id
+		"await_pick_card":
+			return String(pa.get("player", "")) == player_id
+		"await_harvest":
+			return String(pa.get("picker", "")) == player_id
+		## 这两问都挂在「某一个人」身上：武器追加问出肘的人，反间问被猜牌的人。
+		"await_weapon_choice", "await_axe_discard":
+			return String(pa.get("player", "")) == player_id
+		"await_fanjian":
+			return String(pa.get("target", "")) == player_id
+	return false
+
+
+## 手牌中第一张可用于该响应的牌 id（-1 表示没有）。
+## 肘/闪走引擎合法性判定，这样赵云【龙胆】等转化牌也能被选中。
+func _my_hand_card_id(tag: String) -> int:
+	var my: GameEngine.PlayerState = engine.players.get(player_id) if engine != null else null
+	if my == null:
+		return -1
+	for card in my.hand_cards:
+		var usable := false
+		match tag:
+			"attack":
+				usable = engine._can_use_as_attack(my, card)
+			"dodge":
+				usable = engine._can_use_as_dodge(my, card)
+			_:
+				usable = GameEngine.card_tag(card) == tag
+		if usable:
+			return int(card.get("card_id", -1))
+	return -1
+
+
+## 双击出牌：连着点同一张牌两下。计时只能挂在桌面这里——手牌控件每次刷新都被
+## 重建，牌自己记不住上一拍。挑牌（弃牌/贯石斧）和送牌模式下不认双击：
+## 那两种模式里再点一下这张牌的意思是「取消勾选」。
+const DOUBLE_TAP_MS := 320
+var _tap_card_id := -1
+var _tap_msec := -1
+
+
+func _on_card_clicked(card_id: int) -> void:
+	Sfx.play("click")
+	var quick := _tap_card_id == card_id and _tap_msec >= 0 \
+			and Time.get_ticks_msec() - _tap_msec <= DOUBLE_TAP_MS
+	if quick and _hand_pick_need == 0 and _skill_aim == "":
+		_tap_msec = -1
+		_on_card_double_clicked(card_id)
+		return
+	_tap_card_id = card_id
+	_tap_msec = Time.get_ticks_msec()
+	## 挑牌模式（贯石斧 / 弃牌阶段）下，点手牌是在勾选要弃的那几张。
+	if _hand_pick_need > 0:
+		_toggle_hand_pick(card_id)
+		return
+	# 技能瞄准模式（仁德）下，点手牌是在累积要送出的牌（最多两张）
+	if _skill_aim != "":
+		if card_id in pending_target_card_ids:
+			pending_target_card_ids.erase(card_id)
+		elif _skill_aim == "反间":
+			## 反间那张牌随机抽，选牌没用：说清楚，别让人以为界面卡住了。
+			_show_toast("【反间】送出的那张牌是随机抽的，不用挑：直接点目标")
+			return
+		elif pending_target_card_ids.size() >= _skill_aim_max():
+			if _skill_aim == GameEngine.ZHANGBA:
+				_show_toast("【丈八蛇矛】只用两张手牌：先点掉一张再换")
+			else:
+				_show_toast("【%s】一次最多送出 %d 张" % [_skill_aim, _skill_aim_max()])
+			return
+		else:
+			pending_target_card_ids.append(card_id)
+		_refresh()
+		return
+
+	if selected_card_id == card_id:
+		selected_card_id = -1
+		targeting_mode = false
+	else:
+		selected_card_id = card_id
+		targeting_mode = _needs_target(_find_card(card_id))
+		_borrow_holder = ""
+		_hint_self_cast(_find_card(card_id))
+	## 换牌、撤牌都算重开一手：画戟攒到一半的名单不该跟着下一张牌走。
+	_halberd_targets.clear()
+	_refresh()
+
+
+## 挑牌模式下点手牌＝勾选/取消。上限就是引擎要的那几张：
+## 只能弃一张的场合多点一下不会偷偷多弃，说清楚比吞掉更好。
+func _toggle_hand_pick(card_id: int) -> void:
+	if _hand_pick_ids.has(card_id):
+		_hand_pick_ids.erase(card_id)
+	elif _hand_pick_ids.size() >= _hand_pick_need:
+		_show_toast("只需要弃 %d 张：先点掉一张再换" % _hand_pick_need)
+		return
+	else:
+		_hand_pick_ids.append(card_id)
+	_refresh()
+
+
+## 双击出牌：连着点同一张牌两下，等于「选中 + 立刻打出」。
+## 要挑目标的牌仍然要再点一名角色，双击只替玩家省掉「再点一次这张牌」那一下。
+func _on_card_double_clicked(card_id: int) -> void:
+	if engine == null or spectating or _hand_pick_need > 0 or _skill_aim != "":
+		return
+	var state: Dictionary = engine.get_game_state(player_id)
+	if _has_blocking_pending(state) or not _is_my_play_turn(state):
+		return
+	var card := _find_card(card_id)
+	var my: GameEngine.PlayerState = engine.players.get(player_id)
+	if card.is_empty() or my == null:
+		return
+	if not _playable_card_ids(state).has(card_id):
+		_on_card_blocked(card_id)
+		return
+	selected_card_id = card_id
+	_borrow_holder = ""
+	_halberd_targets.clear()
+	if _needs_target(card):
+		targeting_mode = true
+		_show_toast("已选中【%s】：再点一名角色就打出去" % String(card.get("name", "")))
+		_refresh()
+		return
+	targeting_mode = false
+	_play_selected([])
+
+
+## 点到置灰的牌：不选中，但要说清为什么。只把牌摁灰却不吭声，
+## 玩家只能一张张试，比不能点更烦。
+func _on_card_blocked(card_id: int) -> void:
+	Sfx.play("click")
+	if engine == null:
+		return
+	var state: Dictionary = engine.get_game_state(player_id)
+	if _has_blocking_pending(state):
+		_show_toast("正在等其他角色响应，稍等")
+		return
+	if not _is_my_play_turn(state):
+		_show_toast("现在不是你的出牌阶段")
+		return
+	var my: GameEngine.PlayerState = engine.players.get(player_id)
+	var card := _find_card(card_id)
+	if my == null or card.is_empty():
+		return
+	var reason := _play_block_reason(card, my, engine.foes_of(player_id))
+	_show_toast("现在打不出【%s】：%s" % [String(card.get("name", "")), reason])
+
+
+## 延时锦囊与群体锦囊不需要选目标，但引擎仍要求一次点击确认，
+## 这里提示点自己的玩家栏，免得玩家对着亮起的牌不知道往哪点。
+## 同一类操作一局只啰嗦一次：装备怎么装、自伤锦囊点哪里，会了之后
+## 每次点牌都弹一条横幅，等于把提示做成了噪音。
+func _hint_self_cast(card: Dictionary) -> void:
+	if card.is_empty() or _needs_target(card):
+		return
+	var tag := GameEngine.card_tag(card)
+	var key := "装备" if int(card.get("card_type", -1)) == CardData.CardType.EQUIPMENT else tag
+	if bool(_cast_hint_shown.get(key, false)):
+		return
+	_cast_hint_shown[key] = true
+	match tag:
+		"lightning":
+			_show_toast("【直升机】放进自己的判定区：点击自己的玩家栏确认")
+		"indulgence":
+			_show_toast("【音乐】：点击要压住的角色")
+		"dodge", "peach", "nullification":
+			pass
+		_:
+			_show_toast("点击自己的玩家栏即可打出【%s】" % String(card.get("name", "")))
+
+
+func _skill_aim_max() -> int:
+	return 2 if _skill_aim == "仁德" or _skill_aim == GameEngine.ZHANGBA else 99
+
+
+func _aim_cards_or_selected() -> Array[int]:
+	var ids := pending_target_card_ids.duplicate()
+	if selected_card_id >= 0 and not selected_card_id in ids:
+		ids.append(selected_card_id)
+	return ids
+
+
+func _clear_aim() -> void:
+	selected_card_id = -1
+	_borrow_holder = ""
+	targeting_mode = false
+	_skill_aim = ""
+	pending_target_card_ids.clear()
+	_halberd_targets.clear()
+
+
+func _on_player_row_clicked(event: InputEvent, pid: String) -> void:
+	if spectating:
+		## 观战席不出牌，点座位只是看，不触发选目标那套流程。
+		return
+	if not (event is InputEventMouseButton) or not event.pressed:
+		return
+	if event.button_index != MOUSE_BUTTON_LEFT:
+		return
+
+	if _skill_aim != "":
+		_fire_skill_aim(pid)
+		return
+
+	if selected_card_id < 0:
+		_show_toast("请先选择一张手牌")
+		return
+	var card := _find_card(selected_card_id)
+	if card.is_empty():
+		return
+
+	var tag := GameEngine.card_tag(card)
+	## 2V2：队友不能成为牌的目标（自己的玩家栏仍然是确认键，不受影响）。
+	if engine.team_mode and pid != player_id and not engine.foes_of(player_id).has(pid):
+		_show_toast("%s 是你的队友，不能成为目标" % _display_name(pid))
+		return
+	if tag == "nullification":
+		_show_toast("【无懈可击】只能在他人使用锦囊时响应")
+		return
+	if tag == "borrow_sword":
+		_pick_borrow_target(pid)
+		return
+	if tag == "attack" and _halberd_multi():
+		_pick_halberd_target(pid)
+		return
+
+	var targets: Array[String] = [pid]
+	_play_selected(targets)
+
+
+## 【方天画戟】把最后一张手牌当【肘】打时能一次点三个人：
+## 这时候点座位不再是「打」，而是攒名单，得再点自己那下才出手。
+func _halberd_multi() -> bool:
+	if engine == null:
+		return false
+	var my: GameEngine.PlayerState = engine.get_player(player_id)
+	return my != null and my.is_alive and engine._attack_max_targets(my) > 1
+
+
+func _pick_halberd_target(pid: String) -> void:
+	if pid == player_id:
+		if _halberd_targets.is_empty():
+			_show_toast("【方天画戟】：先点要【肘】的角色（最多三名），再点自己开打")
+			return
+		var chosen: Array[String] = []
+		for t in _halberd_targets:
+			chosen.append(t)
+		_halberd_targets.clear()
+		_play_selected(chosen)
+		return
+	if _halberd_targets.has(pid):
+		_halberd_targets.erase(pid)
+		_show_toast("已取消 %s，现在点着 %d 名目标" % [_display_name(pid), _halberd_targets.size()])
+		_refresh()
+		return
+	if _halberd_targets.size() >= engine._attack_max_targets(engine.get_player(player_id)):
+		_show_toast("【方天画戟】一次最多三名目标，点自己的玩家栏开打")
+		return
+	var card := _find_card(selected_card_id)
+	if not _legal_targets(card).has(pid):
+		_show_toast("%s 不在这一肘的范围内" % _display_name(pid))
+		return
+	_halberd_targets.append(pid)
+	_show_toast("已选 %d 名目标：%s" % [_halberd_targets.size(), _halberd_names()])
+	_refresh()
+
+
+func _halberd_names() -> String:
+	var out := ""
+	for pid in _halberd_targets:
+		out += ("、" if out != "" else "") + _display_name(pid)
+	return out
+
+
+## 借刀杀人需要两个目标：先点武器持有者，再点被【肘】的人。
+func _pick_borrow_target(pid: String) -> void:
+	if pid == player_id:
+		_show_toast("不能选择自己")
+		return
+	if _borrow_holder == "":
+		## 判断口径要和金框那一份完全一致：拿「我所有能指定为目标的座位」去筛持有者。
+		## 以前这里传的是 [pid] 一个人，那位持有者在这份名单里够得到的只有他自己，
+		## 于是每次点持有者都被挡回来——【借刀杀人】在桌面上根本用不出去。
+		if not _borrow_holders(engine.foes_of(player_id)).has(pid):
+			_show_toast("%s 当不了持有者：死了、没武器，或武器够不到别人" % _display_name(pid))
+			return
+		_borrow_holder = pid
+		_show_toast("已取 %s 的武器，再点击被【肘】的目标" % _display_name(pid))
+		_refresh()
+		return
+	var both: Array[String] = [_borrow_holder, pid]
+	_borrow_holder = ""
+	_play_selected(both)
+
+
+## 技能瞄准模式下点击玩家：把已选手牌交出去。
+func _fire_skill_aim(pid: String) -> void:
+	var skill := _skill_aim
+	if skill == "反间":
+		## 【反间】不吃手牌选择：那张牌由引擎随机抽，这里只把目标送过去。
+		_clear_aim()
+		if pid == player_id:
+			_show_toast("【反间】的目标必须是其他角色")
+			_refresh()
+			return
+		var fr: Dictionary = engine.use_skill(player_id, "反间", {"target": pid})
+		if not bool(fr.get("success", false)):
+			_show_toast(String(fr.get("message", "发动失败")))
+		_after_action()
+		return
+	var cards := _aim_cards_or_selected()
+	if skill == GameEngine.ZHANGBA:
+		## 牌没点齐就点人：留在瞄准态让他继续挑，别把他已经选好的牌清空。
+		if cards.size() < 2:
+			_show_toast("【丈八蛇矛】要两张手牌，现在只选了 %d 张" % cards.size())
+			return
+		if pid == player_id:
+			_show_toast("【丈八蛇矛】的目标必须是其他角色")
+			return
+		_clear_aim()
+		var ids: Array[String] = [pid]
+		var result: Dictionary = engine.use_zhangba(player_id, cards, ids)
+		if not bool(result.get("success", false)):
+			_show_toast(String(result.get("message", "发动失败")))
+		_after_action()
+		return
+	_clear_aim()
+	if pid == player_id:
+		_show_toast("【%s】的目标必须是其他角色" % skill)
+		_refresh()
+		return
+	if cards.is_empty():
+		_show_toast("请先选中要送出的手牌")
+		_refresh()
+		return
+	var result: Dictionary = engine.use_skill(player_id, skill, {"target": pid, "cards": cards})
+	if not bool(result.get("success", false)):
+		_show_toast(String(result.get("message", "发动失败")))
+	_after_action()
+
+
+func _display_name(pid: String) -> String:
+	var p := engine.get_player(pid) if engine != null else null
+	return p.name if p != null else pid
+
+
+func _play_selected(targets: Array[String]) -> void:
+	var card_id := selected_card_id
+	var result: Dictionary = engine.play_card(player_id, card_id, targets)
+	selected_card_id = -1
+	targeting_mode = false
+	_borrow_holder = ""
+	if not bool(result.get("success", false)):
+		_show_toast(String(result.get("message", "无法使用")))
+		_refresh()
+		return
+	_after_action()
+
+
+func _on_card_info(card_id: int) -> void:
+	var card := _find_card(card_id)
+	if card.is_empty():
+		return
+	_show_toast(CardData.describe(card))
+
+
+func _find_card(card_id: int) -> Dictionary:
+	var my = engine.players.get(player_id)
+	if my == null:
+		return {}
+	for card in my.hand_cards:
+		if int(card.get("card_id", -1)) == card_id:
+			return card
+	return {}
+
+
+func _needs_target(card: Dictionary) -> bool:
+	if card.is_empty():
+		return false
+	match GameEngine.card_tag(card):
+		"attack", "duel", "discard", "steal", "borrow_sword", "indulgence":
+			return true
+	return false
+
+
+# ---------------------------------------------------------------------------
+# 日志
+# ---------------------------------------------------------------------------
+
+func _update_log(state: Dictionary) -> void:
+	var logs: Array = _as_array(state.get("game_log"))
+	## 服务器只回传最近 20 条，日志是一个滑动窗口，用条数判断新增会在满 20 条后
+	## 永久失效。这里改用「上次窗口的尾部 = 这次窗口的头部」求重叠，
+	## 重叠之后的行才是这一帧新出现的。
+	var fresh := logs.slice(_log_overlap(logs))
+	var first_window := _prev_log_lines.is_empty()
+	_prev_log_lines = logs.duplicate()
+	if fresh.is_empty():
+		return
+	_log_view.clear()
+	for line in logs:
+		_log_view.append_text(_colorize_log(String(line)) + "\n")
+	_play_fx(fresh, state)
+	## 刚进桌拿到的那 20 行是历史，不是这一帧新写的：不认地基的话一坐下就替别人喊一声。
+	if not first_window:
+		_play_attack_voices(fresh)
+
+
+## 返回 logs 开头有多少行已经在上一版窗口里出现过（即新增行的起始下标）。
+func _log_overlap(logs: Array) -> int:
+	var prev := _prev_log_lines
+	var n := mini(prev.size(), logs.size())
+	for k in range(n, 0, -1):
+		var matched := true
+		for i in k:
+			if String(prev[prev.size() - k + i]) != String(logs[i]):
+				matched = false
+				break
+		if matched:
+			return k
+	return 0
+
+
+## 这一行日志算不算「有人真把一张【肘】打了出去」：只认紧挨着【肘】的
+## 使用 / 打出 / 当 三个动词，于是「拒绝出【肘】」「未出【肘】」
+## 「【仁王盾】挡住了黑色的【肘】」「此【肘】视为火【肘】」这些结果行都不会误响；
+## 装备说明里那句「你使用【肘】无视目标的防具」用「效果：」挡掉。
+## 两个引擎的措辞都在这条规则里（联机时日志来自 Python 服务器）。
+static func is_attack_play_line(line: String) -> bool:
+	if not line.contains("【肘】") or line.contains("效果："):
+		return false
+	for verb in ["使用了【肘】", "使用【肘】", "打出了【肘】", "打出【肘】", "当【肘】"]:
+		if line.contains(verb):
+			return true
+	return false
+
+
+## 这一批新日志里只要有人打出过【肘】就叫一声。不走 _play_fx：
+## 那边一次只演最近 4 个特效，机器人连打时这声会被挤掉。
+func _play_attack_voices(lines: Array) -> void:
+	for raw in lines:
+		if is_attack_play_line(String(raw)):
+			Sfx.play("man")
+			return
+
+
+# ---------------------------------------------------------------------------
+# 桌面特效：全部由引擎日志派生
+# ---------------------------------------------------------------------------
+
+## 把新增日志行翻译成特效事件，按时间顺序错峰播放。
+## 机器人连续行动时一次刷新可能积压十几条，只演最近 4 条，避免糊屏。
+func _play_fx(lines: Array, state: Dictionary) -> void:
+	if _fx == null or lines.is_empty():
+		return
+	var events := _fx_events(lines, state)
+	if events.is_empty():
+		return
+	var first := maxi(0, events.size() - 4)
+	for i in range(first, events.size()):
+		var ev: Dictionary = events[i]
+		var delay := float(i - first) * 0.14
+		var kind := String(ev.get("k", ""))
+		match kind:
+			"damage":
+				_after(delay, _fx_damage.bind(String(ev["pid"]), int(ev["amount"])))
+			"heal":
+				_after(delay, _fx_heal.bind(String(ev["pid"]), int(ev["amount"])))
+			"card":
+				_after(delay, _fx_card.bind(String(ev["pid"]), String(ev["name"]), String(ev["kind"])))
+			"aim":
+				# 等飞牌落到桌面后再点亮目标行。
+				_after(delay + 0.28, _fx_aim.bind(String(ev["pid"])))
+			"skill":
+				_after(delay, _fx_skill.bind(String(ev["pid"]), String(ev["name"])))
+			"death":
+				_after(delay, _fx_death.bind(String(ev["pid"])))
+			"draw":
+				_after(delay, _fx_draw.bind(String(ev["pid"]), int(ev["n"])))
+			"discard":
+				_after(delay, _fx_discard.bind(String(ev["pid"]), int(ev["n"])))
+			"judge":
+				_after(delay, _fx_judge.bind(String(ev["pid"]), String(ev["label"])))
+			"shuffle":
+				_after(delay, _fx_shuffle)
+
+
+## 延迟执行：Tween 绑在特效层上，桌面释放时自动作废。
+func _after(delay: float, fn: Callable) -> void:
+	if delay <= 0.0:
+		fn.call()
+		return
+	var tw := _fx.create_tween()
+	tw.tween_interval(delay)
+	tw.tween_callback(fn)
+
+
+func _fx_events(lines: Array, state: Dictionary) -> Array:
+	var out: Array = []
+	var names := _name_to_pid(state)
+	for raw in lines:
+		var line := String(raw)
+		var m := _rx_damage.search(line)
+		if m != null:
+			var pid := _pid_of(names, m.get_string(1))
+			if pid != "":
+				out.append({"k": "damage", "pid": pid, "amount": m.get_string(2).to_int()})
+			continue
+		m = _rx_heal.search(line)
+		if m != null:
+			var hid := _pid_of(names, m.get_string(1))
+			if hid != "":
+				out.append({"k": "heal", "pid": hid, "amount": m.get_string(2).to_int()})
+			continue
+		m = _rx_death.search(line)
+		if m != null:
+			var did := _pid_of(names, m.get_string(1))
+			if did != "":
+				out.append({"k": "death", "pid": did})
+			continue
+		m = _rx_use_on.search(line)
+		if m != null:
+			_append_card_event(out, names, m.get_string(1), m.get_string(3))
+			var tid := _pid_of(names, m.get_string(2))
+			if tid != "":
+				out.append({"k": "aim", "pid": tid})
+			continue
+		m = _rx_use.search(line)
+		if m != null:
+			_append_card_event(out, names, m.get_string(1), m.get_string(2))
+			continue
+		m = _rx_equip.search(line)
+		if m != null:
+			_append_card_event(out, names, m.get_string(1), m.get_string(2))
+			continue
+		m = _rx_play.search(line)
+		if m != null:
+			_append_card_event(out, names, m.get_string(1), m.get_string(2))
+			continue
+		m = _rx_draw.search(line)
+		if m != null:
+			var drw := _pid_of(names, m.get_string(1))
+			if drw != "":
+				out.append({"k": "draw", "pid": drw, "n": m.get_string(2).to_int()})
+			continue
+		m = _rx_discard.search(line)
+		if m != null:
+			var dsc := _pid_of(names, m.get_string(1))
+			if dsc != "":
+				out.append({"k": "discard", "pid": dsc, "n": m.get_string(2).to_int()})
+			continue
+		m = _rx_judge.search(line)
+		if m != null:
+			var jid := _pid_of(names, m.get_string(1))
+			if jid != "":
+				out.append({"k": "judge", "pid": jid, "label": m.get_string(3)})
+			continue
+		if _rx_shuffle.search(line) != null:
+			out.append({"k": "shuffle"})
+			continue
+		m = _rx_skill.search(line)
+		if m != null:
+			var sid := _pid_of(names, m.get_string(1))
+			if sid != "":
+				out.append({"k": "skill", "pid": sid, "name": m.get_string(2)})
+	return out
+
+
+func _append_card_event(out: Array, names: Dictionary, actor: String, card_name: String) -> void:
+	var pid := _pid_of(names, actor)
+	if pid == "":
+		return
+	out.append({"k": "card", "pid": pid, "name": card_name, "kind": _kind_of_name(card_name)})
+
+
+func _name_to_pid(state: Dictionary) -> Dictionary:
+	var map := {}
+	for info in (state.get("players") as Array):
+		var entry := info as Dictionary
+		if entry == null:
+			continue
+		map[String(entry.get("name", ""))] = String(entry.get("player_id", ""))
+	return map
+
+
+func _pid_of(names: Dictionary, display: String) -> String:
+	if display == "":
+		return ""
+	return String(names.get(display, ""))
+
+
+const BASIC_CARD_NAMES := ["肘", "闪", "大台北", "酒"]
+const EQUIP_HINTS := ["刀", "剑", "斧", "盾", "甲", "扇", "戟", "矛", "弓", "马",
+		"袍", "铠", "靴", "冠", "坠", "绶", "鼎", "印"]
+
+
+func _kind_of_name(card_name: String) -> String:
+	if BASIC_CARD_NAMES.has(card_name):
+		return "基本"
+	for hint in EQUIP_HINTS:
+		if card_name.contains(hint):
+			return "装备"
+	return "锦囊"
+
+
+func _fx_damage(pid: String, amount: int) -> void:
+	var row := _player_rows.get(pid) as Control
+	if row == null:
+		return
+	_fx.float_number("-%d" % amount, Color("#ff5252"), _row_top_center(pid))
+	## 数字往上飘的同时，座位正中心炸一圈红的：余光扫到才知道哪儿挨了一下。
+	_fx.burst(_row_center(pid), Color("#ff5252"), 34.0 + 5.0 * float(amount))
+	_pulse_seat(pid, Color(1.6, 0.5, 0.5))
+	Sfx.play("hit")
+
+
+func _fx_heal(pid: String, amount: int) -> void:
+	var row := _player_rows.get(pid) as Control
+	if row == null:
+		return
+	_fx.float_number("+%d" % amount, Color("#69f0ae"), _row_top_center(pid))
+	_fx.burst(_row_center(pid), Color("#69f0ae"), 30.0)
+	_pulse_seat(pid, Color(0.7, 1.5, 0.9), 0.4)
+	Sfx.play("heal")
+
+
+## 出牌三件套：牌名挂出来、牌飞过去、落点炸一圈同色光环，
+## 顺带让出牌者自己的座位亮一下 —— 光看飞牌不容易认出发起人。
+## 装备牌落在玩家身上（它确实挂在那儿），其余一律砸进桌角的弃牌堆。
+func _fx_card(pid: String, card_name: String, kind: String) -> void:
+	_fx.show_played(_display_name(pid), card_name, kind)
+	var tint := FxLayer.kind_color(kind)
+	if kind == "装备" or _discard_pile == null:
+		var at := _row_center(pid)
+		_fx.fly_card(card_name, kind, _action_origin(pid), at,
+				_burst_at.bind(at, tint, 34.0))
+	else:
+		var at := _pile_center(_discard_pile)
+		_fx.fly_card(card_name, kind, _action_origin(pid), at,
+				_on_pile_landed.bind(card_name, kind, at))
+	_pulse_seat(pid, Color(1.3, 1.22, 0.85), 0.26)
+	Sfx.play("card")
+
+
+## 牌片触到落点那一刻：牌摞沉一下、炸一圈光。数字会涨、面会换成这张新牌，
+## 三件事同一帧发生，玩家才知道「刚才那张牌落这儿了」。
+## card_name 为空 = 落进来一张看不清的牌（弃置、判定），联机下堆顶就此作废。
+func _on_pile_landed(card_name: String, kind: String, at: Vector2) -> void:
+	_burst_at(at, FxLayer.kind_color(kind) if kind != "" else GameTheme.GOLD, 44.0)
+	if _discard_pile == null:
+		return
+	_discard_pile.land()
+	if online_mode:
+		_discard_pile.set_top({} if card_name == "" else {"name": card_name, "type": kind})
+
+
+func _burst_at(at: Vector2, color: Color, radius: float) -> void:
+	if _fx != null:
+		_fx.burst(at, color, radius)
+
+
+func _fx_skill(pid: String, skill: String) -> void:
+	_fx.float_text("【%s】" % skill, GameTheme.GOLD, _row_top_center(pid) - Vector2(0, 26))
+	_pulse_seat(pid, Color(1.4, 1.25, 0.7), 0.4)
+	Sfx.play("skill")
+
+
+## 被锦囊/肘指定为目标时，座位金闪一下。
+func _fx_aim(pid: String) -> void:
+	_pulse_seat(pid, Color(1.35, 1.15, 0.6), 0.45)
+
+
+## 闪光同时打在左侧名册行和桌上的座位牌上：这一眼往哪儿看都有可能，
+## 只亮一处的那处就成了「刚才到底谁挨了一下」的盲点。
+func _pulse_seat(pid: String, color: Color, duration := 0.32) -> void:
+	_fx.pulse(_player_rows.get(pid) as Control, color, duration)
+	_fx.pulse(_seat_badges.get(pid) as Control, color, duration)
+
+
+## 摸牌：牌堆顶飞牌背到该玩家座位上，牌堆数字在下一次刷新时自己滚下去。
+## 摸 2 张只演 2 片，再多就糊成一片了。
+func _fx_draw(pid: String, n: int) -> void:
+	if _deck_pile == null or _player_rows.get(pid) == null:
+		return
+	var dst := _row_center(pid)
+	for i in mini(n, 2):
+		_after(float(i) * 0.12, _fly_deck_to.bind(dst))
+	Sfx.play("card")
+
+
+## 弃牌阶段移出你的手牌：从座位飞回弃牌堆。
+func _fx_discard(pid: String, n: int) -> void:
+	if _discard_pile == null or _player_rows.get(pid) == null:
+		return
+	for i in mini(n, 2):
+		_after(float(i) * 0.12, _fly_to_discard.bind(pid))
+
+
+## 判定：翻开的判定牌从座位落进弃牌堆，判的是什么也一并飘在座位上方。
+func _fx_judge(pid: String, label: String) -> void:
+	if _player_rows.get(pid) == null:
+		return
+	_fx.float_text("判定 %s" % label, GameTheme.GOLD, _row_top_center(pid) - Vector2(0, 26))
+	if _discard_pile != null:
+		## 判定牌面上写的是「黑桃 7」而不是牌名，飞过去认得出是张牌就够了，
+		## 别把它塞进弃牌堆堆顶——那一格要留给真正的牌名。
+		_fx.fly_card(label, "", _row_center(pid), _pile_center(_discard_pile),
+				_on_pile_landed.bind("", "", _pile_center(_discard_pile)))
+
+
+## 牌堆摸空后洗回弃牌堆：数字会跳回一大截，再补一句「洗牌」。
+func _fx_shuffle() -> void:
+	if _deck_pile == null:
+		return
+	_fx.float_text("洗牌", GameTheme.GOLD, _pile_center(_deck_pile) - Vector2(0, 34))
+	_deck_pile.set_count(_deck_pile.count(), true)
+
+
+func _fly_deck_to(dst: Vector2) -> void:
+	if _fx != null and _deck_pile != null:
+		_fx.fly_back(_pile_center(_deck_pile), dst)
+
+
+func _fly_to_discard(pid: String) -> void:
+	if _fx != null and _discard_pile != null:
+		var at := _pile_center(_discard_pile)
+		_fx.fly_back(_row_center(pid), at, _on_pile_landed.bind("", "", at))
+
+
+## 牌摞中心：飞牌的起落点。取 global_position + size，尺寸未展开时退到桌面中心。
+func _pile_center(pile: Control) -> Vector2:
+	if pile == null:
+		return _table_center()
+	return _fx_local(pile.global_position + pile.size / 2.0)
+
+
+func _fx_death(pid: String) -> void:
+	var row := _player_rows.get(pid) as Control
+	if row == null:
+		return
+	_fx.float_text("阵亡", Color("#ff1744"), _row_top_center(pid))
+	_fx.pulse(row, Color(1.8, 0.35, 0.35), 0.6)
+	Sfx.play("death")
+
+
+## 飘字锚点：放在玩家行右上角偏内，上浮时不会压到上一行。
+## 特效锚点先取桌上的座位牌：牌就摆在玩家席位上，伤害数字和飞牌落在那儿
+## 才看得见是谁的事；座位牌还没建好（首帧、观战）才退回左侧名册行。
+func _seat_anchor(pid: String) -> Control:
+	var badge := _seat_badges.get(pid) as Control
+	if badge != null and badge.size.x > 1.0:
+		return badge
+	var row := _player_rows.get(pid) as Control
+	if row == null or row.size.x <= 1.0:
+		return null
+	return row
+
+
+func _row_top_center(pid: String) -> Vector2:
+	var anchor := _seat_anchor(pid)
+	if anchor == null:
+		return _table_center()
+	var p: Vector2
+	## 座位牌比名册行窄得多，靠右上角排版会飘到牌外头，统一用牌顶中线。
+	if anchor != _player_rows.get(pid):
+		p = _fx_local(anchor.global_position + Vector2(anchor.size.x / 2.0, 8.0))
+	else:
+		p = _fx_local(anchor.global_position + Vector2(anchor.size.x - 34.0, 10.0))
+	## 上沿那两张牌的牌顶离桌布边缘只剩几十像素，再往上飘就飘到标题行里去了。
+	if _surface != null:
+		p.y = maxf(p.y, _fx_local(_surface.global_position).y + 14.0)
+	return p
+
+
+## 飞牌锚点：座位正中央，摸来的牌落在这块牌上。
+func _row_center(pid: String) -> Vector2:
+	var anchor := _seat_anchor(pid)
+	if anchor == null:
+		return _table_center()
+	return _fx_local(anchor.global_position + anchor.size / 2.0)
+
+
+func _table_center() -> Vector2:
+	if _surface == null or _fx == null:
+		return Vector2(640, 360)
+	return _fx_local(_surface.global_position + _surface.size / 2.0)
+
+
+## 飞牌起点：自己出的牌从手牌区起飞，别人出的牌从其玩家行起飞。
+func _action_origin(pid: String) -> Vector2:
+	if pid == player_id and _hand_box != null:
+		return _fx_local(_hand_box.global_position + _hand_box.size / 2.0)
+	return _row_top_center(pid)
+
+
+## 全局坐标 → 特效层坐标。Control 没有 to_local，用 make_canvas_position_local，
+## 包一层还能统一处理特效层尚未创建的情况。
+func _fx_local(global_pos: Vector2) -> Vector2:
+	if _fx == null:
+		return global_pos
+	return _fx.make_canvas_position_local(global_pos)
+
+
+func _colorize_log(line: String) -> String:
+	if line.contains("阵亡") or line.contains("受到"):
+		return "[color=#e07a7a]%s[/color]" % line
+	if line.contains("回复") or line.contains("大台北"):
+		return "[color=#7ac98a]%s[/color]" % line
+	if line.contains("发动"):
+		return "[color=#f0c040]%s[/color]" % line
+	if line.contains("使用"):
+		return "[color=#8ab4f8]%s[/color]" % line
+	return "[color=#9a9ab0]%s[/color]" % line
+
+
+# ---------------------------------------------------------------------------
+# 响应面板
+# ---------------------------------------------------------------------------
+
+func _update_response_panel(state: Dictionary) -> void:
+	GameTheme.clear_children_sync(_response_box)
+	## 每次重建都重新认一遍「超时该点谁」，别拿上一轮的闭包替玩家按按钮。
+	_prompt_auto = Callable()
+	_prompt_note = "放弃"
+
+	var pa: Dictionary = state.get("pending_action", {})
+	if String(pa.get("type", "")) != "await_nullify":
+		## 「已经替他跳过」只在同一条询问链里算数：链一换人就得重新判断。
+		_nullify_skip_key = ""
+	## 选牌模式只服务两个问句，别的状态一进来就收掉：
+	## 留着它的话，下一次点手牌会被当成还在挑弃牌。
+	if String(pa.get("type", "")) != "await_axe_discard" and not _in_my_discard(state):
+		_close_hand_pick()
+	if pa.is_empty() or not _pending_waits_for_me(pa):
+		if String(state.get("turn_phase_name", "")) == "DISCARD" \
+				and String(state.get("current_player_id", "")) == player_id:
+			_build_discard_prompt(state)
+		_sync_prompt_countdown(state)
+		return
+
+	var t := String(pa.get("type", ""))
+	match t:
+		"await_dodge":
+			_build_response("需要打出【闪】", [
+					["出【闪】", func(): _do_respond(engine.respond_dodge(player_id, _my_hand_card_id("dodge")))],
+					["放弃", func(): _do_respond(engine.respond_dodge(player_id, -1))],
+			])
+		"await_duel":
+			_build_response("【垫脚】轮到你出【肘】", [
+					["出【肘】", func(): _do_respond(engine.respond_duel(player_id, _my_hand_card_id("attack")))],
+					["不出", func(): _do_respond(engine.respond_duel(player_id, -1))],
+			])
+		"await_aoe":
+			var trick := String(pa.get("trick_name", "锦囊"))
+			var need := "肘" if String(pa.get("trick_tag", "")) == "barbarian" else "闪"
+			var need_tag := "attack" if need == "肘" else "dodge"
+			_build_response("【%s】：请打出【%s】" % [trick, need], [
+					["出【%s】" % need, func(): _do_respond(engine.respond_aoe(player_id, _my_hand_card_id(need_tag)))],
+					["承受伤害", func(): _do_respond(engine.respond_aoe(player_id, -1))],
+			])
+		"await_nullify":
+			var trick2 := String(pa.get("trick_name", "锦囊"))
+			var nid := _my_hand_card_id("nullification")
+			if nid < 0:
+				## 手里一张【无懈可击】都没有，这一轮就没有第二种结果：
+				## 摆个灰按钮让全桌等玩家点一下「不出」纯属排队，直接替他跳过。
+				_auto_skip_nullify(state)
+				return
+			var label := "是否对【%s】使用【无懈可击】" % trick2
+			if not bool(pa.get("effective", true)):
+				label = "【%s】已被抵消，是否再无懈？" % trick2
+			_build_response(label, [
+					["出【无懈可击】", func(): _do_respond(engine.respond_nullify(player_id, true, nid))],
+					["不出", func(): _do_respond(engine.respond_nullify(player_id, false, -1))],
+			])
+		"await_play":
+			## 出牌轮到自己也要有时间限制：整桌都在等这一手，挂机不该白占。
+			## 到点结束回合，和服务器托管同一条路（它会顺手把超上限的牌弃掉）。
+			_prompt_auto = _on_end_turn
+			_prompt_note = "结束回合"
+		"await_peach":
+			var dying_name := _name_of(state, String(pa.get("dying", "")))
+			var pid2 := _my_hand_card_id("peach")
+			_build_response("%s 濒死，是否使用【大台北】？" % dying_name, [
+					["出【大台北】", func(): _do_respond(engine.respond_peach(player_id, true, pid2)), pid2 < 0],
+					["不出", func(): _do_respond(engine.respond_peach(player_id, false, -1))],
+			])
+		"await_borrow_sword":
+			var victim := _name_of(state, String(pa.get("victim", "")))
+			var bid := _my_hand_card_id("attack")
+			_build_response("【借刀杀人】：对 %s 出【肘】或交出武器" % victim, [
+					["出【肘】", func(): _do_respond(engine.respond_borrow_sword(player_id, bid)), bid < 0],
+					["拒绝", func(): _do_respond(engine.respond_borrow_sword(player_id, -1))],
+			])
+		"await_pick_card":
+			_build_pick_card_prompt(pa)
+		"await_harvest":
+			_build_harvest_prompt(pa)
+		"await_weapon_choice":
+			## 武器追加效果：这一刀已经落地，接下来的一手要额外付代价，
+			## 所以问一句。单机和联机走的是同一个引擎方法，不用再分 NetEngine。
+			var wname := String(pa.get("weapon", "武器"))
+			var wtarget := _name_of(state, String(pa.get("target", "")))
+			_build_response(_weapon_choice_label(wname, wtarget), [
+					["发动", func(): _do_respond(engine.respond_weapon_choice(player_id, true))],
+					["放弃", func(): _do_respond(engine.respond_weapon_choice(player_id, false))],
+			])
+		"await_axe_discard":
+			_build_axe_prompt(state, pa)
+		"await_fanjian":
+			## 【反间】那张牌由发动的人随机交出，猜的人只赌花色：
+			## 四选一，无论猜没猜中牌都归他，猜错再挨 1 点。
+			var fsrc := _name_of(state, String(pa.get("source", "")))
+			_build_response("【反间】：%s 交出一张手牌，猜中花色免这 1 点伤害" % fsrc, [
+					["黑桃", func(): _do_respond(engine.respond_fanjian(player_id, "黑桃"))],
+					["红桃", func(): _do_respond(engine.respond_fanjian(player_id, "红桃"))],
+					["梅花", func(): _do_respond(engine.respond_fanjian(player_id, "梅花"))],
+					["方块", func(): _do_respond(engine.respond_fanjian(player_id, "方块"))],
+			])
+		_:
+			pass
+	_sync_prompt_countdown(state)
+
+
+var _nullify_skip_key := ""
+
+
+## 替手里没有【无懈可击】的人直接答「不出」。
+## 引擎开链时按持牌情况排队，问不到不该问的人，但队列是开链那一刻算的：
+## 中途牌被顺走、或服务器与本地手牌镜像差一拍，就会出现「问一个交不出牌的人」。
+## 同一轮只发一次：状态包回来之前面板还会被反复重建，
+## 联机时每发一次就是往服务器塞一条多余的操作。
+func _auto_skip_nullify(state: Dictionary) -> void:
+	var key := _prompt_key_of(state)
+	if key == _nullify_skip_key:
+		return
+	_nullify_skip_key = key
+	engine.respond_nullify(player_id, false, -1)
+	_after_action()
+
+
+## 武器追加效果的问话：四把武器代价各不相同，一句话讲清「发动」要付什么。
+func _weapon_choice_label(weapon: String, target: String) -> String:
+	match weapon:
+		"青龙偃月刀":
+			return "【青龙偃月刀】：再对 %s 出一张【肘】" % target
+		"贯石斧":
+			return "【贯石斧】：弃两张手牌，这刀照样命中 %s" % target
+		"寒冰剑":
+			return "【寒冰剑】：不造成伤害，改弃 %s 两张牌" % target
+		"麒麟弓":
+			return "【麒麟弓】：弃掉 %s 的一匹马" % target
+	return "是否发动【%s】" % weapon
+
+
+## 长度随牌数变的那一排（顺手牵羊的候选牌、家委会亮出的整池牌）必须
+## 装在横向 ScrollContainer 里：直接挂到 _response_box 上的话，它那 8×78=652 的最小宽度
+## 会一路传到中央列，把右侧日志面板挤出窗口 —— 和「全屏被遮挡」是同一个病。
+## 横向让给滚动条，纵向照旧按内容长（vertical 关掉滚动，最小高度才会往上冒）。
+func _scroll_row(sep: int) -> HBoxContainer:
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_response_box.add_child(sc)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", sep)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	sc.add_child(row)
+	return row
+
+
+func _build_response(caption: String, actions: Array) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_response_box.add_child(row)
+
+	row.add_child(GameTheme.label(caption, GameTheme.FONT_SIZE_BODY, GameTheme.GOLD))
+	for spec in actions:
+		var text := String(spec[0])
+		var cb: Callable = spec[1]
+		var disabled := bool(spec[2]) if spec.size() > 2 else false
+		var btn := GameTheme.make_button(text, GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
+		btn.disabled = disabled
+		btn.pressed.connect(cb)
+		row.add_child(btn)
+	## 约定：最后一个可点按钮就是「被动选项」（不出 / 放弃 / 承受伤害），
+	## 倒计时到点替玩家点的正是它——玩家不表态时本来就该走这条。
+	if not actions.is_empty():
+		var last: Array = actions[actions.size() - 1]
+		var can_press := not (bool(last[2]) if last.size() > 2 else false)
+		if can_press and last[1] is Callable:
+			_prompt_auto = last[1]
+
+
+func _build_pick_card_prompt(pa: Dictionary) -> void:
+	var mode := String(pa.get("mode", "discard"))
+	var verb := "弃置" if mode == "discard" else "获得"
+	var target_name := _name_of(engine.get_game_state(player_id), String(pa.get("target", "")))
+	_build_response("请选择要%s %s 的一张牌" % [verb, target_name], [])
+
+	var opts: Array = pa.get("options", [])
+	var grid := _scroll_row(6)
+	for o in opts:
+		var od: Dictionary = o
+		var text := String(od.get("name", "?"))
+		if bool(od.get("hidden", false)):
+			text += "(暗)"
+		var btn := GameTheme.make_button(text, GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
+		btn.pressed.connect(_do_respond_pick.bind(int(od.get("card_id", -1))))
+		grid.add_child(btn)
+	var cancel := GameTheme.make_button("放弃", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
+	cancel.pressed.connect(_do_respond_pick.bind(-1))
+	grid.add_child(cancel)
+	_prompt_auto = _do_respond_pick.bind(-1)
+
+
+func _do_respond_pick(card_id: int) -> void:
+	_do_respond(engine.respond_pick_card(player_id, card_id))
+
+
+## 【家委会】：亮出与存活人数等量的牌，从使用者起按座位各选一张。
+func _build_harvest_prompt(pa: Dictionary) -> void:
+	var picker := _name_of(engine.get_game_state(player_id), String(pa.get("picker", "")))
+	_build_response("【家委会】：轮到 %s 选牌" % picker, [])
+	var row := _scroll_row(4)
+	for raw in _as_array(pa.get("pool", [])):
+		var card: Dictionary = raw
+		var view := CardView.new()
+		view.setup(card, false, true)
+		view.set_backdrop(GameTheme.CARD_BG)
+		view.clicked.connect(_on_harvest_pick)
+		row.add_child(view)
+	var pool := _as_array(pa.get("pool", []))
+	if not pool.is_empty():
+		## 家委会必须选一张，没有「不出」可点，超时就拿第一张。
+		_prompt_auto = _on_harvest_pick.bind(int((pool[0] as Dictionary).get("card_id", -1)))
+
+
+func _on_harvest_pick(card_id: int) -> void:
+	_do_respond(engine.respond_harvest(player_id, card_id))
+
+
+func _build_discard_prompt(state: Dictionary) -> void:
+	var my: GameEngine.PlayerState = engine.players.get(player_id)
+	if my == null:
+		return
+	var over := my.hand_cards.size() - my.hand_limit()
+	if over <= 0:
+		_build_response("手牌未超出上限，可直接结束回合", [])
+		_prompt_auto = _on_end_turn
+		_prompt_note = "结束回合"
+		return
+	_open_hand_pick(state, over, "discard")
+	_build_response("弃牌阶段：点手牌选要弃置的牌（还需弃置 %d 张，可一次点几张）%s" % [
+			over, _hand_pick_note()], [
+			["弃置选中的 %d 张" % _hand_pick_ids.size(), _confirm_hand_pick,
+					_hand_pick_ids.is_empty()],
+	])
+	## 最后一张按钮要先选中牌才有效，倒计时不能点它，单独给一条自动弃牌。
+	_prompt_auto = _auto_discard.bind(over)
+	_prompt_note = "弃牌"
+
+
+## 弃牌阶段挂机：引擎不替玩家判断哪张更有用，从手牌末尾凑够数弃掉。
+func _auto_discard(over: int) -> void:
+	var my: GameEngine.PlayerState = engine.players.get(player_id)
+	if my == null:
+		return
+	var ids: Array[int] = []
+	for i in range(my.hand_cards.size() - 1, -1, -1):
+		if ids.size() >= over:
+			break
+		ids.append(int(my.hand_cards[i].get("card_id", -1)))
+	_do_respond(engine.discard_to_limit(player_id, ids))
+
+
+## 【贯石斧】的选牌问句：这一刀已经决定要落，代价是弃两张自己挑的手牌。
+## 没有「放弃」可点——引擎开这道问句之前就已经确认过手里够两张了。
+func _build_axe_prompt(state: Dictionary, pa: Dictionary) -> void:
+	var need := maxi(1, int(pa.get("need", 2)))
+	_open_hand_pick(state, need, "axe")
+	var target := _name_of(state, String(pa.get("target", "")))
+	_build_response("【贯石斧】：点两张手牌弃置，这刀照样命中 %s　%s" % [
+			target, _hand_pick_note()], [
+			["弃置这 %d 张并命中" % _hand_pick_ids.size(), _confirm_hand_pick,
+					_hand_pick_ids.size() < need],
+	])
+	## 到点没挑：不作废这一刀，按引擎的默认顺序弃前两张把结算走完。
+	_prompt_auto = func(): _do_respond(engine.respond_axe_discard(player_id, []))
+	_prompt_note = "自动弃牌"
+
+
+func _confirm_hand_pick() -> void:
+	if _hand_pick_ids.is_empty():
+		_show_toast("请先点击选择手牌")
+		return
+	var ids := _hand_pick_ids.duplicate()
+	var result: Dictionary = engine.discard_to_limit(player_id, ids) \
+			if _hand_pick_kind == "discard" \
+			else engine.respond_axe_discard(player_id, ids)
+	if not bool(result.get("success", false)):
+		## 没 accepted 就别把玩家挑的牌抹掉：让他看清那句原因，改两张再点一次。
+		_show_toast(String(result.get("message", "操作失败")))
+		_refresh()
+		return
+	_close_hand_pick()
+	_after_action()
+
+
+func _in_my_discard(state: Dictionary) -> bool:
+	return String(state.get("turn_phase_name", "")) == "DISCARD" \
+			and String(state.get("current_player_id", "")) == player_id
+
+
+## 打开/保持「从手里挑牌」模式。同一张问句反复重建面板时不能清掉已选的牌，
+## 所以只有问句换了、或者张数上限变了才重开一轮。
+func _open_hand_pick(state: Dictionary, need: int, kind: String) -> void:
+	if _hand_pick_kind != kind or _hand_pick_need != need:
+		_hand_pick_ids.clear()
+	_hand_pick_kind = kind
+	_hand_pick_need = maxi(1, need)
+	_prune_hand_pick(state)
+
+
+func _close_hand_pick() -> void:
+	if _hand_pick_need == 0 and _hand_pick_ids.is_empty():
+		return
+	_hand_pick_need = 0
+	_hand_pick_kind = ""
+	_hand_pick_ids.clear()
+
+
+## 挑到一半牌被顺走、或者上一轮没清干净：把手里已经不存在的牌号摘掉。
+func _prune_hand_pick(state: Dictionary) -> void:
+	var live := {}
+	for raw in _my_hand_from_state(state):
+		live[int((raw as Dictionary).get("card_id", -1))] = true
+	for i in range(_hand_pick_ids.size() - 1, -1, -1):
+		if not live.has(_hand_pick_ids[i]):
+			_hand_pick_ids.remove_at(i)
+
+
+func _hand_pick_note() -> String:
+	if _hand_pick_ids.is_empty():
+		return ""
+	return "已选 %d/%d 张：%s" % [_hand_pick_ids.size(), _hand_pick_need, _hand_pick_names()]
+
+
+func _hand_pick_names() -> String:
+	var out := ""
+	for cid in _hand_pick_ids:
+		out += ("、" if out != "" else "") + String(_find_card(cid).get("name", "?"))
+	return out
+
+
+# ---------------------------------------------------------------------------
+# 响应倒计时
+# ---------------------------------------------------------------------------
+
+## 询问挂在那儿最磨人：给个上限，到点替玩家点掉被动选项。
+## 单机真的代点；联机只把服务器的托管时长显示出来，收尾交给服务器，
+## 两边都点会各发一次操作，第二次必然被引擎判成「现在不需要响应」。
+var _prompt_left := 0.0
+var _prompt_shown := -1
+var _prompt_auto := Callable()
+var _prompt_key := ""
+var _prompt_label: Label
+var _net_prompt_seconds := 0
+## 到点替玩家做的那件事，写进文案里：只说「放弃」没人看得出是结束回合还是弃牌。
+var _prompt_note := "放弃"
+
+
+func _tick_prompt(delta: float) -> void:
+	if _prompt_left <= 0.0:
+		return
+	if _is_paused():
+		## 暂停时这张问句也一起冻住，恢复后由状态广播重记时。
+		_prompt_left = 0.0
+		_prompt_key = ""
+		return
+	_prompt_left = maxf(0.0, _prompt_left - delta)
+	var shown := int(ceilf(_prompt_left))
+	if shown != _prompt_shown and _prompt_label != null and is_instance_valid(_prompt_label):
+		_prompt_shown = shown
+		_prompt_label.text = _prompt_text(shown)
+	if _prompt_left > 0.0:
+		return
+	var action := _prompt_auto
+	_prompt_auto = Callable()
+	_prompt_key = ""
+	if online_mode:
+		return
+	_show_toast("超时，已自动%s" % _prompt_note)
+	if action.is_valid():
+		action.call()
+
+
+func _prompt_text(sec: int) -> String:
+	return "%d 秒后系统托管" % sec if online_mode \
+			else "%d 秒后自动%s" % [sec, _prompt_note]
+
+
+## 挂在这轮的同一件事上就别重置倒计时：乱点一通把牌拖住的人，
+## 不该靠无效操作一直白拿时间。
+func _sync_prompt_countdown(state: Dictionary) -> void:
+	_prompt_label = null
+	var secs := _prompt_limit_seconds(state)
+	if secs <= 0.0:
+		_prompt_left = 0.0
+		_prompt_key = ""
+		return
+	var key := _prompt_key_of(state)
+	if key != _prompt_key:
+		_prompt_key = key
+		_prompt_left = secs
+	if _prompt_left <= 0.0:
+		return
+	_prompt_shown = -1
+	var lbl := GameTheme.label(_prompt_text(int(ceilf(_prompt_left))),
+			GameTheme.FONT_SIZE_SMALL,
+			GameTheme.DANGER if _prompt_left <= 5.0 else GameTheme.GOLD)
+	_response_box.add_child(lbl)
+	_prompt_label = lbl
+
+
+func _prompt_limit_seconds(state: Dictionary) -> float:
+	if int(state.get("phase", 0)) != GameEngine.GamePhase.PLAYING:
+		return 0.0
+	if _is_paused():
+		## 暂停期间服务器的托管也停了，别再拿进度条催人。
+		return 0.0
+	if not _prompt_waits_me(state):
+		return 0.0
+	if online_mode:
+		return float(_net_prompt_seconds) if _net_prompt_seconds > 0 else 0.0
+	if not _prompt_auto.is_valid():
+		return 0.0
+	return float(Settings.prompt_seconds)
+
+
+## 只要「桌上有人在等我」就计时：别人的问句、我该弃的牌、轮到我出牌都算。
+## 出牌阶段从前不催，可整桌同样在等这一手——限时是给牌桌节奏用的，
+## 嫌它紧可以在设置里调大或干脆关掉（0 = 不限时）。
+func _prompt_waits_me(state: Dictionary) -> bool:
+	var pa: Dictionary = state.get("pending_action", {})
+	if pa.is_empty():
+		return String(state.get("turn_phase_name", "")) == "DISCARD" \
+				and String(state.get("current_player_id", "")) == player_id
+	return _pending_waits_for_me(pa)
+
+
+## 和服务器 key 的思路一致：类型 + 该谁答 + 回合数 + 日志条数。
+## 链条换人（无懈队首从 bot 变成我）日志会多一行、队首也会变，倒计时自然重来。
+func _prompt_key_of(state: Dictionary) -> String:
+	var pa: Dictionary = state.get("pending_action", {})
+	var logs: Array = state.get("game_log", [])
+	return "%s|%s|%d|%d" % [String(pa.get("type", "discard")), _prompt_responder(pa),
+			int(state.get("turn_number", 0)), logs.size()]
+
+
+func _prompt_responder(pa: Dictionary) -> String:
+	match String(pa.get("type", "")):
+		"await_dodge":
+			return String(pa.get("target", ""))
+		"await_duel":
+			return String(pa.get("current", ""))
+		"await_aoe", "await_nullify", "await_peach":
+			var q: Array = pa.get("ask_queue", [])
+			if q.is_empty():
+				q = pa.get("queue", [])
+			return String(q[0]) if not q.is_empty() else ""
+		"await_harvest":
+			return String(pa.get("picker", ""))
+		"await_fanjian":
+			return String(pa.get("target", ""))
+		_:
+			return String(pa.get("player", ""))
+
+
+# ---------------------------------------------------------------------------
+# 技能 / 回合
+# ---------------------------------------------------------------------------
+
+## 技能排上的按钮：只列真能点一下发动的。
+## 数据表里 is_passive=false 的技不止这些——奸雄/连营是自动触发的，
+## 奇袭是「拿黑牌当小测打出去」，突袭/国色这一版还没做规则。
+## 把它们也做成按钮，玩家点到的只是一句驳回，还不如不摆。
+func _active_skills() -> Array[String]:
+	var out: Array[String] = []
+	for s in HeroData.skills(_my_hero_name()):
+		var sd: Dictionary = s
+		var name := String(sd.get("name", ""))
+		if not bool(sd.get("is_passive", false)) and GameEngine.CAST_SKILLS.has(name):
+			out.append(name)
+	return out
+
+
+## 技能说明整行：只有换将时才重新拼字符串，玩家栏每帧刷新不跟着重排。
+func _update_skill_line() -> void:
+	if _skill_info_label == null:
+		return
+	var hero := _my_hero_name()
+	if hero == _skill_line_key:
+		return
+	_skill_line_key = hero
+
+	var out := ""
+	for s in HeroData.skills(hero):
+		var sd: Dictionary = s
+		if out != "":
+			out += "　"
+		out += "【%s】%s" % [String(sd.get("name", "")), String(sd.get("description", ""))]
+	_skill_info_label.text = out
+	_skill_info_label.visible = out != ""
+
+
+## 悬停手牌：把这一张的完整牌义铺在手牌区上方。
+## 改名过的牌（肘 / 大台北 / 融侨楼废墟…）字面看不出用途，鼠标一停就得讲清楚。
+func _on_hand_card_hovered(card: Dictionary) -> void:
+	if _card_info_label == null or _info_float == null:
+		return
+	_card_info_id = int(card.get("card_id", -1))
+	_card_info_label.text = CardData.describe(card)
+	_info_float.visible = true
+	## 尺寸要等这一帧排完才知道，定位推到下一帧：先显示再量，框子才不会歪一半。
+	_place_card_float.call_deferred()
+
+
+func _on_hand_card_left() -> void:
+	_clear_card_info()
+
+
+func _clear_card_info() -> void:
+	_card_info_id = -1
+	if _info_float != null:
+		_info_float.visible = false
+
+
+func _my_hero_name() -> String:
+	if engine == null or not engine.players.has(player_id):
+		return ""
+	var my: GameEngine.PlayerState = engine.players[player_id]
+	return my.hero_name
+
+
+func _on_skill_pressed(skill: String) -> void:
+	match skill:
+		"苦肉":
+			_do_respond(engine.use_skill(player_id, "苦肉", {}))
+		"制衡":
+			var ids := _aim_cards_or_selected()
+			if ids.is_empty():
+				_show_toast("请先点击要弃置的手牌（可多张）")
+				return
+			_clear_aim()
+			_do_respond(engine.use_skill(player_id, "制衡", {"cards": ids}))
+		"仁德":
+			var give := _aim_cards_or_selected()
+			if give.is_empty():
+				_show_toast("请先点击要送出的手牌（最多两张）")
+				return
+			_skill_aim = "仁德"
+			pending_target_card_ids = give
+			selected_card_id = -1
+			targeting_mode = true
+			_show_toast("再点击玩家栏中的目标")
+			_refresh()
+		"反间":
+			## 反间不挑牌，那一手随机抽，所以进瞄准态前只要手里有牌就行。
+			var zhou: GameEngine.PlayerState = engine.get_player(player_id)
+			if zhou == null or zhou.hand_cards.is_empty():
+				_show_toast("现在发动不了【反间】：手里得留一张牌交出去")
+				return
+			_skill_aim = "反间"
+			pending_target_card_ids.clear()
+			selected_card_id = -1
+			targeting_mode = true
+			_show_toast("再点击一名其他角色：随机交出一张手牌让他猜花色")
+			_refresh()
+		_:
+			_show_toast("【%s】当前不可主动发动" % skill)
+
+
+## 【丈八蛇矛】：点一下进选牌模式（再点一次退出），两张点齐后由玩家点目标出肘。
+func _on_zhangba_pressed() -> void:
+	Sfx.play("click")
+	if engine == null:
+		return
+	if _skill_aim == GameEngine.ZHANGBA:
+		_clear_aim()
+		_show_toast("已收回【丈八蛇矛】")
+		_refresh()
+		return
+	var my: GameEngine.PlayerState = engine.get_player(player_id)
+	if not engine.zhangba_ready(my):
+		_show_toast("现在发动不了【丈八蛇矛】：要轮到你出牌、这回合还没肘过、手里有两张牌")
+		return
+	var picked := _aim_cards_or_selected()
+	_skill_aim = GameEngine.ZHANGBA
+	pending_target_card_ids = picked
+	selected_card_id = -1
+	targeting_mode = false
+	if picked.size() >= 2:
+		_show_toast("已取两张手牌，再点击目标玩家")
+	else:
+		_show_toast("再点击 %d 张手牌，然后点目标" % (2 - picked.size()))
+	_refresh()
+
+
+func _on_end_turn() -> void:
+	var result := engine.end_turn(player_id)
+	if not bool(result.get("success", false)):
+		_show_toast(String(result.get("message", "无法结束回合")))
+	_after_action()
+
+
+## 机器人节拍：一次只走一步（一张牌或一次响应），中间停这么久。
+## 以前整回合在同一帧里打完，飞牌和伤害数字全挤成一团，玩家根本看不清谁打了谁。
+## 出牌要盯牌落在谁身上，响应（出闪/无懈/求大台北）拖太久反而卡手，所以两套时长。
+const BOT_PLAY_SEC := 0.7
+const BOT_REPLY_SEC := 0.32
+## 一条链的步数上限：机器人之间理论上会收敛，真卡住了也不能把桌子永久占住。
+const BOT_STEP_LIMIT := 400
+
+var _bot_timer: Timer
+var _bot_steps := 0
+
+
+## 一次操作后刷新，并把机器人交给节拍器逐步接管。
+func _after_action() -> void:
+	_refresh()
+	_kick_bots()
+
+
+func _build_bot_timer() -> void:
+	_bot_timer = Timer.new()
+	_bot_timer.name = "BotStep"
+	_bot_timer.one_shot = true
+	_bot_timer.wait_time = BOT_PLAY_SEC
+	_bot_timer.timeout.connect(_on_bot_step)
+	add_child(_bot_timer)
+
+
+## 让节拍器转起来；已经在跑就不重启，免得每一步都被拖回起点。
+func _kick_bots() -> void:
+	if bots == null or _bot_timer == null or engine == null:
+		return
+	if _is_paused():
+		return
+	if engine.phase != GameEngine.GamePhase.PLAYING:
+		return
+	_bot_steps = 0
+	if not _bot_timer.is_stopped():
+		return
+	_bot_timer.start()
+
+
+func _on_bot_step() -> void:
+	if bots == null or engine == null or not bots.has_method("step_once"):
+		return
+	if _is_paused():
+		return
+	if engine.phase != GameEngine.GamePhase.PLAYING or _bot_steps >= BOT_STEP_LIMIT:
+		return
+	var was_reply := _is_reply_pending()
+	_bot_steps += 1
+	var moved: bool = bots.call("step_once")
+	_refresh()
+	## 这一步确实推进了才排下一拍；轮到真人或有请求等真人时 step_once 返回 false，链条自己停下。
+	if moved:
+		_bot_timer.wait_time = BOT_REPLY_SEC if was_reply else BOT_PLAY_SEC
+		_bot_timer.start()
+
+
+## 此刻悬着的是不是「响应类」请求（await_play 只是轮到的标记，不算）。
+func _is_reply_pending() -> bool:
+	if engine == null:
+		return false
+	var pa: Dictionary = engine.pending_action
+	return not pa.is_empty() and String(pa.get("type", "")) != "await_play"
+
+
+func _do_respond(result: Dictionary) -> void:
+	if not bool(result.get("success", false)):
+		_show_toast(String(result.get("message", "操作失败")))
+	_after_action()
+
+
+func _name_of(state: Dictionary, pid: String) -> String:
+	for info in state.get("players", []):
+		if String(info["player_id"]) == pid:
+			return String(info["name"])
+	return pid
+
+
+# ---------------------------------------------------------------------------
+# 反馈
+# ---------------------------------------------------------------------------
+
+var _toast_label: Label
+var _toast_panel: PanelContainer
+
+
+## 顶部短提示。查牌义这类长文案也从这里走，所以套一块深色底板并放开行宽：
+## 纯金字浮在桌布上读不清，长句还会被右侧日志面板切掉半截。
+func _show_toast(msg: String, silent := false) -> void:
+	if not silent:
+		Sfx.play("error")
+	if _toast_panel != null and is_instance_valid(_toast_panel):
+		_toast_panel.queue_free()
+	var panel := GameTheme.make_panel(Color("#0d1420ee"), 6)
+	var box := panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if box != null:
+		box.content_margin_left = 14
+		box.content_margin_right = 14
+		box.content_margin_top = 8
+		box.content_margin_bottom = 8
+	panel.custom_minimum_size = Vector2(minf(520.0, size.x - 140.0), 0)
+
+	_toast_label = GameTheme.label(msg, GameTheme.FONT_SIZE_BODY, GameTheme.GOLD)
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(_toast_label)
+	add_child(panel)
+	_toast_panel = panel
+	## 宽度要等排版才知道，居中放到下一帧；纵向贴顶栏下方，不压手牌。
+	panel.position = Vector2(maxf(10.0, (size.x - panel.size.x) / 2.0), 84.0)
+	_center_toast.call_deferred(panel)
+
+	var tw := create_tween()
+	panel.modulate.a = 1.0
+	tw.tween_interval(2.2 if msg.length() > 40 else 1.4)
+	tw.tween_property(panel, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(panel.queue_free)
+
+
+func _center_toast(panel: PanelContainer) -> void:
+	if not is_instance_valid(panel):
+		return
+	panel.position = Vector2(maxf(10.0, (size.x - panel.size.x) / 2.0), 84.0)
+
+
+## 轮到谁就在屏幕正中打一行大字。自己的回合更大、更亮，并且从高处砸下来，
+## 玩家切去看别的窗口，回来也能一眼知道该自己动了。
+func _show_turn_banner(text: String, mine := false) -> void:
+	if _banner == null:
+		return
+	var target := 62 if mine else 34
+	_banner.text = text
+	_banner.add_theme_color_override("font_color",
+			GameTheme.GOLD if mine else Color(0.80, 0.83, 0.90))
+	_banner.modulate.a = 0.0
+	Sfx.play("turn")
+	if _banner_tween != null and _banner_tween.is_valid():
+		_banner_tween.kill()
+	_banner_tween = create_tween()
+	_banner_tween.set_parallel(true)
+	## 字号从 1.8 倍收到本数＝「砸下来」的手感。动字号而不是动 scale，
+	## 是为了不依赖 pivot：横幅尺寸随文字变化，锚点算不准中心。
+	_banner_tween.tween_method(_set_banner_size.bind(target), float(target) * 1.8, float(target), 0.22) \
+			.set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	_banner_tween.tween_property(_banner, "modulate:a", 1.0, 0.16)
+	_banner_tween.chain()
+	_banner_tween.tween_interval(1.1 if mine else 0.7)
+	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5)
+
+
+func _set_banner_size(v: float, target: int) -> void:
+	if _banner == null:
+		return
+	_banner.add_theme_font_size_override("font_size", maxi(target, int(round(v))))
+
+
+var _last_turn_pid := ""
+
+
+func _process(_delta: float) -> void:
+	## 目标框跟着排版走：座位行可能刚被容器挪过位置。
+	## 没选中牌时 _mark_pids 为空，这里一分钱不花。
+	if not _mark_pids.is_empty():
+		_sync_mark_rects()
+	if not _focus_pid.is_empty():
+		_sync_focus_rect()
+	if engine == null:
+		return
+	_tick_prompt(_delta)
+	if engine.phase == GameEngine.GamePhase.FINISHED:
+		# 终局可能由机器人的一步操作触发，而那时并不会再走 _refresh()，
+		# 这里兜底补一次刷新，保证结算面板一定出现。
+		if _victory_panel == null or not is_instance_valid(_victory_panel):
+			_refresh()
+		return
+	if engine.phase != GameEngine.GamePhase.PLAYING:
+		return
+	# 只读引擎字段，避免每帧重建完整状态快照
+	var cur := engine.current_player_id
+	if cur == "" or cur == _last_turn_pid:
+		return
+	_last_turn_pid = cur
+	var p := engine.get_player(cur)
+	var mine := cur == player_id
+	_show_turn_banner("▶ 你的回合 ◀" if mine else "%s 的回合" % (p.name if p != null else cur), mine)
+
+
+func _show_victory(state: Dictionary) -> void:
+	if _victory_panel != null and is_instance_valid(_victory_panel):
+		return
+	## 结算要落在整扇窗口的正中：中间那一列被左右两块面板夹着，
+	## 挂在它里面算出来的「中心」其实是偏右的，所以浮层直接挂在桌面上。
+	## CenterContainer 负责居中，窗口拉大缩小都跟着走，不需要自己量尺寸。
+	var veil := CenterContainer.new()
+	veil.name = "VictoryVeil"
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	## STOP：结算已经定局，这一层底下不该再有按钮能吃点击。
+	veil.mouse_filter = Control.MOUSE_FILTER_STOP
+	veil.add_theme_constant_override("margin_left", 10)
+	veil.add_theme_constant_override("margin_top", 10)
+	veil.add_theme_constant_override("margin_right", 10)
+	veil.add_theme_constant_override("margin_bottom", 10)
+	add_child(veil)
+	_victory_veil = veil
+
+	var panel := GameTheme.make_panel(Color("#0d1420ee"), 12)
+	panel.name = "VictoryPanel"
+	panel.custom_minimum_size = Vector2(460, 260)
+	## 高度交给内容：八个人的名单比固定的 260 长，写死会把最后几行裁掉。
+	var sb := panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		sb.content_margin_left = 18
+		sb.content_margin_top = 16
+		sb.content_margin_right = 18
+		sb.content_margin_bottom = 16
+	## 缩放动画绕自己的中心长，不先定 pivot_offset 的话会从左上角「甩」出来。
+	panel.resized.connect(func(): panel.pivot_offset = panel.size / 2.0)
+	veil.add_child(panel)
+	_victory_panel = panel
+	Sfx.play("win" if _i_won(state) else "lose")
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+
+	var brawl := bool(state.get("brawl_mode", false))
+	var winner_id := String(state.get("winner_id", ""))
+	var winner_team := String(state.get("winner_team", ""))
+	var headline := ""
+	if brawl:
+		headline = "%s 获胜" % _name_of(state, winner_id)
+	else:
+		headline = "%s 获胜" % winner_team
+	if not brawl:
+		headline += "（你%s）" % ("胜利！" if _i_won(state) else "失败")
+
+	var title := GameTheme.label(headline, 30, GameTheme.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+
+	var stats := _victory_stats(state)
+	for line in stats:
+		var lbl := GameTheme.label(line, GameTheme.FONT_SIZE_BODY, GameTheme.TEXT)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(lbl)
+
+	var again := GameTheme.make_button(
+			"返回房间" if online_mode else "返回主菜单", GameTheme.ACCENT)
+	again.pressed.connect(_on_back_to_menu)
+	box.add_child(again)
+
+	## 入场动画：底幕淡入、牌框从八成大小顶到正中。
+	## 结算之前是一整局最需要一个「到此为止」的动作的时刻，直接啪一下贴上来太硬。
+	veil.modulate.a = 0.0
+	panel.scale = Vector2(0.84, 0.84)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(veil, "modulate:a", 1.0, 0.16)
+	tw.tween_property(panel, "scale", Vector2.ONE, 0.32) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _i_won(state: Dictionary) -> bool:
+	if bool(state.get("brawl_mode", false)):
+		return String(state.get("winner_id", "")) == player_id
+	if engine != null and engine.team_mode:
+		## 2V2 只认队色：winner_team 是引擎写的队名，和我所在队名相同即取胜。
+		var my_team := int(engine.teams.get(player_id, -1))
+		if my_team < 0:
+			return false
+		var names: Array = GameEngine.TEAM_NAMES
+		return my_team < names.size() and String(state.get("winner_team", "")) == String(names[my_team])
+	var my = engine.players.get(player_id)
+	if my == null:
+		return false
+	var team := String(state.get("winner_team", ""))
+	match my.role:
+		GameEngine.Role.LORD, GameEngine.Role.LOYALIST:
+			return team.contains("主忠") or team.contains("忠臣") or team.contains("主公")
+		GameEngine.Role.REBEL:
+			return team.contains("反")
+		GameEngine.Role.RENEGADE:
+			return String(state.get("winner_id", "")) == player_id
+	return false
+
+
+func _victory_stats(state: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	var team_mode := bool(state.get("team_mode", false))
+	var names: Array = GameEngine.TEAM_NAMES
+	for info in state.get("players", []):
+		var mark := "★" if String(info["player_id"]) == player_id else "·"
+		var team := int(info.get("team", -1))
+		var badge := String(names[team]) + " " \
+				if team_mode and team >= 0 and team < names.size() else ""
+		out.append("%s %s%s (%s)  身份:%s  %s" % [
+			mark,
+			badge,
+			String(info["name"]),
+			String(info["hero_name"]),
+			String(info.get("role", "??" )) if String(info.get("role", "")) != "" else "-",
+			"存活" if bool(info["is_alive"]) else "阵亡",
+		])
+	return out
+
+
+func _on_back_to_menu() -> void:
+	## 桌面是主菜单/大厅额外挂到 root 上的节点，change_scene 不会清理它，
+	## 因此这里主动释放自己并重新显示上一层界面。
+	if online_mode and spectating:
+		## 观战没有「回房间坐着」这回事：退出观战即断开这条连接，
+		## 服务器随之把观战席摘掉；想上桌等下一局重新进房。
+		_unbind_net()
+		Net.disconnect_from_server()
+		queue_free()
+		return
+	if online_mode:
+		## 房间与连接都还在，只是收起这张桌面，大厅监听 tree_exited 接回房间页。
+		_unbind_net()
+		queue_free()
+		return
+	var menu := get_tree().root.get_node_or_null("MainMenu")
+	queue_free()
+	if menu != null:
+		menu.show()

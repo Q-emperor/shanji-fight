@@ -1,0 +1,225 @@
+extends Control
+class_name CardView
+
+## 单张卡牌的绘制控件。用 _draw() 直接画，GPU 加速，不走逐像素预渲染。
+
+signal clicked(card_id: int)
+signal right_clicked(card_id: int)
+## 点到了暂时不能打出的牌：卡牌自己不清楚回合状态，把原因交给桌面去说。
+signal blocked(card_id: int)
+
+const W := GameTheme.CARD_W
+const H := GameTheme.CARD_H
+const RADIUS := 7.0
+
+## 叠放层次用 z_index 而不是 move_to_front：后者会真的改子节点顺序，
+## 手牌布局照子节点序摆位置，鼠标扫一遍牌就「随机重新排序」了。
+const Z_SELECTED := 1
+const Z_HOVER := 2
+
+var card: Dictionary = {}
+var selected := false
+var playable := true
+
+var _bg_color := GameTheme.CARD_BG
+
+
+func _init() -> void:
+	custom_minimum_size = Vector2(W, H)
+	size = Vector2(W, H)
+	pivot_offset = Vector2(W / 2.0, H / 2.0)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_entered.connect(_on_hover_in)
+	mouse_exited.connect(_on_hover_out)
+	gui_input.connect(_on_gui_input)
+
+
+## 父容器背景色，用于圆角外的遮罩补色。
+func set_backdrop(color: Color) -> void:
+	if color != _bg_color:
+		_bg_color = color
+		queue_redraw()
+
+
+func setup(p_card: Dictionary, p_selected: bool = false, p_playable: bool = true) -> void:
+	card = p_card
+	selected = p_selected
+	playable = p_playable
+	scale = Vector2(1.16, 1.16) if selected else Vector2.ONE
+	z_index = Z_SELECTED if selected else 0
+	## 悬停即出详细说明：改名过的牌光看牌面猜不出用途，不能逼玩家右键试。
+	tooltip_text = CardData.describe(card)
+	## 手型光标只给打得出的牌：鼠标一挪就分得清能点与不能点。
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if playable else Control.CURSOR_ARROW
+	queue_redraw()
+
+
+func card_id() -> int:
+	return int(card.get("card_id", -1))
+
+
+func _theme() -> Dictionary:
+	match int(card.get("card_type", -1)):
+		CardData.CardType.BASIC:
+			return GameTheme.TYPE_THEME["基本"]
+		CardData.CardType.STRATAGEM:
+			return GameTheme.TYPE_THEME["锦囊"]
+		CardData.CardType.EQUIPMENT:
+			return GameTheme.TYPE_THEME["装备"]
+	return GameTheme.FALLBACK_THEME
+
+
+## 取色集中在这里：纸色/墨色跟皮肤走，类型色带（边框/角标/主色）保留——
+## 换肤之后仍要一眼看出这张是基本牌还是锦囊。
+func _paper() -> Dictionary:
+	var skin := Skins.current_card()
+	var th := _theme()
+	## 纸色以皮肤为主，只往类型色偏一点点：偏多了三套皮肤看着没区别，
+	## 类型靠边框、角标和描边色区分就够。
+	return {
+			"top": (skin["top"] as Color).lerp(th["top"], 0.22),
+			"bottom": (skin["bottom"] as Color).lerp(th["bottom"], 0.32),
+			"border": th["border"],
+			"badge": th["badge"],
+			"accent": th["accent"],
+	}
+
+
+func _draw() -> void:
+	if card.is_empty():
+		return
+	var th := _paper()
+	var border_col: Color = th["border"]
+	var top_col: Color = th["top"]
+	var bottom_col: Color = th["bottom"]
+	var accent_col: Color = th["accent"]
+	var rect := Rect2(Vector2.ZERO, Vector2(W, H))
+
+	# 背景：竖向渐变逐行绘制，行宽按圆角边界裁剪，角落不会露出方角毛刺
+	GameTheme.fill_round_rect(self, rect, RADIUS, bottom_col)
+	for y in H:
+		var t := float(y) / float(maxi(1, H - 1))
+		var span := GameTheme.round_row_span(float(W), float(H), RADIUS, float(y) + 0.5)
+		draw_rect(Rect2(Vector2(span.x, float(y)), Vector2(span.y - span.x, 1.0)),
+				top_col.lerp(bottom_col, t), true)
+
+	var suit := int(card.get("suit", 0))
+	var number := int(card.get("number", 1))
+	var name := String(card.get("name", ""))
+	var is_red := suit == CardData.Suit.HEARTS or suit == CardData.Suit.DIAMONDS
+	var ink := _ink(is_red)
+	var symbol := String(GameTheme.SUIT_SYMBOL.get(suit, "?"))
+
+	# 左上角：点数 + 花色。牌只有 78 宽，角上的数字是玩家扫手牌时唯一在读的东西，
+	# 字号往大给一档，宁可占掉一点边距，也别让人凑近看花色。
+	draw_string(_font(15), Vector2(6, 21), _rank_label(number),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+	draw_string(_font(17), Vector2(6, 39), symbol,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 17, ink)
+
+	# 右上角类型角标
+	var badge := Rect2(W - 23, 6, 17, 17)
+	GameTheme.fill_round_rect(self, badge, 3.0, accent_col, 4)
+	draw_string(_font(12), badge.position + Vector2(2.5, 13.5), String(th["badge"]),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.95))
+
+	_draw_card_name(name, accent_col)
+
+	# 右下角花色
+	draw_string(_font(16), Vector2(W - 22, H - 8), symbol,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+
+	# 边框
+	var border := border_col
+	if selected:
+		border = GameTheme.GOLD
+	elif not playable:
+		border = Color(0.45, 0.45, 0.5)
+	GameTheme.stroke_round_rect(self, rect.grow(-1.0), RADIUS - 1.0, border, 2.0)
+
+	if selected:
+		GameTheme.stroke_round_rect(self, rect.grow(-2.5), RADIUS, Color(GameTheme.GOLD, 0.9), 2.5)
+		GameTheme.stroke_round_rect(self, rect.grow(3.0), RADIUS + 3.0, Color(GameTheme.GOLD, 0.28), 2.0)
+
+	if not playable:
+		GameTheme.fill_round_rect(self, rect, RADIUS, Color(0.12, 0.12, 0.16, 0.5))
+
+
+func _rank_label(number: int) -> String:
+	if number == 1:
+		return "A"
+	return String({11: "J", 12: "Q", 13: "K"}.get(number, str(number)))
+
+
+## 墨色也归皮肤管：红黑分开登记，换肤后花色卡的对比度仍要各自成立。
+func _ink(is_red: bool) -> Color:
+	var skin := Skins.current_card()
+	return skin["ink_red"] if is_red else skin["ink_dark"]
+
+
+## 牌名占牌面中间那一块。字号先按牌高估，再拿实测宽度往牌框里收：
+## 汉字不是等宽的，旧写法给两个字固定 44 号，算出来 88px 比 78 宽的牌还宽，
+## 「音乐」「垫脚」就是这么把左右边框压没的。
+func _draw_card_name(name: String, accent: Color) -> void:
+	var n := name.length()
+	if n == 0:
+		return
+
+	if n <= 2:
+		var size := int(H * 0.40)
+		var tw := _text_w(name, size)
+		if tw > W - 14.0:
+			size = maxi(12, int(float(size) * (W - 14.0) / tw))
+			tw = _text_w(name, size)
+		draw_string(_font(size), Vector2((W - tw) / 2.0, H * 0.62 + size * 0.30), name,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, size, accent)
+		return
+
+	# 长牌名竖排：一格一个字，字号受牌宽和可用高度两头夹
+	var size := clampi(int(min(W * 0.44, (H * 0.66) / float(n))), 12, 28)
+	var widest := 0.0
+	for ch in name:
+		widest = maxf(widest, _text_w(String(ch), size))
+	if widest > W - 10.0:
+		size = maxi(11, int(float(size) * (W - 10.0) / widest))
+	var f := _font(size)
+	var y := (H - size * n) / 2.0 + size * 0.85
+	for ch in name:
+		var cw := f.get_string_size(String(ch), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		draw_string(f, Vector2((W - cw) / 2.0, y), String(ch),
+				HORIZONTAL_ALIGNMENT_LEFT, -1, size, accent)
+		y += size
+
+
+func _text_w(text: String, size: int) -> float:
+	return _font(size).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+
+func _font(size: int) -> Font:
+	return ThemeDB.fallback_font
+
+
+func _on_hover_in() -> void:
+	if not selected:
+		scale = Vector2(1.10, 1.10)
+	z_index = Z_HOVER
+
+
+func _on_hover_out() -> void:
+	scale = Vector2(1.16, 1.16) if selected else Vector2.ONE
+	z_index = Z_SELECTED if selected else 0
+
+
+func _on_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		match event.button_index:
+			MOUSE_BUTTON_LEFT:
+				## 只发 clicked：这版 Godot 的 InputEventMouseButton 没有 click_count，
+				## 读它会让整次按下当场报错、一个信号也发不出去。双击由桌面掐表。
+				if not playable:
+					blocked.emit(card_id())
+				else:
+					clicked.emit(card_id())
+			MOUSE_BUTTON_RIGHT:
+				## 查牌不受回合限制：暂时打不出的牌也总得让人看清牌面。
+				right_clicked.emit(card_id())

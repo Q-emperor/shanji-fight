@@ -1,0 +1,5 @@
+==== 宿主启动 C:\Users\34845\Documents\Qoder\2026-10-10\ab1ced62\山鸡杀\godot_test\自检.exe --path C:\Users\34845\Documents\Qoder\2026-10-10\ab1ced62\山鸡杀\shanji_godot --headless --script res://scripts/host/engine_host.gd -- --port=8792
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+HOST_READY 8792
+HOST_LINKED

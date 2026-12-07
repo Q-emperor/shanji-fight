@@ -1,0 +1,24 @@
+# ---- 构建产物（可再生产，不进版本库）----
+/dist/
+/dist_new/
+/shanji_godot_build/
+/godot_test/
+/build/
+/_legacy_tk/*.exe
+*.exe
+*.pck
+*.zip
+*.7z
+
+# ---- Godot / Python 缓存 ----
+.godot/
+__pycache__/
+*.pyc
+*.uid.tmp
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+_DRAFT_*
