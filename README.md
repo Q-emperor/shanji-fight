@@ -14,10 +14,10 @@
 | `server.py` | 联机服务器：只做传输——建房/加入/观战/AI 托管/断线重连/暂停投票，默认端口 `8765`。它自己不算一条规则 |
 | `host_bridge.py` | 引擎宿主桥：服务器用它起一个无头 Godot 进程（`shanji_godot\scripts\host\engine_host.gd`），一桌牌的真身活在那个进程里 |
 | `host_stub.py` | 自检用的假宿主：按宿主的包形状摆桌子，让不开进程的协议用例也能跑。名字不带 `test_`，不会被套件捞走 |
-| `test_*.py` | 8 套无头自检，跑服务器协议与转发，不开窗口 |
+| `test_*.py` | 10 套无头自检，跑服务器协议、转发与掉线重连，不开窗口 |
 | `dist\` / `dist_new\` | 服务器 exe。正在用的是 `dist\`，新打的包落 `dist_new\`，换包由你自己动手 |
-| `tools\` | 工程工具：`verify.py`（全量闸门）、`build.py`（一键打包并同步 `dist\`/`dist_new\`）、`bump.py`（版本号同步）、`migrations\`（一次性迁移脚本存档） |
-| `VERSION` | 当前版本号（0.3.1）。打包、闸门、服务器 exe 属性都读它，规则见 `版本号规范.md` |
+| `tools\` | 工程工具：`verify.py`（全量闸门）、`build.py`（一键打包并同步 `dist\`/`dist_new\`）、`bump.py`（版本号同步）、`balance_report.py`（全机器人自对弈平衡报表）、`migrations\`（一次性迁移脚本存档） |
+| `VERSION` | 当前版本号（0.3.6）。打包、闸门、服务器 exe 属性都读它，规则见 `版本号规范.md` |
 | `山鸡杀服务器.spec` | 服务器的 PyInstaller 配置（只打 `server.py` 和 `host_bridge.py`，不含任何音频素材） |
 | `_legacy_tk\` | 退役的 Tkinter 客户端归档（`client.py`、`cardart.py`、`sfx.py`、旧的 7 套 Tk 自检、`山鸡杀.spec`、作废的 `山鸡杀.exe`）。不再打包、不再维护；`game.py` 拆掉后这份旧客户端也起不来了 |
 | `更新日志.md` | 每轮改动的流水：改了什么 / 玩家影响 / 要不要换包 |
@@ -78,7 +78,8 @@ godot_test\自检.exe --headless --path shanji_godot --export-pack "Windows Desk
 ```
 
 服务器包用 `python toolsuild.py` 一起打（PyInstaller 读 `山鸡杀服务器.spec`，版本信息来自 `version_info.txt`）；
-`dist\` 里必须同时有 `山鸡杀服务器.exe` 和客户端那对 `山鸡杀.exe` + `山鸡杀.pck`，`build.py` 会把三件套摆好。
+`dist\` 里必须同时有 `山鸡杀服务器.exe` 和客户端那对 `山鸡杀.exe` + `山鸡杀.pck`，`build.py` 会把三件套摆好，
+并把同一套打成 `历史版本\山鸡杀_<版本>_win64.zip`（`--no-zip` 可跳过）。
 
 `--import` 不能省：没有它导出的 pck 会缺资源。打完验一次：
 `shanji_godot_build\山鸡杀.exe -- --demo --shot`（别加 `--headless`），
@@ -92,5 +93,5 @@ godot_test\自检.exe --headless --path shanji_godot --export-pack "Windows Desk
 
 每个模式对座位的要求也一样，两边同一个数：身份局 4 座起（主公、忠臣、反贼、内奸各一个），
 2V2 两档钉死 4 座，大乱斗 2 座起。凑不满就开不了桌，服务器不会再悄悄换成一局大乱斗——
-单人档靠人机数量下拉的下限把关（身份局从 3 个人机起，加上本人正好 4），
+单人档靠人机数量下拉的下限把关（身份局从 4 个人机起，加上本人正好 5），
 联机靠大厅那行小字写明还差几个人、并把「开始」按住（下限随房间回执发下来，字段 `mode_min_seats`）。

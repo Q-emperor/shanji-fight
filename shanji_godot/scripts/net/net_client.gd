@@ -88,7 +88,13 @@ func _set_connected(value: bool, text: String) -> void:
 
 ## 建立连接。真正的成功/失败在 _process 里通过 connection_changed 回报。
 func connect_to_server(host: String = DEFAULT_HOST, port: int = DEFAULT_PORT) -> bool:
-	disconnect_from_server()
+	## 只拆旧连接，不清房间身份：断线重连要靠 room_name/player_id/token 回原椅子。
+	## 主动「断开连接」走 disconnect_from_server()，那里才调 clear_room()。
+	if peer != null:
+		peer.close()
+		peer = null
+		_closed_reported = true
+	is_connected = false
 	var trimmed := host.strip_edges()
 	if trimmed == "":
 		status_text = "服务器地址不能为空"

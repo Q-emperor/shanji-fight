@@ -234,11 +234,14 @@ func _synthetic() -> void:
 	await _frames(2)
 	_check("超时托管已提示", String(table._toast_label.text).contains("自动代为操作"))
 
-	# 9) 断线：房间凭证要留着，状态行要说话
+	# 9) 断线：房间凭证要留着，状态行要说话，重连计时器真的跑起来
 	Net._set_connected(false, "自检：连接中断")
 	await _frames(2)
 	_check("断线后仍可重连", Net.can_reconnect())
 	_check("状态行提示断线", String(table._status_label.text).contains("已断开服务器"))
+	_check("断线后自动重连计时器已启动", lobby._reconnect_timer != null
+			and not lobby._reconnect_timer.is_stopped())
+	lobby._stop_reconnect()
 	## 恢复连接：桌面回调是同步刷新的，这里不隔帧断言，
 	## 免得 Net._process 发现「已连接却没有 peer」又把状态复位。
 	Net._set_connected(true, "已连接 ws://127.0.0.1:8765")

@@ -3,9 +3,12 @@ extends Control
 ## 游戏主桌面：玩家栏 + 手牌 + 日志 + 回合横幅 + 响应面板。
 
 const HUMAN_ID := "local_player"
+const DevTools := preload("res://scripts/ui/table_dev_tools.gd")
 
 var engine: GameEngine
 var bots: RefCounted          # BotAI，机器人座位的响应与推进都由它代打
+## 单机人机难度（easy/normal/hard），开局时从菜单传进来，只影响机器人怎么打。
+var _bot_difficulty := "normal"
 var player_id: String = HUMAN_ID
 var online_mode := false
 ## 观战：牌局中途进来的人，看全桌但不落座位、不出牌；界面切成只读，
@@ -72,6 +75,7 @@ var _skill_buttons := {}
 ## 按钮名压成两个字跟技能按钮一样宽，全名写在浮层和状态行里。
 var _zhangba_btn: Button
 var _end_turn_btn: Button
+var _hint_btn: Button
 ## 观战条：只在观战时出现，含「观战中」说明 + 每个托管位子的接管按钮。
 var _spectate_bar: HBoxContainer
 var _spectate_label: Label
@@ -150,33 +154,18 @@ func _ready() -> void:
 	if cfg != null:
 		cfg.connect("settings_changed", _on_settings_changed)
 	Music.play_track("battle")
+	## 开发自检工具拆在 table_dev_tools.gd，正式对局不实例化。
+	var dev = DevTools.new(self)
 	if OS.get_cmdline_user_args().has("--fxtest"):
-		_dev_fx_check()
+		dev.fx_check()
 	if OS.get_cmdline_user_args().has("--banner"):
-		_dev_banner()
+		dev.banner()
 	if OS.get_cmdline_user_args().has("--codex"):
 		_on_open_codex()
 	if OS.get_cmdline_user_args().has("--shot"):
-		_dev_screenshot()
+		dev.screenshot()
 	if OS.get_cmdline_user_args().has("--skin"):
-		_dev_skin()
-
-
-## 开发自检：--skin <桌面>:<牌面> 直接切皮肤，用来看换肤后的桌面截图。
-## 只改内存不改 Settings：走 set_* 会写盘，把玩家自己选的皮肤冲掉。
-func _dev_skin() -> void:
-	var raw := ""
-	var args: Array = OS.get_cmdline_user_args()
-	for i in args.size():
-		if String(args[i]) == "--skin" and i + 1 < args.size():
-			raw = String(args[i + 1])
-	if raw == "":
-		return
-	var parts := raw.split(":", false, 1)
-	if parts.size() < 2:
-		return
-	## 此刻控件还没画第一帧，直接改登记表就全桌生效。
-	Skins.set_current(parts[0], parts[1])
+		dev.skin()
 
 
 func _on_settings_changed(key: String) -> void:
@@ -184,133 +173,6 @@ func _on_settings_changed(key: String) -> void:
 		return
 	## 桌布和牌堆自己会重画，手牌/牌位是控件树，重建一次才换纸。
 	_refresh()
-
-
-## 开发自检：--shot 等界面稳定后存一张桌面截图再退出，用来核对排版。
-## 配 --gear 会先往装备栏和判定区塞几张牌，好核对四格装备栏的排版。
-## 配 --pile 会往弃牌堆塞牌，用来看堆顶那张牌面画得对不对。
-## 配 --info 会把牌义浮层钉在某一张手牌上方，用来看它压住桌面哪一块。
-func _dev_screenshot() -> void:
-	if OS.get_cmdline_user_args().has("--gear"):
-		_dev_gear()
-	if OS.get_cmdline_user_args().has("--aim"):
-		_dev_aim()
-	if OS.get_cmdline_user_args().has("--pile"):
-		_dev_pile()
-	await get_tree().create_timer(1.8).timeout
-	## 浮层要等布局落定再挂：_ready 那会儿容器还没排过版，
-	## 手牌区的位置还是初始的 (0,0)，量出来的上沿自然对不上。
-	if OS.get_cmdline_user_args().has("--info"):
-		_dev_info_float()
-		await get_tree().create_timer(0.3).timeout
-	var img := get_viewport().get_texture().get_image()
-	var path := "user://table_shot.png"
-	img.save_png(path)
-	print("截图已存 ", OS.get_user_data_dir(), "/table_shot.png")
-	get_tree().quit()
-
-
-func _dev_info_float() -> void:
-	if engine == null:
-		return
-	var me = engine.players.get(player_id)
-	if me == null or me.hand_cards.is_empty():
-		return
-	## 挑最长的那张：说明折几行、会不会盖住邻座，只有长牌义才量得出来。
-	_on_hand_card_hovered(me.hand_cards[me.hand_cards.size() - 1])
-
-
-## 开发自检：--aim 把回合挪到自己手上、塞两张牌并选中【音乐】，
-## 用来看牌堆摞和目标金框在真实布局里的位置关系。
-func _dev_aim() -> void:
-	if engine == null:
-		return
-	var me = engine.players.get(player_id)
-	if me == null:
-		return
-	engine.current_player_id = player_id
-	engine.turn_phase = GameEngine.TurnPhase.PLAY
-	me.hand_cards.append(_dev_card(910, CardData.Suit.SPADES, 7,
-			CardData.CardType.BASIC, "肘", 0))
-	me.hand_cards.append(_dev_card(911, CardData.Suit.HEARTS, 3,
-			CardData.CardType.STRATAGEM, "音乐", 0, CardData.StratagemKind.INDULGENCE))
-	selected_card_id = 911
-	targeting_mode = true
-	_refresh()
-
-
-## 开发自检：--pile 往弃牌堆塞三张牌，堆顶那张是五字的【融侨楼废墟】——
-## 牌名最长、最容易塞不下，它画得开其余那些就都画得开。
-func _dev_pile() -> void:
-	if engine == null:
-		return
-	for i in 2:
-		engine.discard_pile.append(_dev_card(920 + i, CardData.Suit.CLUBS, 12,
-				CardData.CardType.EQUIPMENT, "贯石斧", 3))
-	engine.discard_pile.append(_dev_card(922, CardData.Suit.HEARTS, 9,
-			CardData.CardType.STRATAGEM, "融侨楼废墟", 0, CardData.StratagemKind.STEAL))
-	_refresh()
-
-
-## 只在开发参数下走这条路：正式对局不会碰它。
-func _dev_gear() -> void:
-	if engine == null:
-		return
-	var me = engine.players.get(player_id)
-	if me != null:
-		me.equipment["weapon"] = _dev_card(900, CardData.Suit.SPADES, 5,
-				CardData.CardType.EQUIPMENT, "青龙偃月刀", 3)
-		me.equipment["armor"] = _dev_card(901, CardData.Suit.CLUBS, 2,
-				CardData.CardType.EQUIPMENT, "仁王盾", 0)
-		me.equipment["horse_plus"] = _dev_card(902, CardData.Suit.HEARTS, 13,
-				CardData.CardType.EQUIPMENT, "的卢", 0)
-	for pid in ["bot_0", "bot_1"]:
-		var p = engine.players.get(pid)
-		if p == null:
-			continue
-		p.equipment["weapon"] = _dev_card(903, CardData.Suit.DIAMONDS, 8,
-				CardData.CardType.EQUIPMENT, "朱雀羽扇", 4)
-		p.equipment["horse_minus"] = _dev_card(905, CardData.Suit.SPADES, 7,
-				CardData.CardType.EQUIPMENT, "赤兔", 0)
-		p.judge_area.append(_dev_card(904, CardData.Suit.SPADES, 9,
-				CardData.CardType.STRATAGEM, "音乐", 0, CardData.StratagemKind.INDULGENCE))
-	_refresh()
-
-
-## kind 必须给对：card_tag() 认的是 kind 而不是牌名，塞错 kind 的假牌
-## 会让目标合法性判定走错分支，截图看着像 bug。
-func _dev_card(cid: int, suit: int, number: int, ctype: int, cname: String,
-		ar: int, kind := 0) -> Dictionary:
-	return {"card_id": cid, "suit": suit, "number": number, "card_type": ctype,
-			"kind": kind, "name": cname, "attack_range": ar}
-
-
-func _exit_tree() -> void:
-	_unbind_net()
-
-
-## 开发自检：--fxtest 启动时循环播放一轮桌面特效，便于截图核对。
-func _dev_fx_check() -> void:
-	await get_tree().create_timer(1.2).timeout
-	for i in 4:
-		_fx.show_played("玩家", "肘", "基本")
-		_fx_card("bot_0", "垫脚", "锦囊")
-		_fx_card("bot_1", "赤兔", "装备")
-		_fx.float_number("-2", Color("#ff5252"), _row_top_center("bot_0"))
-		_fx.float_text("【仁德】", GameTheme.GOLD, _row_top_center("bot_1") - Vector2(0, 24))
-		_pulse_seat("bot_2", Color(1.6, 0.5, 0.5))
-		_fx_draw("bot_0", 2)
-		_fx_discard("bot_1", 2)
-		_fx_judge("bot_2", "黑桃 7")
-		_fx_shuffle()
-		await get_tree().create_timer(1.5).timeout
-	get_tree().quit()
-
-
-## 开发自检：--banner 卡在截图前 0.3 秒把横幅重新砸一次，用来看居中和字号。
-func _dev_banner() -> void:
-	await get_tree().create_timer(1.45).timeout
-	_show_turn_banner("▶ 你的回合 ◀", true)
 
 
 ## 玩家名不含空格，所以用 \S+ 锁定主语，避免把整句当成名字。
@@ -341,8 +203,9 @@ func _rx(pattern: String) -> RegEx:
 ## identity / team_open / team_hidden / brawl。
 ## 人数与模式的兼容交给引擎（不足 3 人自动转大乱斗，2V2 只认 4 人局）。
 func setup_single_player(p_name: String, hero_name: String, bot_count: int,
-		mode := "identity") -> void:
+		mode := "identity", difficulty := "normal") -> void:
 	online_mode = false
+	_bot_difficulty = difficulty if difficulty in ["easy", "normal", "hard"] else "normal"
 	_local_paused = false
 	_pause_state = {}
 	_cast_hint_shown = {}
@@ -361,7 +224,9 @@ func _make_bots() -> RefCounted:
 	var bot_script := load("res://scripts/core/bot_ai.gd") as GDScript
 	if bot_script == null:
 		return null
-	return bot_script.new(engine, HUMAN_ID)
+	var bot: RefCounted = bot_script.new(engine, HUMAN_ID)
+	bot.set("difficulty", _bot_difficulty)
+	return bot
 
 
 ## 联机模式：外部注入已同步的引擎。桌面自己订阅服务器消息。
@@ -654,6 +519,14 @@ func _build_action_buttons() -> HBoxContainer:
 	_zhangba_btn.pressed.connect(_on_zhangba_pressed)
 	box.add_child(_zhangba_btn)
 
+	_hint_btn = GameTheme.make_button("提示", GameTheme.ACCENT2,
+			GameTheme.FONT_SIZE_SMALL, 12)
+	_hint_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hint_btn.custom_minimum_size = Vector2(0, 34)
+	_hint_btn.tooltip_text = "让机器人替你想一手：建议出哪张牌、点谁（单机可用）"
+	_hint_btn.pressed.connect(_on_hint_pressed)
+	box.add_child(_hint_btn)
+
 	_end_turn_btn = GameTheme.make_button("结束回合", GameTheme.ACCENT,
 			GameTheme.FONT_SIZE_BODY, 16)
 	_end_turn_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -741,6 +614,48 @@ func _on_take_over_pressed(seat: String) -> void:
 		Net.take_over(seat)
 
 
+## 提示：拿机器人那套判断，替玩家算一手「接下来该干嘛」。
+## 只给建议不动牌；点一次闪一下建议的牌和目标，再点还是同一套判断。
+func _on_hint_pressed() -> void:
+	if bots == null or engine == null:
+		return
+	var sug: Dictionary = bots.call("suggest_for", player_id)
+	if sug.is_empty():
+		_show_toast("现在没有可提示的动作", true)
+		return
+	_show_toast("提示：" + String(sug.get("text", "")), true)
+	var cid := int(sug.get("card_id", -1))
+	if cid >= 0:
+		_flash_hand_card(cid)
+	for raw in (sug.get("targets", []) as Array):
+		_flash_row(str(raw))
+
+
+## 把建议的那张手牌临时点亮两秒（不动真正的 selected_card_id）。
+func _flash_hand_card(cid: int) -> void:
+	for node in _hand_box.get_children():
+		var view := node as CardView
+		if view == null or view.card_id() != cid:
+			continue
+		view.selected = true
+		view.queue_redraw()
+		get_tree().create_timer(2.0).timeout.connect(func():
+			if is_instance_valid(view) and view.card_id() == cid and cid != selected_card_id:
+				view.selected = false
+				view.queue_redraw())
+		return
+
+
+## 建议的目标座位闪一圈暖光，和「轮到谁」的金字横幅区分开。
+func _flash_row(pid: String) -> void:
+	var row := _player_rows.get(pid) as Control
+	if row == null:
+		return
+	row.modulate = Color(1.35, 1.22, 0.72)
+	var tw := create_tween()
+	tw.tween_property(row, "modulate", Color.WHITE, 1.1)
+
+
 ## 观战 / 上桌两套界面之间切换：坐着的走操作按钮，观战的走观战条。
 ## 只在开局和接管成功两个时刻调用一次，具体接管按钮由 _refresh_takeover 现挂。
 func _apply_mode_ui() -> void:
@@ -749,6 +664,9 @@ func _apply_mode_ui() -> void:
 		_end_turn_btn.visible = actions
 	if _pause_btn != null:
 		_pause_btn.visible = actions
+	if _hint_btn != null:
+		## 提示只在单机有意义：联机里没有本地 AI，问了也没人答。
+		_hint_btn.visible = actions and not online_mode
 	for s in _skill_buttons:
 		var b := _skill_buttons[s] as Button
 		if b != null:
@@ -4101,6 +4019,13 @@ func _show_toast(msg: String, silent := false) -> void:
 func _center_toast(panel: PanelContainer) -> void:
 	if not is_instance_valid(panel):
 		return
+	## 和 _place_card_float 同一个坑：autowrap 的 Label 排版前宽度是 0，
+	## 报出的高度能顶到两三百像素，这块不在容器里的底板被撑大后没人替它缩。
+	## 先按真宽度喂一次，再收最小尺寸，短提示才不会被画成一块盖住桌布的大黑框。
+	var w := panel.custom_minimum_size.x
+	if _toast_label != null and is_instance_valid(_toast_label):
+		_toast_label.custom_minimum_size = Vector2(maxf(60.0, w - 28.0), 0)
+	panel.reset_size()
 	panel.position = Vector2(maxf(10.0, (size.x - panel.size.x) / 2.0), 84.0)
 
 

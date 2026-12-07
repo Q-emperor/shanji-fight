@@ -7,15 +7,17 @@ host_bridge 拉起同目录的 山鸡杀.exe + 山鸡杀.pck），之前靠手�
 server.py 改没改」，10-19 那次就漏同步过。现在只跑这一条命令，产物一定同源。
 
 用法：
-    python tools/build.py                  # 全流程（含闸门、含服务器 exe）
+    python tools/build.py                  # 全流程（含闸门、含服务器 exe、含发布包 zip）
     python tools/build.py --skip-gate      # 只重打包（改完素材/脚本快速出包）
     python tools/build.py --skip-server    # 规则没变、只换 pck 时
     python tools/build.py --copy           # 不建硬链接，直接复制（跨盘/异机用）
+    python tools/build.py --no-zip         # 不打发布包（只想同步 dist/ 时）
 
 产物：
     shanji_godot_build/山鸡杀.pck           Godot 导出目录（编辑器那套的老位置）
     dist/山鸡杀.exe + 山鸡杀.pck + 山鸡杀服务器.exe
     dist_new/ 同步一份（老流程留下的镜像目录，保持硬链接以省空间）
+    ../历史版本/<VERSION>/山鸡杀<VERSION>发布端.zip   默认就有（三件套 + 发布说明）
 """
 import argparse
 import hashlib
@@ -23,6 +25,8 @@ import os
 import shutil
 import subprocess
 import sys
+import zipfile
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +40,7 @@ SPEC = ROOT / "山鸡杀服务器.spec"
 PCK = BUILD_DIR / "山鸡杀.pck"
 CLIENT_EXE = BUILD_DIR / "山鸡杀.exe"
 SERVER_NAME = "山鸡杀服务器.exe"
+ARCHIVE = ROOT.parent / "历史版本"
 
 
 def run(cmd, timeout=1800, env=None):
@@ -146,12 +151,46 @@ def smoke():
     print("冒烟通过：dist/山鸡杀.exe + 山鸡杀.pck 能加载")
 
 
+def make_zip(version: str) -> Path:
+    """把 dist/ 三件套打进 ../历史版本/<版本>/，附一份发布说明。
+    三件套必须一起给：服务器 exe 不内嵌规则，它复用同目录的 exe + pck。
+    """
+    out_dir = ARCHIVE / version
+    out_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = out_dir / ("山鸡杀%s发布端.zip" % version)
+    note_path = out_dir / ("发布说明%s.md" % version)
+    parts = [DIST / "山鸡杀.exe", DIST / "山鸡杀.pck", DIST / SERVER_NAME]
+    for part in parts:
+        if not part.exists():
+            raise SystemExit("打 zip 前缺东西：%s" % part)
+    if zip_path.exists():
+        print("覆盖已有发布包：%s" % zip_path)
+    note = chr(10).join([
+        "# 山鸡杀 %s 发布端" % version,
+        "",
+        "- 构建时间：%s" % datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "- 包内三件套：山鸡杀.exe（客户端/联机宿主）、山鸡杀.pck（单机+联机同一份规则）、山鸡杀服务器.exe（联机传输层）",
+        "- pck sha256（前 16 位）：%s" % sha256(PCK),
+        "- 用法：整个文件夹解压后直接双击 山鸡杀.exe；开联机再双击 山鸡杀服务器.exe，客户端填局域网 IP。",
+        "- 这一版改了什么、对玩家的影响、要不要换包：见仓库 更新日志.md 顶部 %s 那一节。" % version,
+        "",
+    ])
+    note_path.write_text(note, encoding="utf-8")
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for part in parts:
+            z.write(part, arcname=part.name)
+        z.write(note_path, arcname=note_path.name)
+    print("zip: %s (%d 字节)" % (zip_path, zip_path.stat().st_size))
+    return zip_path
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="山鸡杀一键打包/同步")
     ap.add_argument("--skip-gate", action="store_true", help="跳过全量自检（只建议临时出包时用）")
     ap.add_argument("--skip-server", action="store_true", help="不重打服务器 exe（只换了 pck 时）")
     ap.add_argument("--copy", action="store_true", help="不建硬链接，直接复制文件")
     ap.add_argument("--no-smoke", action="store_true", help="跳过 dist 冒烟")
+    ap.add_argument("--no-zip", action="store_true", help="不打发布包（只同步 dist/ 时用）")
     args = ap.parse_args()
 
     version = check_version()
@@ -169,6 +208,9 @@ def main() -> int:
     if not args.no_smoke:
         print("== 冒烟 ==")
         smoke()
+    if not args.no_zip:
+        print("== 发布包 ==")
+        make_zip(version)
     print("完成：%s，dist/ 三件套已同步" % version)
     return 0
 

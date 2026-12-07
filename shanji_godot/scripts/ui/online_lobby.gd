@@ -100,6 +100,15 @@ var _table_active := false
 var _my_ready := false
 var _current_table: Node
 
+## 断线重连：服务器掉线时座位会挂到 AI 名下等人回来，客户端这边得真的隔一会儿
+## 敲一次门。只弹一句「正在自动重连」却不再发起连接，玩家就会对着假提示干等。
+const RECONNECT_INTERVAL := 2.5
+const RECONNECT_MAX_TRIES := 40   ## 100 秒：再久就当这局不要了，回大厅手动连
+var _reconnect_timer: Timer
+var _reconnect_tries := 0
+var _last_host := ""
+var _last_port := 0
+
 
 func _ready() -> void:
 	name = "OnlineLobby"
@@ -108,6 +117,11 @@ func _ready() -> void:
 	_build_layout()
 	Net.message_received.connect(_on_net_message)
 	Net.connection_changed.connect(_on_connection_changed)
+	_reconnect_timer = Timer.new()
+	_reconnect_timer.wait_time = RECONNECT_INTERVAL
+	_reconnect_timer.one_shot = false
+	_reconnect_timer.timeout.connect(_retry_reconnect)
+	add_child(_reconnect_timer)
 	if Net.is_connected:
 		Net.send({"type": "get_rooms"})
 	_refresh_page()
@@ -404,18 +418,22 @@ func _my_name() -> String:
 
 func _on_connect_pressed() -> void:
 	if Net.is_connected:
+		_stop_reconnect()
 		Net.disconnect_from_server()
-		_on_connection_changed(false, "已断开")
+		_on_connection_changed(false, "已断开", true)
 		return
 	var port := int(_port_edit.text) if _port_edit.text.is_valid_int() else Net.DEFAULT_PORT
-	if not Net.connect_to_server(_host_edit.text.strip_edges(), port):
+	_last_host = _host_edit.text.strip_edges()
+	_last_port = port
+	if not Net.connect_to_server(_last_host, port):
 		_toast_msg(Net.status_text)
 	_status_label.text = Net.status_text
 
 
-func _on_connection_changed(connected: bool, text: String) -> void:
+func _on_connection_changed(connected: bool, text: String, manual := false) -> void:
 	_status_label.text = text
 	if connected:
+		_stop_reconnect()
 		## 意外断线后凭证还在，就直接重连回原房间；否则拉房间列表。
 		if not Net.try_reconnect():
 			Net.send({"type": "get_rooms"})
@@ -425,12 +443,51 @@ func _on_connection_changed(connected: bool, text: String) -> void:
 		## 观战席的 token 是空的，这条线一断就等于下场：服务器那边已经把观众摘了，
 		## 手里也没凭证可交，再怎么「自动重连」也回不到那张桌子。
 		## 所以只有还坐得住的人（有重连凭证，或压根不是观战）才原地等下一帧。
-		if Net.can_reconnect() or not Net.is_spectating:
+		if not manual and (Net.can_reconnect() or not Net.is_spectating):
 			_toast_msg("%s，正在自动重连…" % text)
+			_start_reconnect()
 			return
 	_end_table()
 	_leave_room_local()
 	_room_list.clear()
+	_refresh_page()
+
+
+## 开始按秒重试。凭证（room/token）在断线时会留着，重连成功由服务器认人。
+func _start_reconnect() -> void:
+	_reconnect_tries = 0
+	if _reconnect_timer != null:
+		_reconnect_timer.start()
+
+
+func _stop_reconnect() -> void:
+	_reconnect_tries = 0
+	if _reconnect_timer != null:
+		_reconnect_timer.stop()
+
+
+func _retry_reconnect() -> void:
+	if Net.is_connected:
+		_stop_reconnect()
+		return
+	_reconnect_tries += 1
+	if _reconnect_tries > RECONNECT_MAX_TRIES:
+		_abort_reconnect("重连失败：服务器一直没有回应，先回大厅")
+		return
+	_status_label.text = "正在重连（第 %d 次）…" % _reconnect_tries
+	var host := _last_host if _last_host != "" else Net.DEFAULT_HOST
+	var port := _last_port if _last_port > 0 else Net.DEFAULT_PORT
+	if not Net.connect_to_server(host, port):
+		_toast_msg(Net.status_text)
+
+
+## 回不去就干脆退干净：留一张连不上服务器的桌子，只会让人以为还能接着打。
+func _abort_reconnect(text: String) -> void:
+	_stop_reconnect()
+	_toast_msg(text)
+	_end_table()
+	_leave_room_local()
+	Net.clear_room()
 	_refresh_page()
 
 
@@ -926,7 +983,11 @@ func _on_net_message(msg: Dictionary) -> void:
 		"room_closed", "kicked":
 			_on_room_closed(msg)
 		"error":
-			_toast_msg(String(msg.get("message", "")))
+			var err := String(msg.get("message", ""))
+			_toast_msg(err)
+			## 服务器重启后房间没了、token 过期：重试也不会成功，别把玩家困在假重连里。
+			if err.contains("重连失败"):
+				_abort_reconnect(err)
 
 
 func _on_room_closed(msg: Dictionary) -> void:

@@ -1981,11 +1981,12 @@ func _dump_min(node: Node, depth: int) -> void:
 		_dump_min(kid, depth + 1)
 
 
-## 借桌面自己的建牌函数造几张能渲染的牌，省得在这里抄一遍 CardData 的枚举值。
+## 直接造几张能渲染的牌（开发工具拆走后不再借桌面自己的建牌函数）。
 func _dev_cards(table: Control, n: int) -> Array:
 	var out: Array = []
 	for i in n:
-		out.append(table.call("_dev_card", 900 + i, i % 4, i + 1, 0, "闪", 0, 1))
+		out.append({"card_id": 900 + i, "suit": i % 4, "number": i + 1,
+				"card_type": 0, "kind": 1, "name": "闪", "attack_range": 0})
 	return out
 
 

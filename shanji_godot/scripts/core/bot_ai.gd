@@ -28,6 +28,14 @@ var human_player_id: String  # 唯一的非机器人座位；机器人会在此�
 var use_named_seats := false
 var bot_ids: Array = []
 
+## 三档难度。默认 normal 就是 0.3.x 的老行为——自对弈金标准按 normal 跑，
+## 动 normal 分支之前先想清楚：`selfplay_0.3.1.txt` 会逐字节对不上。
+## easy 主动放水（该闪不闪、该杀不杀、锦囊乱丢），hard 把几处概率拉满、
+## 点人时优先补刀残血且手牌少的。
+const DIFFICULTIES := ["easy", "normal", "hard"]
+var difficulty := "normal"
+
+
 const SETTLE_CAP := 4000     # settle 内部总步数上限
 
 var _rng := RandomNumberGenerator.new()
@@ -46,6 +54,20 @@ func _init(p_engine: GameEngine, p_human_player_id: String) -> void:
 	engine = p_engine
 	human_player_id = p_human_player_id
 	_rng.randomize()
+
+
+func is_easy() -> bool:
+	return difficulty == "easy"
+
+
+func is_hard() -> bool:
+	return difficulty == "hard"
+
+
+## easy 档的「放水」掷骰：掷中就是故意不做这件事（不该闪、不该杀、乱丢锦囊）。
+## 只给 easy 用；normal/hard 一律返回 false，行为和老版本逐字节一致。
+func _easy_pass(p: float) -> bool:
+	return difficulty == "easy" and _rng.randf() < p
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +257,10 @@ func _bot_respond_dodge(bot_id: String) -> void:
 	if player == null or not player.is_alive:
 		engine.respond_dodge(bot_id, -1)
 		return
+	## easy 档：血还厚就懒得闪，给玩家留出「一刀命中」的成就感。
+	if player.hp >= 2 and _easy_pass(0.4):
+		engine.respond_dodge(bot_id, -1)
+		return
 	# 常规【闪】或赵云【龙胆】的肘当闪：用引擎的合法性判定挑选
 	for card in player.hand_cards:
 		if engine._can_use_as_dodge(player, card):
@@ -298,12 +324,22 @@ func _bot_respond_nullify(bot_id: String) -> void:
 	var pa: Dictionary = engine.pending_action
 	var player := engine.get_player(bot_id)
 	var card := _find_tag(player, "nullification")
+	## 无懈的掷骰随难度走：easy 手里攥着也懒得用，hard 该拆就拆、自己贴的也要护住。
+	var hurt_odds := 0.6
+	var own_odds := 0.5
+	match difficulty:
+		"easy":
+			hurt_odds = 0.3
+			own_odds = 0.2
+		"hard":
+			hurt_odds = 1.0
+			own_odds = 0.9
 	var play := false
 	if not card.is_empty():
 		if bool(pa.get("effective", true)):
-			play = _trick_hurts(bot_id, pa) and _rng.randf() < 0.6
+			play = _trick_hurts(bot_id, pa) and _rng.randf() < hurt_odds
 		else:
-			play = str(pa.get("user", "")) == bot_id and _rng.randf() < 0.5
+			play = str(pa.get("user", "")) == bot_id and _rng.randf() < own_odds
 	var cid := int(card.get("card_id", -1)) if play else -1
 	engine.respond_nullify(bot_id, play, cid)
 
@@ -340,9 +376,13 @@ func _bot_respond_aoe(bot_id: String) -> void:
 			if acceptable:
 				card_id = int(card.get("card_id", -1))
 				break
-	# 血量健康时偶尔故意不响应（保留肘/闪），对应 Python 的 0.15 概率
-	if card_id >= 0 and player.hp > 2 and _rng.randf() < 0.15:
-		card_id = -1
+	# 血量健康时偶尔故意不响应（保留肘/闪），对应 Python 的 0.15 概率；
+	# easy 放得更开，hard 一张都不省——群体锦囊前先躲，是硬档的基本功。
+	if card_id >= 0 and player.hp > 2:
+		if difficulty == "easy" and _rng.randf() < 0.55:
+			card_id = -1
+		elif difficulty == "normal" and _rng.randf() < 0.15:
+			card_id = -1
 	engine.respond_aoe(bot_id, card_id)
 
 
@@ -355,7 +395,16 @@ func _bot_respond_duel(bot_id: String) -> void:
 			if engine._can_use_as_attack(player, card):
 				atk = card
 				break
-		if not atk.is_empty() and (player.hp <= 2 or _rng.randf() < 0.8):
+		var play := false
+		if not atk.is_empty():
+			match difficulty:
+				"easy":
+					play = _rng.randf() < 0.5
+				"hard":
+					play = true
+				_:
+					play = player.hp <= 2 or _rng.randf() < 0.8
+		if play:
 			card_id = int(atk.get("card_id", -1))
 	engine.respond_duel(bot_id, card_id)
 
@@ -427,9 +476,9 @@ func _bot_respond_peach(bot_id: String) -> void:
 		return
 	var play := false
 	if dying_id == bot_id:
-		play = true
+		play = difficulty != "easy" or _rng.randf() >= 0.25
 	elif _bot_is_ally(bot_id, dying_id):
-		play = true
+		play = difficulty != "easy" or _rng.randf() >= 0.4
 	engine.respond_peach(bot_id, play, int(peach.get("card_id", -1)) if play else -1)
 
 
@@ -530,8 +579,21 @@ func _bot_pick_victim(bot_id: String) -> String:
 		candidates = []
 		if not sorted_pool.is_empty():
 			candidates.append(str(sorted_pool[0]))
-	candidates.sort_custom(_by_hp_asc)
+	candidates.sort_custom(_by_hp_then_hand if is_hard() else _by_hp_asc)
+	if is_easy() and not candidates.is_empty():
+		## easy 档点人随机，不挑软柿子——玩家才有机会看它出昏招。
+		return str(candidates[_rng.randi_range(0, candidates.size() - 1)])
 	return str(candidates[0]) if not candidates.is_empty() else ""
+
+
+## hard 档的排序：先补刀残血，血量相同时挑手牌少的（更难闪开）。
+func _by_hp_then_hand(a, b) -> bool:
+	var pa := engine.get_player(str(a))
+	var pb := engine.get_player(str(b))
+	if pa.hp != pb.hp:
+		return pa.hp < pb.hp
+	return pa.hand_cards.size() < pb.hand_cards.size()
+
 
 
 func _by_hp_asc(a, b) -> bool:
@@ -548,6 +610,9 @@ func _by_hand_desc(a, b) -> bool:
 
 ## 锦囊使用优先级，返回 {"card": Dictionary, "targets": Array[String]} 或 {}。
 func _bot_stratagem_play(bot_id: String, player: GameEngine.PlayerState) -> Dictionary:
+	## easy 档偶尔根本想不起用锦囊，直接空过。
+	if difficulty == "easy" and _rng.randf() < 0.3:
+		return {}
 	var others: Array[String] = []
 	for pid in engine._alive_ids():
 		if pid != bot_id:
@@ -689,6 +754,10 @@ func _bot_attack_targets(bot_id: String, player: GameEngine.PlayerState,
 ## 上装备 → 吃大台北 → 锦囊（≤4）→ 出肘（≤5）→ 结束回合。
 ## 每次只落一张牌，剩下的交给下一个节拍，牌桌才能把动作摊在时间轴上。
 func _step_play(bot_id: String, player: GameEngine.PlayerState) -> bool:
+	## easy 档：血线还厚时三成概率直接收手，把出牌机会让出去。
+	if difficulty == "easy" and player.hp >= 3 and _rng.randf() < 0.35:
+		engine.end_turn(bot_id)
+		return true
 	var equip := _next_equipment(player)
 	if not equip.is_empty():
 		_play_step(bot_id, equip, [] as Array[String])
@@ -831,3 +900,186 @@ func _discard_excess(bot_id: String) -> void:
 	for i in range(limit, player.hand_cards.size()):
 		ids.append(int(player.hand_cards[i].get("card_id", -1)))
 	engine.discard_to_limit(bot_id, ids)
+
+
+# ---------------------------------------------------------------------------
+# 给真人看的「提示」：只算不打
+# ---------------------------------------------------------------------------
+
+## 建议这一手怎么打（单机「提示」按钮用）。返回：
+## {"text": 给玩家看的一句话, "card_id": 建议点的手牌, "targets": [建议点的人]}
+## 复用机器人自己的判断（_find_tag / _bot_stratagem_play / _bot_attack_targets），
+## 区别只是不执行、也不动 _step_* 配额——连点几次不会把建议算乱。
+func suggest_for(pid: String) -> Dictionary:
+	var player := engine.get_player(pid)
+	if player == null or not player.is_alive:
+		return {}
+	var pa: Dictionary = engine.pending_action
+	## await_play 只是「轮到你出牌」的标记，不是要你应答的请求，按出牌给建议。
+	if not pa.is_empty() and str(pa.get("type", "")) != "await_play":
+		var asked := _asked_player(pa)
+		if asked == pid:
+			return _suggest_response(pid, pa)
+	if str(engine.current_player_id) != pid or engine.turn_phase != GameEngine.TurnPhase.PLAY:
+		return {}
+	var equip := _next_equipment(player)
+	if not equip.is_empty():
+		return _suggest_play(equip, [], "装【%s】" % _card_name(equip))
+	if player.hp < player.max_hp:
+		var peach := _find_tag(player, "peach", true)
+		if not peach.is_empty() and player.hp <= 1:
+			return _suggest_play(peach, [], "吃【%s】把血补回来" % _card_name(peach))
+	var pick := _bot_stratagem_play(pid, player)
+	if not pick.is_empty():
+		var tgt: Array[String] = []
+		for x in (pick["targets"] as Array):
+			tgt.append(str(x))
+		var say := "用【%s】" % _card_name(pick["card"])
+		if not tgt.is_empty():
+			say += "，点 %s" % _names_of(tgt)
+		return _suggest_play(pick["card"], tgt, say)
+	if not engine._attack_limit_reached(player):
+		var atk := _find_tag(player, "attack")
+		if not atk.is_empty():
+			var victims := _bot_attack_targets(pid, player, atk)
+			if not victims.is_empty():
+				return _suggest_play(atk, victims, "对 %s 出【%s】" % [_names_of(victims), _card_name(atk)])
+	if engine.zhangba_ready(player):
+		var pair := _zhangba_pair(player)
+		var victim := _zhangba_target(pid, player, pair)
+		if not pair.is_empty() and victim != "":
+			return {"text": "用【丈八蛇矛】把两张牌当【肘】打给 %s" % _name_of(victim),
+					"card_id": -1, "targets": [victim]}
+	return {"text": "这手没什么可出的，结束回合吧", "card_id": -1, "targets": []}
+
+
+func _suggest_play(card: Dictionary, targets: Array[String], text: String) -> Dictionary:
+	return {"text": text, "card_id": int(card.get("card_id", -1)), "targets": targets}
+
+
+## 正在被问的人是队列头那位（各请求字段不一样，统一收在这）。
+func _asked_player(pa: Dictionary) -> String:
+	match str(pa.get("type", "")):
+		"await_dodge":
+			return str(pa.get("target", ""))
+		"await_borrow_sword", "await_weapon_choice", "await_axe_discard", "await_pick_card":
+			return str(pa.get("player", ""))
+		"await_fanjian", "await_duel":
+			return str(pa.get("target", "")) if str(pa.get("type", "")) == "await_fanjian" else str(pa.get("current", ""))
+		"await_nullify", "await_peach":
+			var q: Array = pa.get("ask_queue", [])
+			return str(q[0]) if not q.is_empty() else ""
+		"await_aoe":
+			var q2: Array = pa.get("queue", [])
+			return str(q2[0]) if not q2.is_empty() else ""
+		"await_harvest":
+			return str(pa.get("picker", ""))
+		"await_play":
+			return str(pa.get("player", ""))
+	return ""
+
+
+## 被请求时给一句应付建议（出哪张 / 不出）。
+func _suggest_response(pid: String, pa: Dictionary) -> Dictionary:
+	var player := engine.get_player(pid)
+	if player == null:
+		return {}
+	match str(pa.get("type", "")):
+		"await_dodge":
+			for card in player.hand_cards:
+				if engine._can_use_as_dodge(player, card):
+					return _suggest_play(card, [], "打出【%s】" % _card_name(card))
+			return {"text": "手里没有能当【闪】的牌，只能硬吃", "card_id": -1, "targets": []}
+		"await_peach":
+			var peach := _find_tag(player, "peach")
+			if not peach.is_empty():
+				return _suggest_play(peach, [], "出【%s】救人" % _card_name(peach))
+			return {"text": "手里没桃，只能看着他倒", "card_id": -1, "targets": []}
+		"await_aoe":
+			var tag := str(pa.get("trick_tag", "barbarian"))
+			for card in player.hand_cards:
+				if tag == "barbarian" and engine._can_use_as_attack(player, card):
+					return _suggest_play(card, [], "打出【%s】挡下【跑操】" % _card_name(card))
+				if tag == "archery" and engine._can_use_as_dodge(player, card):
+					return _suggest_play(card, [], "打出【%s】挡下【月考】" % _card_name(card))
+			return {"text": "没有能挡的牌，只能掉血", "card_id": -1, "targets": []}
+		"await_duel":
+			for card in player.hand_cards:
+				if engine._can_use_as_attack(player, card):
+					return _suggest_play(card, [], "打出【%s】接【垫脚】" % _card_name(card))
+			return {"text": "没有【肘】可出，认输这一下", "card_id": -1, "targets": []}
+		"await_nullify":
+			var card := _find_tag(player, "nullification")
+			if not card.is_empty() and _trick_hurts(pid, pa):
+				return _suggest_play(card, [], "用【%s】拆掉这张锦囊" % _card_name(card))
+			return {"text": "这张锦囊对你不痛不痒，无懈攥着别动", "card_id": -1, "targets": []}
+		"await_borrow_sword":
+			for card in player.hand_cards:
+				if engine._can_use_as_attack(player, card):
+					return _suggest_play(card, [], "打出【%s】留下武器" % _card_name(card))
+			return {"text": "没有【肘】可出，武器保不住了", "card_id": -1, "targets": []}
+		"await_fanjian":
+			return {"text": "花色是纯猜的，随便挑一个", "card_id": -1, "targets": []}
+		"await_weapon_choice":
+			if str(pa.get("weapon", "")) == "贯石斧" and player.hand_cards.size() >= 3:
+				return {"text": "手里牌够多，用【贯石斧】的重击", "card_id": -1, "targets": []}
+			return {"text": "不付这个代价，省下牌", "card_id": -1, "targets": []}
+		"await_pick_card":
+			var opts: Array = pa.get("options", [])
+			var best: Dictionary = {}
+			var best_score := 99
+			for opt in opts:
+				if bool(opt.get("hidden", false)):
+					continue
+				var s := _pick_score(opt)
+				if s < best_score:
+					best_score = s
+					best = opt
+			if not best.is_empty():
+				return {"text": "拿这张：%s" % str(best.get("name", "牌")), "card_id": int(best.get("card_id", -1)), "targets": []}
+			return {"text": "暗牌，随便挑一张", "card_id": -1, "targets": []}
+		"await_harvest":
+			var pool: Array = pa.get("pool", [])
+			var value := {"大台北": 5, "肘": 4, "闪": 3, "无懈可击": 4, "底盘": 4, "垫脚": 3,
+				"跑操": 3, "月考": 3, "小测": 3, "融侨楼废墟": 3, "借刀杀人": 2,
+				"桃园结义": 2, "家委会": 2, "音乐": 3, "直升机": 1}
+			var top: Dictionary = {}
+			var top_score := -1
+			for c in pool:
+				var sc := int(value.get(str(c.get("name", "")), 1))
+				if sc > top_score:
+					top_score = sc
+					top = c
+			if not top.is_empty():
+				return {"text": "摸这张：%s" % str(top.get("name", "牌")), "card_id": int(top.get("card_id", -1)), "targets": []}
+		"await_axe_discard":
+			var spare: Array = []
+			for c in player.hand_cards:
+				if not (engine.card_tag(c) in ["peach", "nullification"]):
+					spare.append(str(c.get("name", "")))
+			return {"text": "弃最不打紧的：" + _join(spare.slice(0, 2)), "card_id": -1, "targets": []}
+	return {}
+
+
+func _card_name(card: Dictionary) -> String:
+	return str(card.get("name", "牌"))
+
+
+func _name_of(pid: String) -> String:
+	var p := engine.get_player(pid)
+	return p.name if p != null else pid
+
+
+func _names_of(pids: Array[String]) -> String:
+	var out: Array[String] = []
+	for pid in pids:
+		out.append(_name_of(pid))
+	return _join(out)
+
+
+func _join(names: Array) -> String:
+	var parts := PackedStringArray()
+	for n in names:
+		parts.append(str(n))
+	return "、".join(parts)
+

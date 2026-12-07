@@ -267,3 +267,32 @@ func test_bot_protects_lord() -> void:
 	check(mate != "" and duel_bot._bot_foes(mate).has(foe_lord),
 			"护主人机：2V2 的忠臣名单里有对面主公")
 	check(duel_bot._bot_pick_victim(mate) == foe_lord, "护主人机：2V2 集火对面主公")
+
+	## 难度三档：都能把一局推到终局（贪心地推进，不要求胜负）。
+	for diff in ["easy", "normal", "hard"]:
+		var de: GameEngine = ENGINE.new()
+		for i in 5:
+			de.add_player("d%d" % i, "D%d" % i)
+		de.start_game({}, false)
+		var db: BotAI = BOT.new(de, "")
+		db.difficulty = diff
+		## easy 会连续空过，一局可能要几千步；单次 settle 有 4000 步上限，接力跑完。
+		for _pass in 4:
+			if de.phase == GameEngine.GamePhase.FINISHED:
+				break
+			db.settle()
+		check(de.phase == GameEngine.GamePhase.FINISHED, "难度 %s：能打到终局" % diff)
+
+	## 提示只算不打：轮到真人时给得出一句话，且手牌与悬着的请求都没动。
+	var he: GameEngine = ENGINE.new()
+	he.add_player("h0", "真人")
+	for i in 4:
+		he.add_player("hb%d" % i, "B%d" % i)
+	he.start_game({"h0": "刘备"}, false)
+	var hb: BotAI = BOT.new(he, "h0")
+	hb.settle()
+	var hand_before := he.get_player("h0").hand_cards.size()
+	var pa_before := str(he.pending_action)
+	var sug := hb.suggest_for("h0")
+	check(not sug.is_empty() and String(sug.get("text", "")) != "", "提示：轮到真人时给得出一句话")
+	check(he.get_player("h0").hand_cards.size() == hand_before 			and str(he.pending_action) == pa_before, "提示：只看不动")

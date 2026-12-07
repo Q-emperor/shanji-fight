@@ -39,6 +39,8 @@ const BOT_COUNT_MAX := 8
 
 var _player_name := "玩家"
 var _bot_count := 4
+## 单机人机难度：easy / normal / hard，默认 normal（老行为）。
+var _difficulty := "normal"
 var _mode := "identity"
 var _mode_dropdown: OptionButton
 var _bot_dropdown: OptionButton
@@ -86,6 +88,9 @@ func _maybe_auto_start() -> bool:
 		return false
 	_select_mode(_str_arg(args, "--mode", _mode))
 	_bot_count = _int_arg(args, "--bots", _bot_count)
+	## --difficulty easy|普通|hard 都认，写错的按 normal 走。
+	var diff := _str_arg(args, "--difficulty", _difficulty)
+	_difficulty = diff if diff in ["easy", "normal", "hard"] else "normal"
 	## 命令行给的数字也归模式下限管：--mode 身份局 --bots 2 不该偷偷开成一局大乱斗。
 	_sync_bot_option()
 	var hero := _str_arg(args, "--hero", "")
@@ -248,6 +253,7 @@ func _build_ui() -> void:
 	form.add_child(_field("昵称", _make_name_input()))
 	form.add_child(_field("玩法", _make_mode_option()))
 	form.add_child(_field("机器人数量", _make_bot_option()))
+	form.add_child(_field("人机难度", _make_difficulty_option()))
 	var hero_note := GameTheme.label("开局随机发 3 张武将牌面，从中挑一张",
 			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	hero_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -329,7 +335,7 @@ func _start_table(hero_name: String) -> void:
 		_show_toast("无法加载游戏场景")
 		return
 	var table := scene.instantiate()
-	table.call("setup_single_player", _player_name, hero_name, _bot_count, _mode)
+	table.call("setup_single_player", _player_name, hero_name, _bot_count, _mode, _difficulty)
 	get_tree().root.add_child.call_deferred(table)
 	hide()
 
@@ -420,6 +426,20 @@ func _make_bot_option() -> OptionButton:
 	opt.item_selected.connect(func(i: int): _bot_count = int(opt.get_item_id(i)))
 	_bot_dropdown = opt
 	_sync_bot_option()
+	return opt
+
+
+## 人机难度：只影响机器人怎么打，不改任何规则。
+func _make_difficulty_option() -> OptionButton:
+	var opt := OptionButton.new()
+	opt.custom_minimum_size = Vector2(0, 36)
+	var names := ["简单（会放水）", "普通（老手）", "困难（难缠）"]
+	var keys := ["easy", "normal", "hard"]
+	for i in names.size():
+		opt.add_item(names[i], i)
+		if keys[i] == _difficulty:
+			opt.selected = i
+	opt.item_selected.connect(func(i: int): _difficulty = keys[i])
 	return opt
 
 
