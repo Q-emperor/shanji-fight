@@ -28,6 +28,12 @@ var _music_value: Label
 var _music_source: Label
 var _prompt_buttons := {}
 
+## 嵌进 SettingsHub 时设为 true：不铺自己的遮罩、不画标题栏，ESC 也交给壳子，
+## 「完成」按 close_hook 收整层，而不是把自己从页签里 free 掉。
+var embedded := false
+var show_title := true
+var close_hook := Callable()
+
 ## 预览用的三张样牌：一类一张，够看出纸色与墨色换没换。
 const SAMPLES := [
 		{"card_id": 1, "suit": CardData.Suit.SPADES, "number": 7,
@@ -79,8 +85,14 @@ func _on_setting_changed(_key: String) -> void:
 
 
 ## 收遮罩就等于收面板；没有遮罩（被直接挂进场景）时释放自己。
+## 嵌在设置壳子里时，把自己这一页交还给壳子收——只 free 自己的话，
+## 页签里会留一块空白，壳子还以为这一页在。
 func close() -> void:
 	closed.emit()
+	if embedded:
+		if close_hook.is_valid():
+			close_hook.call()
+		return
 	if _overlay != null:
 		_overlay.queue_free()
 		_overlay = null
@@ -89,6 +101,9 @@ func close() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	## 嵌在壳子里时 ESC 归壳子管：两层都响应会把整层关两次。
+	if embedded:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		## 面板盖在牌桌上时 ESC 该关面板，不该顺手把选目标也取消掉。
 		close()
@@ -98,7 +113,8 @@ func _input(event: InputEvent) -> void:
 func _build() -> void:
 	custom_minimum_size = Vector2(PREVIEW_W + 40.0, 0)
 	add_theme_constant_override("separation", 10)
-	add_child(_title_row())
+	if show_title:
+		add_child(_title_row())
 	add_child(_skin_row("桌面", Skins.table_ids(), _table_buttons, true))
 	add_child(_skin_row("牌面", Skins.card_ids(), _card_buttons, false))
 	add_child(_preview_area())

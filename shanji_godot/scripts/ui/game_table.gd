@@ -87,8 +87,7 @@ var _surface: TableSurface
 var _table_area: Control
 var _deck_pile: CardPile
 var _discard_pile: CardPile
-var _settings_panel: SettingsPanel
-var _codex: CardCodex
+var _settings_hub: SettingsHub
 ## 暂停：联机读服务器的 pause_state，单机用 _local_paused 顶住机器人节拍。
 var _pause_btn: Button
 var _pause_state := {}
@@ -669,19 +668,12 @@ func _build_action_buttons() -> HBoxContainer:
 	_pause_btn.pressed.connect(_on_pause_pressed)
 	box.add_child(_pause_btn)
 
-	var look := GameTheme.make_button("外观", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 12)
-	look.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	look.custom_minimum_size = Vector2(0, 34)
-	look.tooltip_text = "更换桌面与牌面、调节音效和背景音乐"
-	look.pressed.connect(_on_open_settings)
-	box.add_child(look)
-
-	var codex := GameTheme.make_button("牌义", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 12)
-	codex.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	codex.custom_minimum_size = Vector2(0, 34)
-	codex.tooltip_text = "改名对照表和全部卡牌的规则说明"
-	codex.pressed.connect(_on_open_codex)
-	box.add_child(codex)
+	var cfg := GameTheme.make_button("设置", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 12)
+	cfg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cfg.custom_minimum_size = Vector2(0, 34)
+	cfg.tooltip_text = "外观与声音、牌意一览都在这里"
+	cfg.pressed.connect(_on_open_settings)
+	box.add_child(cfg)
 
 	var back := GameTheme.make_button("返回主菜单", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL, 12)
 	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -784,17 +776,21 @@ func _apply_mode_ui() -> void:
 
 
 func _on_open_settings() -> void:
-	if is_instance_valid(_settings_panel):
+	if is_instance_valid(_settings_hub):
+		_settings_hub.show_tab(SettingsHub.TAB_APPEARANCE)
 		return
-	_settings_panel = SettingsPanel.popup(self)
-	_settings_panel.closed.connect(func(): _settings_panel = null)
+	_settings_hub = SettingsHub.popup(self)
+	_settings_hub.closed.connect(func(): _settings_hub = null)
 
 
+## 图鉴入口留在方法里：牌义并进了设置面板的那一页，旧调用点（快捷键/自检）
+## 不用改，落到的还是同一层。
 func _on_open_codex() -> void:
-	if is_instance_valid(_codex):
+	if is_instance_valid(_settings_hub):
+		_settings_hub.show_tab(SettingsHub.TAB_CODEX)
 		return
-	_codex = CardCodex.popup(self)
-	_codex.closed.connect(func(): _codex = null)
+	_settings_hub = SettingsHub.popup(self, SettingsHub.TAB_CODEX)
+	_settings_hub.closed.connect(func(): _settings_hub = null)
 
 
 # ---------------------------------------------------------------------------

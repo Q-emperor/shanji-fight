@@ -480,12 +480,12 @@ func _check_table(settings: Node, music: Node) -> void:
 	_eq("开局切到对局音乐", String(music.call("current")), "battle")
 
 	var buttons := _buttons(table)
-	_true("桌面上没有外观按钮", _has_button(buttons, "外观"))
-	_click(buttons, "外观")
+	_true("桌面上有设置按钮", _has_button(buttons, "设置"))
+	_click(buttons, "设置")
 	await process_frame
-	_eq("点外观铺出一层面板", _nodes_of_class(table, "SettingsPanel").size(), 1)
+	_eq("点设置铺出一层面板", _nodes_of_class(table, "SettingsPanel").size(), 1)
 
-	_click(_buttons(table), "外观")
+	_click(_buttons(table), "设置")
 	await process_frame
 	_eq("面板开着时再点不该铺第二层", _nodes_of_class(table, "SettingsPanel").size(), 1)
 

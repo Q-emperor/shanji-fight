@@ -45,8 +45,7 @@ var _bot_dropdown: OptionButton
 var _mode_hint: Label
 var _lobby: Node
 var _draft: HeroDraft
-var _settings: SettingsPanel
-var _codex: CardCodex
+var _settings: SettingsHub
 var _bg_toggle: Button
 
 
@@ -60,6 +59,7 @@ func _ready() -> void:
 	_build_background()
 	_build_ui()
 	_build_bg_toggle()
+	_build_settings_button()
 	## 从牌桌/大厅返回时只有可见性变化这个可靠的钩子，音乐和背景都跟着它走。
 	visibility_changed.connect(_sync_music)
 	visibility_changed.connect(func(): _sync_background())
@@ -170,6 +170,21 @@ func _on_bg_toggle() -> void:
 	Settings.set_menu_bg_mode(Backdrop.next_mode(Settings.menu_bg_mode))
 
 
+## 右下角那颗「设置」：外观/音量/牌义都收在里面，菜单主体只留开局相关的东西。
+## 和左下角的背景开关一左一右，各占一角，不挤进中间的开始按钮列。
+func _build_settings_button() -> void:
+	var btn := GameTheme.make_button("设置", GameTheme.ACCENT2, 16)
+	btn.name = "MenuSettingsButton"
+	btn.tooltip_text = "外观与声音、牌意一览"
+	btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	btn.offset_left = -112
+	btn.offset_top = -58
+	btn.offset_right = -16
+	btn.offset_bottom = -16
+	btn.pressed.connect(_on_open_settings)
+	add_child(btn)
+
+
 ## 档位一改，背景和按钮文案一起跟上（切换本身是渐变的）。
 func _on_settings_changed(key: String) -> void:
 	if key == "menu_bg_mode":
@@ -248,15 +263,6 @@ func _build_ui() -> void:
 	var online := GameTheme.make_button("联机对战", GameTheme.ACCENT2, 17)
 	online.pressed.connect(_on_open_online)
 	form.add_child(online)
-
-	var look := GameTheme.make_button("外观与声音", GameTheme.ACCENT2, 17)
-	look.pressed.connect(_on_open_settings)
-	form.add_child(look)
-
-	var codex := GameTheme.make_button("牌义一览", GameTheme.ACCENT2, 17)
-	codex.tooltip_text = "改名对照表和全部卡牌的规则说明"
-	codex.pressed.connect(_on_open_codex)
-	form.add_child(codex)
 
 	var quit := GameTheme.make_button("退出游戏", GameTheme.DANGER)
 	quit.custom_minimum_size = Vector2(0, 36)
@@ -444,20 +450,13 @@ func _with_text_shadow(lbl: Label) -> Label:
 	return lbl
 
 
-## 外观与声音：铺一层和选将同构的面板，改完直接落盘。
+## 设置：铺一层和选将同构的面板，外观/音量/牌义都在这一层里。
 func _on_open_settings() -> void:
 	if is_instance_valid(_settings):
+		_settings.show_tab(SettingsHub.TAB_APPEARANCE)
 		return
-	_settings = SettingsPanel.popup(self)
+	_settings = SettingsHub.popup(self)
 	_settings.closed.connect(func(): _settings = null)
-
-
-## 牌义一览：开局前就能把改名对照看明白。
-func _on_open_codex() -> void:
-	if is_instance_valid(_codex):
-		return
-	_codex = CardCodex.popup(self)
-	_codex.closed.connect(func(): _codex = null)
 
 
 func _on_open_online() -> void:

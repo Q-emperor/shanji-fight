@@ -13,6 +13,12 @@ const LIST_H := 400.0
 
 var _overlay: Control
 
+## 嵌进 SettingsHub 时设为 true：不铺自己的遮罩、不画标题栏，ESC 交给壳子，
+## 「看明白了」按 close_hook 收整层——这里只是设置里的一页。
+var embedded := false
+var show_title := true
+var close_hook := Callable()
+
 
 ## 铺一层遮罩把面板摆在正中；重复调用会铺出独立的一层，调用方自己挡一下。
 static func popup(host: Control) -> CardCodex:
@@ -43,8 +49,13 @@ func _ready() -> void:
 
 
 ## 收遮罩就等于收面板；没有遮罩（被直接挂进场景）时释放自己。
+## 嵌在设置壳子里时把收口交回壳子，页签里不留一块空白。
 func close() -> void:
 	closed.emit()
+	if embedded:
+		if close_hook.is_valid():
+			close_hook.call()
+		return
 	if _overlay != null:
 		_overlay.queue_free()
 		_overlay = null
@@ -53,6 +64,9 @@ func close() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	## 嵌在壳子里时 ESC 归壳子管：两层都响应会把整层关两次。
+	if embedded:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		close()
 		get_viewport().set_input_as_handled()
@@ -61,7 +75,8 @@ func _input(event: InputEvent) -> void:
 func _build() -> void:
 	custom_minimum_size = Vector2(W, 0)
 	add_theme_constant_override("separation", 8)
-	add_child(_title_row())
+	if show_title:
+		add_child(_title_row())
 	add_child(_intro())
 
 	var scroll := ScrollContainer.new()
