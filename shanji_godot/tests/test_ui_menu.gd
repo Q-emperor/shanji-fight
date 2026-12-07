@@ -272,21 +272,21 @@ func _check_mode_wiring(menu: Node) -> void:
 	_eq("身份局提示讲到主公先手",
 			String((menu.get("_mode_hint") as Label).text).contains("由主公先动手"), true)
 
-	## 身份局少于 4 个人就发不出身份，引擎会把这一桌悄悄转成大乱斗——
-	## 所以 1、2 个这种选项根本不该摆在数量框里，而不是点了之后再变卦。
-	_eq("身份局数量框只给 3~8", bots.get_item_count(), 6)
-	_eq("身份局数量框第一个是 3 个", int(bots.get_item_id(0)), 3)
-	_eq("身份局提示讲到人机从 3 个起",
-			String((menu.get("_mode_hint") as Label).text).contains("人机从 3 个起"), true)
+	## 身份局人机锁死在 4 个以上：引擎那边 4 个人就发得出身份，但单机这一档
+	## 给的是标准 5 人局，低于 4 个的选项根本不该摆在数量框里。
+	_eq("身份局数量框只给 4~8", bots.get_item_count(), 5)
+	_eq("身份局数量框第一个是 4 个", int(bots.get_item_id(0)), 4)
+	_eq("身份局提示讲到人机锁死 4 个以上",
+			String((menu.get("_mode_hint") as Label).text).contains("人机锁死在 4 个以上"), true)
 
-	## 值被压到下限以下（比如 --bots 2）时，sync 要把它抬回 3 并把选中项跟着挪过去。
+	## 值被压到下限以下（比如 --bots 2）时，sync 要把它抬回 4 并把选中项跟着挪过去。
 	menu.set("_bot_count", 1)
 	menu.call("_sync_bot_option")
-	_eq("低于下限抬回 3 个", int(menu.get("_bot_count")), 3)
+	_eq("低于下限抬回 4 个", int(menu.get("_bot_count")), 4)
 	_eq("抬回后选中第一项", bots.selected, 0)
 	## 玩家真去点最低那一档，读的也是项目 id 而不是 index（重建列表后两者已经不对应了）。
 	bots.item_selected.emit(2)
-	_eq("点第 3 项读到 5 个", int(menu.get("_bot_count")), 5)
+	_eq("点第三项读到 6 个", int(menu.get("_bot_count")), 6)
 
 	## 玩家自己调过数量后，切模式要按新模式重置（2V2 的 4 人是硬规则）。
 	menu.set("_bot_count", 7)
@@ -304,12 +304,13 @@ func _check_mode_wiring(menu: Node) -> void:
 	_eq("未知写法保持当前模式", String(menu.get("_mode")), "brawl")
 
 
-## 下限那一档真开一局：身份局人机 3 个（连本人 4 人）必须是货真价实的身份局，
-## 不能是引擎按「不足 4 人」退回来的大乱斗。
+## 下限那一档真开一局：身份局人机锁死在 4 个起步（连本人 5 人），
+## 必须是货真价实的身份局，不能是引擎按「不足 4 人」退回来的大乱斗。
 func _check_identity_floor(menu: Node) -> void:
 	menu.call("_select_mode", "身份局")
 	menu.set("_bot_count", 3)
 	menu.call("_sync_bot_option")
+	_eq("低于 4 个会被抬上来", int(menu.get("_bot_count")), 4)
 	menu.call("_on_start_single_player")
 	await process_frame
 
@@ -332,13 +333,13 @@ func _check_identity_floor(menu: Node) -> void:
 		_fails.append("身份局下限那档的桌面没有引擎")
 		table.queue_free()
 		return
-	_eq("人机 3 个共 4 张座位", eng.seat_order.size(), 4)
+	_eq("人机 4 个共 5 张座位", eng.seat_order.size(), 5)
 	_eq("身份局下限不是大乱斗", eng.brawl_mode, false)
 	_eq("身份局下限有主公", eng.lord_player_id != "", true)
 	var roles: Array = []
 	for pid in eng.seat_order:
 		roles.append(int(eng.get_player(str(pid)).role))
-	## 4 人局的身份是主忠反内各一张（引擎 _build_role_list 的那一行）。
+	## 5 人局的身份是主忠各一、反贼两名、内奸一名（引擎 _build_role_list 的那一行）。
 	var distinct: Array = []
 	for r in roles:
 		if not distinct.has(r):
