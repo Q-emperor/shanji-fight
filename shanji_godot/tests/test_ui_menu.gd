@@ -30,6 +30,7 @@ func _init() -> void:
 		_fails.append("Settings autoload 没有起来，背景档位没处存")
 	else:
 		await _check_background(menu, settings)
+	_check_grand_modes(menu)
 	_check_mode_wiring(menu)
 	await _check_identity_floor(menu)
 	await _check_draft_then_start(menu)
@@ -209,6 +210,33 @@ func _check_panorama(day: CanvasItem) -> void:
 ## 自检不该把玩家自己选的档位留在存档里。
 func _restore_mode(settings: Node, saved_mode: String) -> void:
 	settings.call("set_menu_bg_mode", saved_mode if Backdrop.MODES.has(saved_mode) else "auto")
+
+
+## 菜单最上面那排「大模式」：纸上谈兵（现役，唯一可点）+ 两个占位格子。
+## 占位格必须禁用——玩家不该点进去才发现是个空壳；点纸上谈兵只讲清这套规则，
+## 不该顺手把下面的具体玩法改掉。
+func _check_grand_modes(menu: Node) -> void:
+	var paper: Button = null
+	var slots: Array[Button] = []
+	for node in menu.find_children("*", "Button", true, false):
+		var b := node as Button
+		if b == null:
+			continue
+		if b.text == "纸上谈兵":
+			paper = b
+		elif b.text == "筹备中":
+			slots.append(b)
+	_eq("大模式：纸上谈兵在且可点", paper != null and not paper.disabled, true)
+	_eq("大模式：留了两个空位", slots.size(), 2)
+	var all_disabled := true
+	for s in slots:
+		all_disabled = all_disabled and s.disabled
+	_eq("大模式：空位都点不进去", all_disabled, true)
+	if paper != null:
+		paper.pressed.emit()
+	_eq("点纸上谈兵会讲清它是什么",
+			String((menu.get("_mode_hint") as Label).text).contains("纸上谈兵"), true)
+	_eq("大模式不改变具体玩法", String(menu.get("_mode")), "identity")
 
 
 ## 模式改了，数量框该锁的锁、该回默认值的回、该抬的下限抬，提示行跟着换。

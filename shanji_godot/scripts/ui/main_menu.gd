@@ -232,6 +232,9 @@ func _build_ui() -> void:
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_with_text_shadow(subtitle))
 
+	## 大模式一层：现在只有「纸上谈兵」这一套（三国杀规则框架下的身份局/2V2/大乱斗），
+	## 旁边两个格子先占着，以后第二个、第三个大模式做出来直接换内容，不用再动布局。
+	box.add_child(_build_grand_modes())
 	box.add_child(_spacer(14))
 
 	var panel := GameTheme.make_panel()
@@ -243,7 +246,7 @@ func _build_ui() -> void:
 	panel.add_child(form)
 
 	form.add_child(_field("昵称", _make_name_input()))
-	form.add_child(_field("模式", _make_mode_option()))
+	form.add_child(_field("玩法", _make_mode_option()))
 	form.add_child(_field("机器人数量", _make_bot_option()))
 	var hero_note := GameTheme.label("开局随机发 3 张武将牌面，从中挑一张",
 			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
@@ -329,6 +332,68 @@ func _start_table(hero_name: String) -> void:
 	table.call("setup_single_player", _player_name, hero_name, _bot_count, _mode)
 	get_tree().root.add_child.call_deferred(table)
 	hide()
+
+
+## 大模式这一排：三格等宽，第一格是现在的全部玩法，后两格只占位。
+## 等以后第二、第三个大模式做出来，把 title/note/是否可点换掉就行，布局不用动。
+func _build_grand_modes() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(_grand_card("纸上谈兵", "身份局 · 2V2 · 大乱斗", "三国杀规则框架下的全部玩法", _on_grand_paper))
+	row.add_child(_grand_card("筹备中", "第二个大模式", "先留一个入口，以后开放", Callable()))
+	row.add_child(_grand_card("筹备中", "第三个大模式", "先留一个入口，以后开放", Callable()))
+	return row
+
+
+## 一格大模式：上面是可点的标题按钮，下面一行小字说明。
+## 没有 open 回调的格子直接禁用——玩家看得到「这里以后有个大模式」，
+## 但点不进去，也不该让它的样式看起来和能用的一样。
+func _grand_card(title: String, note: String, tip: String, on_open: Callable) -> Control:
+	var col := VBoxContainer.new()
+	col.custom_minimum_size = Vector2(176, 0)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
+
+	var active := on_open.is_valid()
+	var btn := GameTheme.make_button(title, GameTheme.CARD_BG if active else GameTheme.PANEL, 17)
+	btn.custom_minimum_size = Vector2(0, 46)
+	btn.tooltip_text = tip
+	if active:
+		## 当前大模式：底色深一档 + 金边 + 金字，和设置里的选中页签同一套语义。
+		## 不借「开始单人游戏」那颗绿底：同一个颜色摆两处，玩家会以为大模式本身能开局。
+		_ring(btn, GameTheme.GOLD)
+		btn.add_theme_color_override("font_color", GameTheme.GOLD)
+		btn.add_theme_color_override("font_hover_color", GameTheme.GOLD.lightened(0.18))
+		btn.add_theme_color_override("font_pressed_color", GameTheme.GOLD)
+		btn.pressed.connect(on_open)
+	else:
+		btn.disabled = true
+	col.add_child(btn)
+
+	var lbl := GameTheme.label(note, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(lbl)
+	return col
+
+
+## 给按钮三种状态都描同一条边：只改 normal 的话，鼠标一悬停边框就消失。
+func _ring(btn: Button, color: Color) -> void:
+	for state in ["normal", "hover", "pressed"]:
+		var box := btn.get_theme_stylebox(state) as StyleBoxFlat
+		if box == null:
+			continue
+		var ringed := box.duplicate() as StyleBoxFlat
+		ringed.border_color = color
+		ringed.set_border_width_all(2)
+		btn.add_theme_stylebox_override(state, ringed)
+
+
+## 点「纸上谈兵」本身：把当前大模式说清楚，下面是这套规则里的具体玩法。
+func _on_grand_paper() -> void:
+	if _mode_hint != null:
+		_mode_hint.text = "纸上谈兵：三国杀规则框架下的身份局 / 2V2 / 大乱斗，下面选具体玩法。"
 
 
 func _field(caption: String, ctrl: Control) -> HBoxContainer:
