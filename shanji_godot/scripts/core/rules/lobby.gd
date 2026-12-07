@@ -1,0 +1,306 @@
+## 规则块：LobbyRules（由 game_engine.gd 转发调用，行为与原引擎逐字节一致）。
+##
+## 这里只通过 `e`（GameEngine 实例）读写状态，不 preload 引擎，避免循环依赖。
+## 改函数签名时记得同步 game_engine.gd 里的转发壳。
+extends RefCounted
+
+const PlayerState := preload("res://scripts/core/player_state.gd")
+
+var e   # GameEngine 实例，故意不写类型（类型会形成循环 preload）
+
+
+func _init(engine) -> void:
+	e = engine
+
+
+func add_player(pid: String, pname: String) -> bool:
+	## 大厅阶段加入一名玩家（按加入顺序排座）。
+	if e.phase != e.GamePhase.LOBBY:
+		return false
+	if e.players.has(pid) or e.seat_order.size() >= e.MAX_PLAYERS:
+		return false
+	var p = PlayerState.new()
+	p.player_id = pid
+	p.name = pname
+	e.players[pid] = p
+	e.seat_order.append(pid)
+	e._log("%s 加入了游戏" % pname)
+	return true
+
+
+func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
+		forced_roles: Dictionary = {}, team: bool = false, team_open: bool = false) -> bool:
+	## 开始对局：分配武将与身份、洗牌、每人摸 4 张、开启首个回合。
+	## hero_choices: player_id -> 武将名；未选择的武将随机且不重复。
+	## team=true 时为 2V2（须 4 人，座位奇偶分队）；brawl=true 为大乱斗。
+	## team_open 只在 2V2 里有用：true = 明牌（四家身份全亮、主公 +1 体力），
+	## false = 谜底（对面身份不公开、主公没有加成）。
+	if e.phase != e.GamePhase.LOBBY:
+		return false
+	var n = e.seat_order.size()
+	if n < 1 or n > e.MAX_PLAYERS:
+		return false
+	## 2V2 只有 4 人局；人数不符则退回身份局/大乱斗，避免出现 3 人一队。
+	team = team and n == e.TEAM_PLAYERS
+	e.brawl_mode = brawl or n <= e.BRAWL_MAX_PLAYERS
+	e.team_mode = team
+	## 形参和成员重名，GDScript 里不加 self 改的就是形参：那份 team_open 只活在
+	## 这次调用里，状态与身份打码读到的成员永远是 false，明牌档会被当成谜底档。
+	e.team_open = team and team_open
+	## 大乱斗和 2V2 谜底都不给「坐门口那位先手」留位置：开局先把座位洗一遍。
+	## 隔位同队是按洗后的顺序现算的，敌我照样相邻交错，不会因为洗牌变成队友贴脸。
+	if e.brawl_mode or (e.team_mode and not team_open):
+		e._shuffle(e.seat_order)
+
+	# --- 重置引擎与玩家状态 ---
+	e.deck = CardData.create_deck()
+	e._shuffle(e.deck)
+	e.discard_pile = []
+	e.game_log = []
+	e.pending_action = {}
+	e.role_distribution = {}
+	e.teams = {}
+	e.team_lords = {}
+	e.winner_team = ""
+	e.winner_id = ""
+	e.lord_player_id = ""
+	e.turn_number = 1
+	e.phase = e.GamePhase.PLAYING
+
+	var pool: Array[String] = HeroData.hero_names()
+	e._shuffle(pool)
+	## 点名要的武将先一律从随机池里摘出去，再逐座位发牌（和 game.py 的先摘后发一致）。
+	## 边发边摘会出问题：排在前头的座位随机补牌时，有概率正好补走后面那位点名的那张，
+	## 剩下那个人只能也拿一张随机的——玩家选了大乔却拿到赵云，界面一句说明都没有。
+	var picks: Array[String] = []
+	for want in hero_choices.values():
+		var want_name = String(want)
+		if pool.has(want_name):
+			pool.erase(want_name)
+			picks.append(want_name)
+	var taken: Array[String] = []
+
+	for pid in e.seat_order:
+		var p: PlayerState = e.players[pid]
+		p.hand_cards = []
+		p.equipment = {"weapon": {}, "armor": {}, "horse_plus": {}, "horse_minus": {}}
+		p.judge_area = []
+		p.indulged = false
+		p.is_alive = true
+		p.is_dying = false
+		p.attack_used = 0
+		p.zhiheng_used = false
+		p.rende_used = false
+		p.fanjian_used = false
+		p.role = e.Role.NONE
+		# 武将：优先玩家自选；没点、名字不存在、或和别人撞了同一个将的，
+		# 从池头随机补一张，保证一桌不会出现两个同名武将。
+		var hero_name = str(hero_choices.get(pid, ""))
+		if not picks.has(hero_name) or taken.has(hero_name):
+			hero_name = pool.pop_front() if not pool.is_empty() else ""
+		taken.append(hero_name)
+		p.hero_name = hero_name
+		var hero: Dictionary = HeroData.get_hero(hero_name)
+		p.hp = int(hero.get("max_hp", 4))
+		p.max_hp = int(hero.get("max_hp", 4))
+
+	# --- 身份分配 ---
+	if e.brawl_mode:
+		e._log("=== 游戏开始！大乱斗模式 共 %d 名玩家 ===" % n)
+		e._log("没有身份，各打各的，最后活着的那个赢；先手随机")
+	elif e.team_mode:
+		e._assign_teams(team_open)
+		e._log("=== 游戏开始！2V2 %s 共 %d 名玩家 ==="
+				% ["明牌赛" if team_open else "谜底赛", n])
+		## 藏着就要说一声：不告诉玩家对面为什么是问号，他只当界面坏了。
+		if team_open:
+			e._log("四家身份全部翻开，主公体力上限 +1；出牌顺序：主 → 主 → 忠 → 忠")
+		else:
+			e._log("对队友翻开身份牌；对面两位的身份不公开，谁是主公自己读")
+			e._log("谜底赛主公没有体力加成，从血珠上看不出来；出牌顺序随机")
+	else:
+		var roles = e._build_role_list(n)
+		## forced_roles 只用于离线预览（Web 导出）：指定身份先从随机表里摘掉，
+		## 剩下的身份才发给未指定的座位，避免出现两个主公。正式对局不传，行为不变。
+		for pid in forced_roles.keys():
+			var want = int(forced_roles[pid])
+			for j in range(roles.size() - 1, -1, -1):
+				if int(roles[j]) == want:
+					roles.remove_at(j)
+					break
+		e._shuffle(roles)
+		var free = 0
+		for i in e.seat_order.size():
+			var pid = e.seat_order[i]
+			var p: PlayerState = e.players[pid]
+			var role = int(forced_roles.get(pid, roles[free] if free < roles.size() else e.Role.NONE))
+			if not forced_roles.has(pid):
+				free += 1
+			p.role = role
+			e.role_distribution[p.player_id] = role
+			if role == e.Role.LORD:
+				e.lord_player_id = p.player_id
+				# 主公体力上限 +1
+				p.max_hp += 1
+				p.hp += 1
+		e._log("=== 游戏开始！身份局 共 %d 名玩家 ===" % n)
+		e._log("主公体力上限 +1，由主公先动手")
+
+	for pid in e.seat_order:
+		var p: PlayerState = e.players[pid]
+		e._log("%s (%s) 体力 %d/%d" % [p.name, p.hero_name, p.hp, p.max_hp])
+		e.draw_cards(pid, 4)
+
+	# --- 首个回合：身份局主公先手，2V2 明牌是排好序的那位主公，其余从洗过的座位头上开始 ---
+	e.current_player_id = str(e.lord_player_id) if (not e.team_mode and e.lord_player_id != "") \
+			else e.seat_order[0]
+	e._start_turn()
+	return true
+
+
+func _assign_teams(open_ids: bool) -> void:
+	## 2V2 分队：座位奇偶分两队，保证相邻座位一定是对手，攻击范围就按座位距离算。
+	## 每队随机一人担任主公，另一人是忠臣。
+	## 只有明牌档给主公 +1 体力：谜底档一亮加成，血珠数就把主公写在脸上了，
+	## 「谁是主公自己读」这条规矩当场作废。
+	var members: Array = [[], []]
+	for i in e.seat_order.size():
+		var team = i % 2
+		e.teams[e.seat_order[i]] = team
+		members[team].append(e.seat_order[i])
+	for team in members.size():
+		var seats: Array = members[team]
+		var lord_idx = e._rng.randi_range(0, seats.size() - 1)
+		for i in seats.size():
+			var p: PlayerState = e.players[str(seats[i])]
+			p.role = e.Role.LORD if i == lord_idx else e.Role.LOYALIST
+			e.role_distribution[p.player_id] = p.role
+			if p.role == e.Role.LORD:
+				e.team_lords[team] = p.player_id
+				e.lord_player_id = p.player_id
+				if open_ids:
+					p.max_hp += 1
+					p.hp += 1
+	if open_ids:
+		e._seat_lords_first()
+
+
+## 明牌档的出牌顺序写死：一方主公 → 另一方主公 → 一方忠臣 → 另一方忠臣。
+## 两家主公先动，第一手就是主公对话；忠臣垫在后面，护驾的牌才留得住。
+## 按队号交替排，隔位同队这条规矩才守得住——顺序一动，座位距离跟着动。
+func _seat_lords_first() -> void:
+	if e.team_lords.size() != 2:
+		return
+	var order: Array[String] = []
+	for team in [0, 1]:
+		var lord = str(e.team_lords.get(team, ""))
+		if lord == "" or not e.seat_order.has(lord):
+			return
+		order.append(lord)
+	for team in [0, 1]:
+		for pid in e.seat_order:
+			if int(e.teams.get(pid, -1)) == team and not order.has(pid):
+				order.append(pid)
+	if order.size() == e.seat_order.size():
+		e.seat_order = order
+
+
+func foes_of(pid: String) -> Array[String]:
+	## 可被指定为目标的座位：存活的其他玩家。2V2 下排除己方队友。
+	## 群体锦囊与【无懈可击】询问链仍走 _alive_ids_without()，误伤队友是规则允许的。
+	var ids: Array[String] = []
+	var my_team = int(e.teams.get(pid, -1))
+	for other in e._alive_ids_without(pid):
+		if e.team_mode and int(e.teams.get(other, -1)) == my_team:
+			continue
+		ids.append(other)
+	return ids
+
+
+## 同一条战壕里的座位（含自己）。2V2 认队号；身份局按身份分两家——主公和忠臣
+## 本来就互相要打，反贼互相是同伴；内奸谁都不算，大乱斗压根没有阵营。
+## 后两种回空表，调用方按「凑不出一伙人就不算绝境」处理。
+func side_of(pid: String) -> Array[String]:
+	var out: Array[String] = []
+	if e.brawl_mode or not e.players.has(pid):
+		return out
+	if e.team_mode:
+		var mine = int(e.teams.get(pid, -1))
+		if mine < 0:
+			return out
+		for other in e.seat_order:
+			if int(e.teams.get(other, -2)) == mine:
+				out.append(other)
+		return out
+	var camp = e._role_camp((e.players[pid] as PlayerState).role)
+	if camp == "":
+		return out
+	for other in e.seat_order:
+		if e._role_camp((e.players[other] as PlayerState).role) == camp:
+			out.append(other)
+	return out
+
+
+## 自己这一伙是不是被打到只剩他一个。开局就一个人的（内奸、大乱斗）永远 false：
+## 那是规则给的位置，不是战友们一个接一个倒下。死人也不算——他已经不在桌上了。
+func is_last_of_side(pid: String) -> bool:
+	if e.phase != e.GamePhase.PLAYING:
+		return false
+	var mates = e.side_of(pid)
+	if mates.size() < 2 or not mates.has(pid):
+		return false
+	var me: PlayerState = e.players[pid]
+	if not me.is_alive:
+		return false
+	for other in mates:
+		if other != pid and (e.players[other] as PlayerState).is_alive:
+			return false
+	return true
+
+
+## 整张桌子是不是已经打进绝境。两条口径任一命中就算：
+##   1) 有一条开局不止一个人的阵营线，如今只剩一个活人（2V2 任意一队、身份局的主忠与反贼）；
+##   2) 场上只剩两个活人——那就是最后一挑一，大乱斗与内奸这种「天生一个人」的座位
+##      靠这一条上位，不然他们从第一回合起就「只剩自己」，曲子会响一整局。
+## 这是牌桌的状态，不是某一位的私事，所以逐人包和观战席那一份读到的是同一个布尔值，
+## 绝境那首也就全场一起换。
+func last_stand_now() -> bool:
+	if e.phase != e.GamePhase.PLAYING:
+		return false
+	if e._alive_ids().size() == 2:
+		return true
+	for pid in e.seat_order:
+		if e.is_last_of_side(pid):
+			return true
+	return false
+
+
+func _build_role_list(n: int) -> Array[int]:
+	## 按人数生成身份列表（主公恰 1 个）。
+	var counts = {e.Role.LORD: 1, e.Role.LOYALIST: 1, e.Role.REBEL: 1, e.Role.RENEGADE: 1}
+	match n:
+		4:
+			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 1, e.Role.REBEL: 1, e.Role.RENEGADE: 1}
+		5:
+			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 1, e.Role.REBEL: 2, e.Role.RENEGADE: 1}
+		6:
+			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 1, e.Role.REBEL: 3, e.Role.RENEGADE: 1}
+		7:
+			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 2, e.Role.REBEL: 3, e.Role.RENEGADE: 1}
+		8:
+			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 2, e.Role.REBEL: 3, e.Role.RENEGADE: 2}
+		9:
+			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 2, e.Role.REBEL: 4, e.Role.RENEGADE: 2}
+		10:
+			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 3, e.Role.REBEL: 4, e.Role.RENEGADE: 2}
+		_:
+			# 11/12 人兜底：忠内各占约四分之一，反贼占其余
+			var loyalist = maxi(1, (n - 3) / 3)
+			var rebel = maxi(2, (n - 2) / 2)
+			var renegade = maxi(1, n - 1 - loyalist - rebel)
+			counts = {e.Role.LORD: 1, e.Role.LOYALIST: loyalist, e.Role.REBEL: rebel, e.Role.RENEGADE: renegade}
+	var roles: Array[int] = []
+	for r in counts.keys():
+		for _i in counts[r]:
+			roles.append(r)
+	return roles

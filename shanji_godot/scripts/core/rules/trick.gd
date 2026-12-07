@@ -1,0 +1,673 @@
+## 规则块：TrickRules（由 game_engine.gd 转发调用，行为与原引擎逐字节一致）。
+##
+## 这里只通过 `e`（GameEngine 实例）读写状态，不 preload 引擎，避免循环依赖。
+## 改函数签名时记得同步 game_engine.gd 里的转发壳。
+extends RefCounted
+
+const PlayerState := preload("res://scripts/core/player_state.gd")
+
+var e   # GameEngine 实例，故意不写类型（类型会形成循环 preload）
+
+
+func _init(engine) -> void:
+	e = engine
+
+
+func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets: Array[String],
+		convert_skill: String = "") -> Dictionary:
+	if tag == "nullification":
+		return e._fail("【无懈可击】需在锦囊结算前作为响应打出")
+
+	if tag == "duel":
+		# 垫脚：拼【肘】，先不出者受 1 点伤害
+		if targets.is_empty():
+			return e._fail("请选择目标")
+		var target: PlayerState = e.players.get(targets[0])
+		if target == null or not target.is_alive or target.player_id == player.player_id:
+			return e._fail("无效的目标")
+		e._log("%s 对 %s 使用【垫脚】" % [player.name, target.name])
+		e._open_nullify(player, card, {"stage": "duel", "initiator": player.player_id, "target": target.player_id})
+		return e._ok("等待【无懈可击】响应")
+
+	if tag == "barbarian" or tag == "archery":
+		# 群体锦囊：其余存活者逐人响应（跑操出肘 / 月考出闪）
+		e._log("%s 使用【%s】" % [player.name, str(card.get("name", ""))])
+		e._open_nullify(player, card, {"stage": "aoe", "source": player.player_id})
+		return e._ok("等待【无懈可击】响应")
+
+	if tag == "draw2":
+		# 底盘：立即摸 2（无响应窗口，简化处理）
+		e.draw_cards(player.player_id, 2)
+		e._log("%s 使用【底盘】，摸 2 张牌" % player.name)
+		return e._ok("摸 2 张牌")
+
+	if tag == "discard" or tag == "steal":
+		# 小测 / 融侨楼废墟（牵要求距离 1 以内）
+		if targets.is_empty():
+			return e._fail("请选择目标")
+		var target: PlayerState = e.players.get(targets[0])
+		if target == null or not target.is_alive or target.player_id == player.player_id:
+			return e._fail("无效的目标")
+		if target.hand_cards.is_empty() and target.equipment_cards().is_empty():
+			return e._fail("%s 没有可以被拆/牵的牌" % target.name)
+		if tag == "steal":
+			if target.hero_name == "陆逊":
+				return e._fail("%s 的【谦逊】使其不能成为【融侨楼废墟】的目标" % target.name)
+			var dist = player.distance_to(target.player_id, e.seat_order, e.players)
+			if dist > 1:
+				return e._fail("目标距离太远（距离 %d）" % dist)
+		if convert_skill != "":
+			e._log("%s 发动【%s】，以【%s】当【%s】对 %s 使用" % [
+				player.name, convert_skill, str(card.get("name", "")),
+				"小测" if tag == "discard" else "融侨楼废墟", target.name])
+		else:
+			e._log("%s 对 %s 使用【%s】" % [player.name, target.name, str(card.get("name", ""))])
+		e._open_nullify(player, card, {
+			"stage": "pick", "mode": tag,
+			"user": player.player_id, "target": target.player_id,
+		})
+		return e._ok("等待【无懈可击】响应")
+
+	if tag == "harvest":
+		# 家委会（五谷丰登）：亮出等同存活人数的牌，从使用者起按座位各选一张
+		e._log("%s 使用【家委会】" % player.name)
+		e._open_nullify(player, card, {"stage": "harvest", "user": player.player_id})
+		return e._ok("等待【无懈可击】响应")
+
+	if tag == "indulgence":
+		# 音乐（乐不思蜀）：无距离限制，进目标判定区，判定不为梅花则跳过其出牌阶段
+		if targets.is_empty():
+			return e._fail("请选择目标")
+		var target: PlayerState = e.players.get(targets[0])
+		if target == null or not target.is_alive or target.player_id == player.player_id:
+			return e._fail("无效的目标")
+		if e._judge_area_has(target, "indulgence"):
+			return e._fail("%s 的判定区已有【音乐】" % target.name)
+		e._log("%s 对 %s 使用【音乐】" % [player.name, target.name])
+		e._open_nullify(player, card, {"stage": "judge", "target": target.player_id})
+		return e._ok("等待【无懈可击】响应")
+
+	if tag == "lightning":
+		# 直升机（闪电）：放进自己的判定区，判定为黑桃 2~9 受 3 点雷电伤害
+		if e._judge_area_has(player, "lightning"):
+			return e._fail("你的判定区已有【直升机】")
+		e._log("%s 使用【直升机】，放入自己的判定区" % player.name)
+		e._open_nullify(player, card, {"stage": "judge", "target": player.player_id})
+		return e._ok("等待【无懈可击】响应")
+
+	if tag == "peach_garden":
+		# 桃园结义：所有存活者各回 1 点体力（无响应窗口，简化处理）
+		for pid in e.seat_order:
+			var p: PlayerState = e.players[pid]
+			if p.is_alive and p.hp < p.max_hp:
+				p.hp += 1
+		e._log("%s 使用【桃园结义】，所有角色回复 1 点体力" % player.name)
+		return e._ok("所有角色回复 1 点体力")
+
+	if tag == "borrow_sword":
+		# 借刀杀人：targets[0]=武器持有者，targets[1]=被攻击者
+		if targets.size() < 2:
+			return e._fail("请选择武器持有者与攻击目标")
+		var holder: PlayerState = e.players.get(targets[0])
+		var victim: PlayerState = e.players.get(targets[1])
+		if holder == null or not holder.is_alive or holder.player_id == player.player_id:
+			return e._fail("武器持有者无效")
+		if holder.equipment.get("weapon", {}).is_empty():
+			return e._fail("目标没有装备武器")
+		if victim == null or not victim.is_alive or victim.player_id == holder.player_id:
+			return e._fail("被攻击者无效")
+		# 2V2：借刀的两个目标都是「指定目标」，队友一律排除（引擎兜 UI/机器人之选）
+		var legal = e.foes_of(player.player_id)
+		if not legal.has(targets[0]) or not legal.has(targets[1]):
+			return e._fail("队友不能成为【借刀杀人】的目标")
+		var dist = holder.distance_to(victim.player_id, e.seat_order, e.players)
+		if dist > holder.attack_range():
+			return e._fail("武器持有者攻击范围不足（距离 %d，范围 %d）" % [dist, holder.attack_range()])
+		e._log("%s 对 %s 使用【借刀杀人】，要求 %s 攻击 %s" % [
+			player.name, str(card.get("name", "")), holder.name, victim.name])
+		e._open_nullify(player, card, {
+			"stage": "borrow", "borrower": player.player_id,
+			"weapon_holder": holder.player_id, "victim": victim.player_id,
+		})
+		return e._ok("等待【无懈可击】响应")
+
+	return e._fail("无法使用该牌")
+
+
+func _open_nullify(user: PlayerState, card: Dictionary, stage: Dictionary) -> void:
+	## 启动锦囊结算前的【无懈可击】询问：轮询手里有无懈的存活者，
+	## 任意时刻可出无懈翻转生效状态（奇数次生效/偶数次抵消）。
+	var pa = stage.duplicate(true)
+	pa["type"] = "await_nullify"
+	pa["user"] = user.player_id
+	pa["trick_name"] = str(card.get("name", ""))
+	pa["trick_tag"] = e.card_tag(card)
+	pa["effective"] = true
+	pa["card"] = card
+	pa["ask_queue"] = e._nullify_ask_order(user.player_id)
+	e.pending_action = pa
+	if pa["ask_queue"].is_empty():
+		e._close_nullify()
+
+
+func _alive_ids_without(exclude_pid: String) -> Array[String]:
+	var ids: Array[String] = []
+	for pid in e.seat_order:
+		if pid != exclude_pid and e.players[pid].is_alive:
+			ids.append(pid)
+	return ids
+
+
+func _holds_nullification(pid: String) -> bool:
+	var p: PlayerState = e.players.get(pid)
+	if p == null:
+		return false
+	for card in p.hand_cards:
+		if e.card_tag(card) == "nullification":
+			return true
+	return false
+
+
+## 无懈询问链只问「活着且手里真有无懈」的人：把打不出牌的人也排进队列，
+## 等于让整桌等他一个人点一下「不出」，一条锦囊能拖到一分钟。
+func _nullify_ask_order(exclude_pid: String) -> Array[String]:
+	var ids: Array[String] = []
+	for pid in e._alive_ids_without(exclude_pid):
+		if e._holds_nullification(pid):
+			ids.append(pid)
+	return ids
+
+
+func _close_nullify() -> void:
+	## 询问链结束：被抵消则回得出牌；否则按 stage 启动真正的结算。
+	var pa = e.pending_action
+	e.pending_action = {}
+	if not bool(pa.get("effective", true)):
+		e._log("【%s】被【无懈可击】抵消" % str(pa.get("trick_name", "")))
+		# 延时锦囊从手牌直接进判定区，被抵消时要自己收进弃牌堆
+		if str(pa.get("stage", "")) == "judge":
+			e._to_discard(pa.get("card", {}))
+		e._back_to_play()
+		return
+	match str(pa.get("stage", "")):
+		"duel":
+			var initiator = str(pa.get("initiator", ""))
+			var target = str(pa.get("target", ""))
+			var a: PlayerState = e.players.get(initiator)
+			var b: PlayerState = e.players.get(target)
+			if a == null or b == null or not a.is_alive or not b.is_alive:
+				e._back_to_play()
+				return
+			# 被垫脚者先出肘
+			e._open_duel({"type": "await_duel", "initiator": initiator,
+					"current": target, "other": initiator},
+					"轮到 %s 响应【垫脚】" % b.name)
+		"aoe":
+			var new_pa = {
+				"type": "await_aoe",
+				"source": str(pa.get("source", "")),
+				"trick_name": str(pa.get("trick_name", "")),
+				"trick_tag": str(pa.get("trick_tag", "")),
+				"queue": e._alive_ids_without(str(pa.get("source", ""))),
+			}
+			e.pending_action = new_pa
+			e._aoe_advance(new_pa)
+		"pick":
+			e._open_pick_card(str(pa.get("user", "")), str(pa.get("target", "")), str(pa.get("mode", "discard")))
+		"borrow":
+			var holder: PlayerState = e.players.get(str(pa.get("weapon_holder", "")))
+			if holder == null or not holder.is_alive or holder.equipment.get("weapon", {}).is_empty():
+				e._back_to_play()
+				return
+			e._open_borrow({
+				"type": "await_borrow_sword",
+				"player": holder.player_id,
+				"victim": str(pa.get("victim", "")),
+				"borrower": str(pa.get("borrower", "")),
+				"weapon": holder.equipment["weapon"],
+			}, "轮到 %s 响应【借刀杀人】" % holder.name)
+		"judge":
+			var target: PlayerState = e.players.get(str(pa.get("target", "")))
+			var trick: Dictionary = pa.get("card", {})
+			if target == null or not target.is_alive or trick.is_empty():
+				e._to_discard(trick)
+				e._back_to_play()
+				return
+			target.judge_area.append(trick)
+			e._log("%s 的判定区多了【%s】" % [target.name, str(trick.get("name", ""))])
+			e._back_to_play()
+		"harvest":
+			e._open_harvest(str(pa.get("user", "")))
+		_:
+			e._back_to_play()
+
+
+func _prune_nullify_queue(pa: Dictionary) -> void:
+	## 恢复无懈询问链时剔除已死亡/濒死的询问对象；队列空则直接结算。
+	var queue: Array = pa.get("ask_queue", [])
+	while not queue.is_empty():
+		var p: PlayerState = e.players.get(str(queue[0]))
+		if p != null and p.is_alive and not p.is_dying:
+			break
+		queue.pop_front()
+	if queue.is_empty():
+		e._close_nullify()
+
+
+func _open_pick_card(user_id: String, target_id: String, mode: String) -> void:
+	## 拆/牵的选牌窗口：手牌只给数量占位，装备明牌。
+	var user: PlayerState = e.players.get(user_id)
+	var target: PlayerState = e.players.get(target_id)
+	if user == null or target == null or not user.is_alive or not target.is_alive:
+		e._back_to_play()
+		return
+	var options: Array[Dictionary] = []
+	for _card in target.hand_cards:
+		options.append({"card_id": int(_card.get("card_id", -1)), "name": "手牌", "hidden": true})
+	for card in target.equipment_cards():
+		options.append({"card_id": int(card.get("card_id", -1)), "name": str(card.get("name", "")), "hidden": false})
+	if options.is_empty():
+		e._back_to_play()
+		return
+	e.pending_action = {
+		"type": "await_pick_card", "player": user_id, "target": target_id,
+		"mode": mode, "options": options,
+	}
+	e._log("轮到 %s 选择要%s的牌" % [user.name, "弃置" if mode == "discard" else "获得"])
+
+
+func _judge_area_has(player: PlayerState, tag: String) -> bool:
+	## 判定区里同名延时锦囊只能有一张。
+	for card in player.judge_area:
+		if e.card_tag(card) == tag:
+			return true
+	return false
+
+
+func _open_harvest(user_id: String) -> void:
+	## 家委会（五谷丰登）：亮出等同存活人数的牌，从使用者起按座位各选一张。
+	var user: PlayerState = e.players.get(user_id)
+	if user == null or not user.is_alive or e.phase != e.GamePhase.PLAYING:
+		e._back_to_play()
+		return
+	var pool: Array[Dictionary] = []
+	for _i in e._alive_ids().size():
+		var card = e._take_deck_card()
+		if card.is_empty():
+			break
+		pool.append(card)
+	if pool.is_empty():
+		e._log("牌堆已空，【家委会】无牌可发")
+		e._back_to_play()
+		return
+	var queue: Array[String] = []
+	var n = e.seat_order.size()
+	var idx = maxi(0, e.seat_order.find(user_id))
+	for step in n:
+		var pid = str(e.seat_order[(idx + step) % n])
+		if (e.players[pid] as PlayerState).is_alive:
+			queue.append(pid)
+	e.pending_action = {"type": "await_harvest", "user": user_id, "pool": pool, "queue": queue}
+	e._log("【家委会】亮出 %d 张牌，从 %s 开始每人选一张" % [pool.size(), user.name])
+	e._open_harvest_pick()
+
+
+func _grant_harvest(pid: String, card: Dictionary) -> void:
+	var player: PlayerState = e.players.get(pid)
+	if player == null or card.is_empty():
+		return
+	player.hand_cards.append(card)
+	e._log("%s 获得【%s】" % [player.name, str(card.get("name", ""))])
+
+
+func _open_harvest_pick() -> void:
+	## 把选牌窗口指向队列里下一个能选的人；没人可选就收尾。
+	var pa = e.pending_action
+	if e._pending_type() != "await_harvest":
+		return
+	var queue: Array = pa.get("queue", [])
+	while not queue.is_empty():
+		var p: PlayerState = e.players.get(str(queue[0]))
+		if p != null and p.is_alive and not p.is_dying:
+			break
+		queue.pop_front()
+	var pool: Array = pa.get("pool", [])
+	if queue.is_empty() or pool.is_empty():
+		e._finish_harvest()
+		return
+	if pool.size() == 1:
+		## 只剩一张牌、又只剩一位还没拿：没什么可选的，直接把这张给他并收尾，
+		## 别再让桌面弹一次只有一张牌、只能点「确定」的问句。
+		var last = str(queue[0])
+		queue.pop_front()
+		e._grant_harvest(last, pool.pop_back())
+		e._finish_harvest()
+		return
+	pa["picker"] = str(queue[0])
+	e._log("轮到 %s 选牌" % (e.players[str(queue[0])] as PlayerState).name)
+
+
+func respond_harvest(pid: String, card_id: int) -> Dictionary:
+	## await_harvest 响应：从亮出的牌里取一张进手牌。
+	if e._pending_type() != "await_harvest":
+		return e._fail("当前不需要选牌")
+	var pa = e.pending_action
+	if pid != str(pa.get("picker", "")):
+		return e._fail("还没轮到你选牌")
+	var player: PlayerState = e.players.get(pid)
+	if player == null or not player.is_alive:
+		e._finish_harvest()
+		return e._fail("玩家不存在")
+	var pool: Array = pa.get("pool", [])
+	var chosen: Dictionary = {}
+	for card in pool:
+		if int(card.get("card_id", -1)) == card_id:
+			chosen = card
+			break
+	if chosen.is_empty():
+		return e._fail("亮出的牌里没有这一张")
+	pool.erase(chosen)
+	e._grant_harvest(pid, chosen)
+	(pa.get("queue", []) as Array).pop_front()
+	e._open_harvest_pick()
+	return e._ok("已选择【%s】" % str(chosen.get("name", "")))
+
+
+func _finish_harvest() -> void:
+	## 家委会收尾：没人领走的牌进弃牌堆。
+	var pa = e.pending_action
+	e.pending_action = {}
+	if pa.is_empty():
+		return
+	for card in (pa.get("pool", []) as Array):
+		e._to_discard(card)
+	e._back_to_play()
+
+
+func respond_fanjian(pid: String, suit: String) -> Dictionary:
+	## await_fanjian 响应：被【反间】的人猜一个花色，牌归他；猜错挨 1 点。
+	if e._pending_type() != "await_fanjian":
+		return e._fail("当前不需要响应")
+	var pa = e.pending_action
+	if pid != str(pa.get("target", "")):
+		return e._fail("不是你的响应")
+	var source: PlayerState = e.players.get(str(pa.get("source", "")))
+	var target: PlayerState = e.players.get(pid)
+	if source == null or target == null or not target.is_alive:
+		e.pending_action = {}
+		e._back_to_play()
+		return e._fail("响应异常")
+	var card: Dictionary = pa.get("card", {})
+	## 问话还挂在桌上的这段时间里，那张牌可能已被顺走或拆掉：
+	## 牌都不在了就没得猜，这一手原样收回（服务器那版同样判空）。
+	e.pending_action = {}
+	if card.is_empty() or e._find_hand_card(source, int(card.get("card_id", -1))).is_empty():
+		e._back_to_play()
+		return e._ok("那张牌已不在 %s 手里" % source.name)
+	source.hand_cards.erase(card)
+	target.hand_cards.append(card)
+	e._log("%s 猜测花色为【%s】，拿到的牌是【%s %s %s】" % [
+			target.name, suit, CardData.suit_name(int(card.get("suit", 0))),
+			CardData.rank_label(int(card.get("number", 1))), str(card.get("name", ""))])
+	if suit != CardData.suit_name(int(card.get("suit", 0))):
+		e._log("花色猜错，%s 受到 1 点伤害" % target.name)
+		e._deal_damage(source, target, 1, {})
+	else:
+		e._log("花色猜对，%s 不受伤害" % target.name)
+	## 猜错把人打进濒死时，求桃那一问已经挂在桌上，别拿 await_play 把它盖掉。
+	if e._blocking_pending():
+		return e._ok("%s 进入濒死" % target.name)
+	e._back_to_play()
+	return e._ok("%s 拿到了那张牌" % target.name)
+
+
+func respond_nullify(pid: String, play: bool, card_id: int = -1) -> Dictionary:
+	## await_nullify 链响应：轮到队列首位玩家决定是否打出【无懈可击】。
+	if e._pending_type() != "await_nullify":
+		return e._fail("当前不需要响应【无懈可击】")
+	var pa = e.pending_action
+	var queue: Array = pa.get("ask_queue", [])
+	if queue.is_empty() or pid != str(queue[0]):
+		return e._fail("还没轮到你响应")
+
+	if play:
+		var player: PlayerState = e.players.get(pid)
+		if player == null or not player.is_alive:
+			return e._fail("玩家不存在")
+		var card = e._find_hand_card(player, card_id)
+		if card.is_empty() or e.card_tag(card) != "nullification":
+			return e._fail("你没有【无懈可击】")
+		e._discard_hand_card(player, card)
+		pa["effective"] = not bool(pa.get("effective", true))
+		e._log("%s 打出【无懈可击】" % player.name)
+		# 出牌者之外，手里还有无懈的人重新轮询一遍
+		pa["ask_queue"] = e._nullify_ask_order(pid)
+		if pa["ask_queue"].is_empty():
+			e._close_nullify()
+		return e._ok("无懈状态已翻转")
+
+	queue.pop_front()
+	if queue.is_empty():
+		e._close_nullify()
+	return e._ok("放弃无懈")
+
+
+func _aoe_advance(pa: Dictionary) -> void:
+	## 群体锦囊逐人推进：跳过已死者与藤甲免疫者，直至无人可响应。
+	if e.phase != e.GamePhase.PLAYING:
+		e.pending_action = {}
+		return
+	var queue: Array = pa.get("queue", [])
+	while not queue.is_empty():
+		var pid = str(queue[0])
+		var p: PlayerState = e.players.get(pid)
+		if p == null or not p.is_alive or p.is_dying:
+			queue.pop_front()
+			continue
+		if p.has_armor("藤甲") and str(pa.get("trick_tag", "")) in ["barbarian", "archery"]:
+			queue.pop_front()
+			e._log("%s 的【藤甲】生效，免疫【%s】" % [p.name, str(pa.get("trick_name", ""))])
+			continue
+		if not e._has_aoe_answer(p, str(pa.get("trick_tag", ""))):
+			## 手里一张能顶的都没有，这一问只剩「挨一下」一个答案，当场替他答完。
+			## respond_aoe 结尾自己会把队列推到下一位，这里不能再往下走。
+			e._settle_cause_card()
+			e.respond_aoe(pid, -1)
+			return
+		e._log("轮到 %s 响应【%s】" % [p.name, str(pa.get("trick_name", ""))])
+		return
+	e._chain_finished()
+
+
+func respond_aoe(pid: String, card_id: int = -1) -> Dictionary:
+	## await_aoe 响应：跑操需出【肘】（关羽红色/赵云闪可替代），
+	## 月考需出【闪】（赵云肘可替代），否则受 1 点伤害。
+	if e._pending_type() != "await_aoe":
+		return e._fail("当前不需要响应")
+	var pa = e.pending_action
+	var queue: Array = pa.get("queue", [])
+	if queue.is_empty() or pid != str(queue[0]):
+		return e._fail("还没轮到你响应")
+	var player: PlayerState = e.players.get(pid)
+	var source: PlayerState = e.players.get(str(pa.get("source", "")))
+	var trick_tag = str(pa.get("trick_tag", "barbarian"))
+
+	queue.pop_front()
+	if card_id >= 0:
+		var card = e._find_hand_card(player, card_id)
+		var acceptable = false
+		if not card.is_empty():
+			if trick_tag == "barbarian":
+				acceptable = e._can_use_as_attack(player, card)
+			elif trick_tag == "archery":
+				acceptable = e._can_use_as_dodge(player, card)
+		if not acceptable:
+			queue.push_front(pid)
+			return e._fail("这张牌不能响应该锦囊")
+		e._discard_hand_card(player, card)
+		## 这一问要的是「肘」或「闪」，日志写牌的本名反而看不出他应答的是哪一类：
+		## 关羽拿红色牌顶、赵云拿肘顶闪，都按「以 X 当 Y 打出」念。
+		var as_name = "肘" if trick_tag == "barbarian" else "闪"
+		var real_name = str(card.get("name", ""))
+		if real_name == as_name:
+			e._log("%s 打出【%s】响应【%s】" % [player.name, as_name, str(pa.get("trick_name", ""))])
+		else:
+			e._log("%s 以【%s】当【%s】响应【%s】" % [
+				player.name, real_name, as_name, str(pa.get("trick_name", ""))])
+	else:
+		e._log("%s 未响应【%s】" % [player.name, str(pa.get("trick_name", ""))])
+		if source != null and source.is_alive and player.is_alive:
+			e._deal_damage(source, player, 1, {})
+	# 伤害可能插入 await_peach；若如此，求大台北流程结束后再继续队列
+	if e._pending_type() == "await_peach":
+		return e._ok("进入濒死求大台北")
+	if e._pending_type() == "await_aoe":
+		e._aoe_advance(pa)
+	else:
+		e._chain_finished()
+	return e._ok("响应完成")
+
+
+func respond_duel(pid: String, card_id: int = -1) -> Dictionary:
+	## await_duel 响应：轮值方打出【肘】则互换先手，否则受对方 1 点伤害。
+	if e._pending_type() != "await_duel":
+		return e._fail("当前不需要响应【垫脚】")
+	var pa = e.pending_action
+	if pid != str(pa.get("current", "")):
+		return e._fail("还没轮到你响应")
+	var player: PlayerState = e.players.get(pid)
+	var other: PlayerState = e.players.get(str(pa.get("other", "")))
+	if player == null or not player.is_alive:
+		e.pending_action = {}
+		e._back_to_play()
+		return e._fail("响应异常")
+
+	if card_id >= 0:
+		var card = e._find_hand_card(player, card_id)
+		if card.is_empty() or not e._can_use_as_attack(player, card):
+			return e._fail("这张牌不能作为【肘】打出")
+		e._discard_hand_card(player, card)
+		e._log("%s 在【垫脚】中打出【肘】" % player.name)
+		if other == null or not other.is_alive:
+			e.pending_action = {}
+			e._chain_finished()
+			return e._ok("垫脚结束")
+		pa["current"] = str(pa.get("other", ""))
+		pa["other"] = pid
+		return e._open_duel(pa, "轮到 %s 响应【垫脚】" % other.name)
+
+	# 不出肘：垫脚失败，受到伤害
+	e._log("%s 在【垫脚】中失败" % player.name)
+	if other != null and other.is_alive:
+		e._deal_damage(other, player, 1, pa.get("card", {}))
+	# 伤害若引发濒死，_handle_dying 已把 await_peach 挂上（垫脚链存于 resume），不能覆盖
+	if e._pending_type() == "await_peach":
+		return e._ok("进入濒死求大台北")
+	e.pending_action = {}
+	e._chain_finished()
+	return e._ok("垫脚结束")
+
+
+func respond_pick_card(pid: String, card_id: int = -1) -> Dictionary:
+	## await_pick_card 响应：拆/牵选定的一张牌。card_id=-1 时随机选择。
+	if e._pending_type() != "await_pick_card":
+		return e._fail("当前不需要选择牌")
+	var pa = e.pending_action
+	if pid != str(pa.get("player", "")):
+		return e._fail("不是你的选择")
+	var user: PlayerState = e.players.get(pid)
+	var target: PlayerState = e.players.get(str(pa.get("target", "")))
+	if user == null or target == null or not user.is_alive or not target.is_alive:
+		e.pending_action = {}
+		e._back_to_play()
+		return e._fail("选择已失效")
+
+	var pool: Array[Dictionary] = []
+	pool.append_array(target.hand_cards.duplicate())
+	pool.append_array(target.equipment_cards())
+	if pool.is_empty():
+		e.pending_action = {}
+		e._back_to_play()
+		return e._ok("目标已无牌")
+
+	var chosen: Dictionary = {}
+	if card_id < 0:
+		chosen = pool[e._rng.randi_range(0, pool.size() - 1)]
+	else:
+		for card in pool:
+			if int(card.get("card_id", -1)) == card_id:
+				chosen = card
+				break
+	if chosen.is_empty():
+		return e._fail("无效的牌")
+
+	var mode = str(pa.get("mode", "discard"))
+	# 先从目标身上摘下（手牌用 erase，装备清栏位），不直接进弃牌堆
+	if not e._detach_card(target, chosen):
+		return e._fail("该牌已不在目标区域")
+	e.pending_action = {}
+	if mode == "steal":
+		user.hand_cards.append(chosen)
+		e._log("%s 【融侨楼废墟】获得 %s 的【%s】" % [user.name, target.name, str(chosen.get("name", "牌"))])
+	else:
+		e._to_discard(chosen)
+		e._log("%s 【小测】弃置 %s 的【%s】" % [user.name, target.name, str(chosen.get("name", "牌"))])
+	e._chain_finished()
+	return e._ok("选择完成")
+
+
+func respond_borrow_sword(pid: String, card_id: int = -1) -> Dictionary:
+	## await_borrow_sword 响应：持有者对受害者打出一张【肘】（可替代牌），
+	## 打出后照常进【闪】窗口；不出则把武器交给借刀者。
+	if e._pending_type() != "await_borrow_sword":
+		return e._fail("当前不需要响应【借刀杀人】")
+	var pa = e.pending_action
+	if pid != str(pa.get("player", "")):
+		return e._fail("不是你的响应")
+	var holder: PlayerState = e.players.get(pid)
+	var victim: PlayerState = e.players.get(str(pa.get("victim", "")))
+	var borrower: PlayerState = e.players.get(str(pa.get("borrower", "")))
+	if holder == null or not holder.is_alive or victim == null or not victim.is_alive:
+		e.pending_action = {}
+		e._back_to_play()
+		return e._fail("响应异常")
+
+	if card_id >= 0:
+		var card = e._find_hand_card(holder, card_id)
+		if card.is_empty() or not e._can_use_as_attack(holder, card):
+			return e._fail("这张牌不能作为【肘】打出")
+		e._discard_hand_card(holder, card)
+		e._log("%s 响应【借刀杀人】，对 %s 打出【肘】" % [holder.name, victim.name])
+		# 借来的这一刀不算持有者本回合的【肘】，但防具、八卦判定、武器追加一项都不能少
+		return e._open_dodge({
+			"type": "await_dodge",
+			"target": victim.player_id,
+			"attacker": holder.player_id,
+			"card": card,
+			"remaining_targets": [],
+			"is_fire": holder.has_weapon(e.FIRE_FAN),
+			"ignore_armor": holder.has_weapon("青釭剑"),
+		}, "等待 %s 响应【闪】" % victim.name)
+
+	# 不出肘：武器易主（直接从装备区交给借刀者，不经过弃牌堆）
+	var weapon: Dictionary = holder.equipment.get("weapon", {})
+	if not weapon.is_empty() and weapon != pa.get("weapon", {}):
+		# 武器在询问期间被更换：放弃转移新武器
+		e.pending_action = {}
+		e._back_to_play()
+		return e._ok("武器已变更，放弃获得")
+	if not weapon.is_empty():
+		holder.equipment["weapon"] = {}
+		if borrower != null and borrower.is_alive:
+			borrower.hand_cards.append(weapon)
+			e._log("%s 未出【肘】，武器【%s】被 %s 获得" % [
+				holder.name, str(weapon.get("name", "")), borrower.name])
+		else:
+			# 借刀的人已经阵亡：武器不能塞进死人手里，只能进弃牌堆
+			var who = borrower.name if borrower != null else "借刀者"
+			e._to_discard(weapon)
+			e._log("%s 未出【肘】，%s 已阵亡，武器【%s】进了弃牌堆" % [
+				holder.name, who, str(weapon.get("name", ""))])
+	e.pending_action = {}
+	e._chain_finished()
+	return e._ok("交出武器")

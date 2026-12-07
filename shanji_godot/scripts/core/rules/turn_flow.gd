@@ -1,0 +1,291 @@
+## 规则块：TurnRules（由 game_engine.gd 转发调用，行为与原引擎逐字节一致）。
+##
+## 这里只通过 `e`（GameEngine 实例）读写状态，不 preload 引擎，避免循环依赖。
+## 改函数签名时记得同步 game_engine.gd 里的转发壳。
+extends RefCounted
+
+const PlayerState := preload("res://scripts/core/player_state.gd")
+
+var e   # GameEngine 实例，故意不写类型（类型会形成循环 preload）
+
+
+func _init(engine) -> void:
+	e = engine
+
+
+func _start_turn() -> void:
+	## START 阶段：重置每回合标记，随后判定、摸牌进入 PLAY。
+	var player = e.current_player()
+	if player == null:
+		return
+	player.attack_used = 0
+	player.zhiheng_used = false
+	player.rende_used = false
+	player.fanjian_used = false
+	player.indulged = false
+	e.turn_phase = e.TurnPhase.START
+	e._log("=== 第 %d 回合：%s(%s) ===" % [e.turn_number, player.name, player.hero_name])
+
+	e._judge_phase()
+
+
+func _judge_phase() -> void:
+	## JUDGE 阶段：依次结算判定区里的延时锦囊，判完进入摸牌阶段。
+	var player = e.current_player()
+	if player == null or not player.is_alive:
+		return
+	e.turn_phase = e.TurnPhase.JUDGE
+	if player.judge_area.is_empty():
+		e._draw_phase()
+		return
+	e._judge_next(player)
+
+
+func _judge_next(player: PlayerState) -> void:
+	## 判定区最前面那张牌的判定。判定牌翻开后进弃牌堆，
+	## 延时锦囊本身按牌义销毁（直升机命中）或下家转交（未命中）。
+	if e.phase != e.GamePhase.PLAYING:
+		return
+	if player == null or not player.is_alive or player.judge_area.is_empty():
+		e._draw_phase()
+		return
+	var card: Dictionary = player.judge_area[0]
+	player.judge_area.pop_front()
+	var judged = e._take_deck_card()
+	if judged.is_empty():
+		e._to_discard(card)
+		e._log("%s 的【%s】无牌可判，置入弃牌堆" % [player.name, str(card.get("name", ""))])
+		e._judge_next(player)
+		return
+	e._to_discard(judged)
+	var tag = e.card_tag(card)
+	e._log("%s 的【%s】判定：%s" % [player.name, str(card.get("name", "")), e.card_label(judged)])
+
+	if tag == "indulgence":
+		e._to_discard(card)
+		if int(judged.get("suit", -1)) == CardData.Suit.CLUBS:
+			e._log("判定为梅花，【音乐】失效")
+		else:
+			player.indulged = true
+			e._log("%s 判定不为梅花，本回合跳过出牌阶段" % player.name)
+		e._judge_next(player)
+		return
+
+	if tag == "lightning":
+		var suit = int(judged.get("suit", -1))
+		var number = int(judged.get("number", 0))
+		if suit == CardData.Suit.SPADES and number >= 2 and number <= 9:
+			e._to_discard(card)
+			e._log("判定为黑桃 %d，【直升机】对 %s 造成 3 点雷电伤害" % [number, player.name])
+			# 先挂上 await_judge，濒死求大台北结算完才能继续判后面的牌
+			e.pending_action = {"type": "await_judge", "player": player.player_id}
+			e._deal_damage(null, player, 3, {})
+			if e.phase != e.GamePhase.PLAYING or e._pending_type() == "await_peach":
+				return
+			e.pending_action = {}
+			if not player.is_alive:
+				return
+			e._judge_next(player)
+			return
+		# 未命中：整张牌原封不动交给下家的判定区
+		var next_id = e._next_alive_after(player.player_id)
+		if next_id == "":
+			e._to_discard(card)
+			e._log("已无人可接手，【直升机】置入弃牌堆")
+		else:
+			var next_player: PlayerState = e.players[next_id]
+			next_player.judge_area.append(card)
+			e._log("判定未触发，【直升机】交给 %s" % next_player.name)
+		e._judge_next(player)
+		return
+
+	# 不是延时锦囊（不该出现在判定区）：直接弃置
+	e._to_discard(card)
+	e._judge_next(player)
+
+
+func _next_alive_after(pid: String) -> String:
+	## 座位顺序上下一位存活玩家（含回绕），没人存活时返回空串。
+	var n = e.seat_order.size()
+	if n == 0:
+		return ""
+	var idx = e.seat_order.find(pid)
+	if idx < 0:
+		idx = 0
+	for step in range(1, n + 1):
+		var candidate = str(e.seat_order[(idx + step) % n])
+		var p: PlayerState = e.players.get(candidate)
+		if p != null and p.is_alive:
+			return candidate
+	return ""
+
+
+func _draw_phase() -> void:
+	## 摸 2 张（周瑜【英姿】摸 3），随后进入出牌阶段。
+	var player = e.current_player()
+	if player == null:
+		return
+	var count = 2
+	if player.hero_name == "周瑜":
+		count = 3
+		e._log("%s 发动【英姿】，摸 3 张牌" % player.name)
+	e.draw_cards(player.player_id, count)
+	e._enter_play()
+
+
+func _enter_play() -> void:
+	## 进入出牌阶段；被【音乐】判中的玩家直接跳过出牌，走结束回合流程。
+	e.turn_phase = e.TurnPhase.PLAY
+	var player = e.current_player()
+	if player != null and player.indulged:
+		player.indulged = false
+		e._log("%s 受【音乐】影响，跳过出牌阶段" % player.name)
+		e.end_turn(player.player_id)
+		return
+	e._back_to_play()
+
+
+func _back_to_play() -> void:
+	## 结算链结束后回到当前玩家的出牌窗口。
+	if e.phase != e.GamePhase.PLAYING or e.current_player_id == "":
+		e.pending_action = {}
+		return
+	var player = e.current_player()
+	if player == null or not player.is_alive or player.is_dying:
+		# 回合主人已阵亡/濒死：交由死亡/求大台北流程处理轮转
+		e.pending_action = {}
+		return
+	e.pending_action = {"type": "await_play", "player": e.current_player_id}
+
+
+func _chain_finished() -> void:
+	## 一次伤害/锦囊结算链结束后的统一出口：
+	## 若已插入濒死求大台北或游戏结束，则不恢复出牌窗口。
+	if e.phase != e.GamePhase.PLAYING:
+		e.pending_action = {}
+		return
+	if e._pending_type() == "await_peach":
+		return
+	if e._any_dying():
+		# 防御：结算链被打断导致求大台北窗口丢失，这里补发求大台北
+		e.pending_action = {}
+		for p in e.players.values():
+			if p.is_dying:
+				e._handle_dying(p, null)
+				return
+		return
+	e.pending_action = {}
+	var cp = e.current_player()
+	if cp == null or not cp.is_alive:
+		# 回合主人已阵亡：轮转下一位
+		e._advance_turn()
+		return
+	e._back_to_play()
+
+
+func _any_dying() -> bool:
+	for p in e.players.values():
+		if p.is_dying:
+			return true
+	return false
+
+
+func end_turn(pid: String) -> Dictionary:
+	## 结束出牌：进入弃牌阶段（克己可跳过），随后轮转下一位存活玩家。
+	if e.phase != e.GamePhase.PLAYING:
+		return e._fail("游戏未在进行中")
+	if e._blocking_pending():
+		return e._fail("请先处理当前待响应的操作")
+	if e._any_dying():
+		return e._fail("还有角色处于濒死状态，请先结算求大台北")
+	if pid != e.current_player_id:
+		return e._fail("还没到你的回合")
+	var player = e.current_player()
+	if player == null or not player.is_alive:
+		return e._fail("玩家不存在或已阵亡")
+	if e.turn_phase != e.TurnPhase.PLAY:
+		return e._fail("当前阶段不能结束回合")
+
+	e.pending_action = {}
+	# 【克己】吕蒙：本回合未使用【肘】则跳过弃牌阶段
+	if player.hero_name == "吕蒙" and player.attack_used == 0 \
+			and player.hand_cards.size() > player.hand_limit():
+		e._log("%s 发动【克己】，跳过弃牌阶段" % player.name)
+		e._finish_turn()
+		return e._ok("克己：已跳过弃牌阶段")
+
+	if player.hand_cards.size() > player.hand_limit():
+		e.turn_phase = e.TurnPhase.DISCARD
+		var over = player.hand_cards.size() - player.hand_limit()
+		e._log("%s 进入弃牌阶段，需弃置 %d 张" % [player.name, over])
+		return e._ok("请弃置 %d 张牌" % over)
+
+	e._finish_turn()
+	return e._ok("回合结束")
+
+
+func discard_to_limit(pid: String, card_ids: Array) -> Dictionary:
+	## 弃牌阶段：弃置指定手牌，直到不超过手牌上限。
+	if e.phase != e.GamePhase.PLAYING:
+		return e._fail("游戏未在进行中")
+	var player: PlayerState = e.players.get(pid)
+	if player == null:
+		return e._fail("玩家不存在")
+	if pid != e.current_player_id or e.turn_phase != e.TurnPhase.DISCARD:
+		return e._fail("当前不需要弃牌")
+	if card_ids.is_empty():
+		return e._fail("请选择要弃置的手牌")
+	## 一次点几张都收，但只按需要的那几张算：多选的留在手里，不算弃过头。
+	var need = maxi(0, player.hand_cards.size() - player.hand_limit())
+	if need == 0:
+		## 已经在上限之内：这一句不该被当成「你没牌可弃」的错误。
+		return e._ok("手牌未超出上限，无需弃置")
+	var moved = 0
+	for cid in card_ids:
+		if moved >= need:
+			break
+		var card = e._find_hand_card(player, int(cid))
+		if not card.is_empty():
+			e._discard_hand_card(player, card)
+			moved += 1
+	if moved == 0:
+		return e._fail("手牌中没有这些牌")
+	if player.hand_cards.size() > player.hand_limit():
+		# 允许 UI 逐张弃牌：已弃置的牌生效，返回剩余需弃置数量
+		var left = player.hand_cards.size() - player.hand_limit()
+		e._log("%s 弃置 %d 张，还需弃置 %d 张" % [player.name, moved, left])
+		return e._ok("还需弃置 %d 张" % left)
+	e._log("%s 弃牌完毕，保留 %d 张" % [player.name, player.hand_cards.size()])
+	e._finish_turn()
+	return e._ok("弃牌完成")
+
+
+func _finish_turn() -> void:
+	## END 阶段：触发回合结束效果（当前无）并轮转。
+	e.turn_phase = e.TurnPhase.END
+	e._advance_turn()
+
+
+func _advance_turn() -> void:
+	## 移动到下一位存活玩家的回合。
+	if e.phase != e.GamePhase.PLAYING:
+		return
+	var alive = e._alive_ids()
+	if alive.is_empty():
+		e._check_win()
+		return
+	var idx = e.seat_order.find(e.current_player_id)
+	if idx < 0:
+		idx = 0
+	# 沿座位号顺序找下一位存活者（含回绕）
+	var n = e.seat_order.size()
+	for step in range(1, n + 1):
+		var pid = e.seat_order[(idx + step) % n]
+		var p: PlayerState = e.players[pid]
+		if p.is_alive:
+			e.current_player_id = pid
+			break
+	e.turn_number += 1
+	e._check_win()
+	if e.phase == e.GamePhase.PLAYING:
+		e._start_turn()
