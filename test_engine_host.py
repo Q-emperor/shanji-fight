@@ -370,7 +370,11 @@ def test_discard_timeout(h: Host) -> None:
     for i in range(4):
         r = h.call("add_player", room="D", pid="p%d" % i, name="弃%d" % i)
         check(bool(r.get("added")), "弃牌桌 p%d 坐下" % i)
-    check(bool(h.call("start", room="D", brawl=True).get("started")), "弃牌桌开了局")
+    ## 强制武将，避开【克己】：吕蒙本回合没出过【肘】会自动跳过弃牌阶段，
+    ## 这条测试要的是「挂在 DISCARD 等弃牌」，摸到吕蒙就测不到那个状态了。
+    check(bool(h.call("start", room="D", brawl=True,
+                      hero_choices={"p0": "关羽", "p1": "赵云", "p2": "周瑜", "p3": "黄盖"}
+                      ).get("started")), "弃牌桌开了局")
 
     ## 把牌桌交到 p0 的出牌阶段：他不吃不喝，每轮摸两张，手里一定超上限
     st = h.call("state", room="D")["shared"]

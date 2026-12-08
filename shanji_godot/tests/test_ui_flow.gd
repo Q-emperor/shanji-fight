@@ -135,9 +135,29 @@ func bots_missing(table: Control) -> bool:
 
 ## 身份牌明牌 + 色块上钉在名字前面，量一次真实布局：
 ## 名字不许被挤到换行，每个座位都要有一张身份牌。
+## 名册默认收起（界面整洁化之后），量行宽前先展开，量完还原，否则行宽只有 1px。
+func _open_roster(table: Control) -> bool:
+	var scroll := table.get("_roster_scroll") as Control
+	var was_open := scroll != null and scroll.visible
+	if scroll != null and not was_open:
+		table.call("_toggle_roster")
+	for _i in 3:
+		await process_frame
+	return was_open
+
+
+func _close_roster(table: Control, was_open: bool) -> void:
+	var scroll := table.get("_roster_scroll") as Control
+	if scroll != null and not was_open and scroll.visible:
+		table.call("_toggle_roster")
+	for _i in 2:
+		await process_frame
+
+
 func _check_row_layout(table: Control) -> void:
 	for _i in 4:
 		await process_frame
+	var roster_was := await _open_roster(table)
 	var eng := _engine(table)
 	var rows: Dictionary = table.get("_player_rows")
 	for pid in eng.seat_order:
@@ -163,6 +183,7 @@ func _check_row_layout(table: Control) -> void:
 			_fails.append("%s 标题行里没有名字标签" % key)
 		elif lbl.get_line_count() > 1:
 			_fails.append("%s 的名字被色块挤到换行（%.1f px）：%s" % [key, lbl.size.x, lbl.text])
+	await _close_roster(table, roster_was)
 
 
 func _name_label(row: Node) -> Label:
@@ -178,6 +199,7 @@ func _name_label(row: Node) -> Label:
 ## 装备栏 / 体力珠 / 技能角标：三块在每个座位行里各就各位，
 ## 顺带确认整张玩家栏在 1280×720 下不需要滚动——要滚就等于最后一座看不见。
 func _check_panel_blocks(table: Control) -> void:
+	var roster_was := await _open_roster(table)
 	for _i in 3:
 		await process_frame
 	var eng := _engine(table)
@@ -282,6 +304,7 @@ func _check_panel_blocks(table: Control) -> void:
 	var bottom := last.get_global_position().y + last.size.y
 	if bottom > win_h + 1.0:
 		_fails.append("最后一座 %s 被窗口切掉：底边 %.0f > 窗口 %.0f" % [last.name, bottom, win_h])
+	await _close_roster(table, roster_was)
 
 
 ## 最坏情况：把五个座位全按住双技能武将（周瑜/陆逊），
@@ -2393,7 +2416,8 @@ func _check_spectate() -> void:
 		_fails.append("接管后「结束回合」没收回来")
 	if not (table.get("_own_hero_box") as Control).visible:
 		_fails.append("接管后没有自己的牌位")
-	if String(table.get("_back_btn").text) != "返回主菜单":
+	## 顶栏放不下「返回主菜单」六个字：按钮写「退出」，全称进 tooltip。
+	if String(table.get("_back_btn").text) != "退出":
 		_fails.append("接管后返回键还写着：%s" % String(table.get("_back_btn").text))
 
 	table.free()

@@ -193,7 +193,17 @@ func _turn_label_text(table: Control) -> String:
 
 ## 色块钉在名字前面，最容易出的状况是把标题挤到换行、连带把座位行撑高。
 ## 玩家栏是定高的，所以这里量一次真实布局，别等肉眼去发现。
+## 名册默认收起（界面整洁化之后），量行宽前先展开，否则行宽只有 1px。
+func _open_roster(table: Control) -> void:
+	var scroll := table.get("_roster_scroll") as Control
+	if scroll != null and not scroll.visible:
+		table.call("_toggle_roster")
+	for _i in 3:
+		await process_frame
+
+
 func _check_layout(table: Control) -> void:
+	await _open_roster(table)
 	for _i in 4:
 		await process_frame
 	var rows: Dictionary = table.get("_player_rows")

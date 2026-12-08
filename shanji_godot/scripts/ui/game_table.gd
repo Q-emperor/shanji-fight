@@ -91,6 +91,11 @@ var _takeover_box: HBoxContainer
 var _takeover_sig := ""
 ## 「返回主菜单」那颗按钮：观战时要改名成「退出观战」，走的是断开连接那条路。
 var _back_btn: Button
+var _log_btn: Button
+var _log_panel: Control
+var _spectate_hint: Label
+var _roster_btn: Button
+var _roster_scroll: ScrollContainer
 var _victory_panel: PanelContainer
 ## 结算框底下那层整窗遮罩：居中靠它，淡入也归它。
 var _victory_veil: Control
@@ -446,22 +451,49 @@ func _build_banner() -> void:
 ## 二来避免「标签 + 三个按钮」的最小宽度之和把右侧日志面板挤出窗口。
 func _build_top_bar() -> Control:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 8)
 	row.custom_minimum_size = Vector2(440, 34)
 
 	# 标签一律不换行：autowrap 会把最小高度撑成多行，
 	# 连带把同一 HBox 里的控件拉变形。
-	_turn_label = _bar_label("", GameTheme.FONT_SIZE_HERO, GameTheme.TEXT, 190)
+	_turn_label = _bar_label("", GameTheme.FONT_SIZE_HERO, GameTheme.TEXT, 170)
 	_turn_label.size_flags_stretch_ratio = 3.0
 	row.add_child(_turn_label)
 
-	_deck_label = _bar_label("", GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM, 110)
-	_deck_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	row.add_child(_deck_label)
-
-	_status_label = _bar_label("", GameTheme.FONT_SIZE_BODY, GameTheme.GOLD, 150)
+	## 牌堆/弃牌不写在顶栏：桌面左下角那两个数字就是它，同一份信息不再抄一遍。
+	_status_label = _bar_label("", GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD, 128)
 	_status_label.size_flags_stretch_ratio = 2.0
 	row.add_child(_status_label)
+
+	## 日志默认收起：牌桌先把地方让给桌面，想看再点开。
+	_log_btn = GameTheme.make_button("日志", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
+	_log_btn.tooltip_text = "展开/收起右侧的游戏日志"
+	_log_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_log_btn.custom_minimum_size = Vector2(0, 30)
+	_log_btn.pressed.connect(_toggle_log)
+	row.add_child(_log_btn)
+
+	## 暂停/设置/退出都收进顶栏，出牌那一排只留「提示/结束回合」。
+	_pause_btn = GameTheme.make_button("暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
+	_pause_btn.tooltip_text = "联机要全房真人点头才暂停，任何一人点继续就恢复；单机直接挂住机器人"
+	_pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pause_btn.custom_minimum_size = Vector2(0, 30)
+	_pause_btn.pressed.connect(_on_pause_pressed)
+	row.add_child(_pause_btn)
+
+	var cfg := GameTheme.make_button("设置", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
+	cfg.tooltip_text = "外观与声音、牌意一览都在这里"
+	cfg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cfg.custom_minimum_size = Vector2(0, 30)
+	cfg.pressed.connect(_on_open_settings)
+	row.add_child(cfg)
+
+	_back_btn = GameTheme.make_button("退出", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL, 8)
+	_back_btn.tooltip_text = "结束对局，回主菜单"
+	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_back_btn.custom_minimum_size = Vector2(0, 30)
+	_back_btn.pressed.connect(_on_back_to_menu)
+	row.add_child(_back_btn)
 	return row
 
 
@@ -509,26 +541,6 @@ func _build_action_buttons() -> HBoxContainer:
 	_end_turn_btn.pressed.connect(_on_end_turn)
 	box.add_child(_end_turn_btn)
 
-	_pause_btn = GameTheme.make_button("暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 12)
-	_pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_pause_btn.custom_minimum_size = Vector2(0, 34)
-	_pause_btn.tooltip_text = "联机要全房真人点头才暂停，任何一人点继续就恢复；单机直接挂住机器人"
-	_pause_btn.pressed.connect(_on_pause_pressed)
-	box.add_child(_pause_btn)
-
-	var cfg := GameTheme.make_button("设置", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 12)
-	cfg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	cfg.custom_minimum_size = Vector2(0, 34)
-	cfg.tooltip_text = "外观与声音、牌意一览都在这里"
-	cfg.pressed.connect(_on_open_settings)
-	box.add_child(cfg)
-
-	var back := GameTheme.make_button("返回主菜单", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL, 12)
-	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	back.custom_minimum_size = Vector2(0, 34)
-	back.pressed.connect(_on_back_to_menu)
-	_back_btn = back
-	box.add_child(back)
 	return box
 
 
@@ -649,10 +661,12 @@ func _apply_mode_ui() -> void:
 	if _spectate_bar != null:
 		_spectate_bar.visible = spectating
 	if _back_btn != null:
-		_back_btn.text = "退出观战" if spectating else "返回主菜单"
+		_back_btn.text = "退出观战" if spectating else "退出"
 	## 观战席没有「我自己」这块牌位：全桌的人都当普通座位行画。
 	if _own_hero_box != null:
 		_own_hero_box.visible = not spectating
+	if _spectate_hint != null:
+		_spectate_hint.visible = spectating
 	## 接管后本人座位号变了：观战时那一整列座位行里含「自己」这一行，
 	## 现在它该并进头顶牌位。清掉旧的行，让 _update_players 按新身份重画一遍，
 	## 免得左边既有一行「自己」又有一块「自己」的牌位。
@@ -666,6 +680,28 @@ func _apply_mode_ui() -> void:
 				(node as Control).queue_free()
 		_player_rows = {"list": list_node}
 		_takeover_sig = ""
+
+
+func _toggle_roster() -> void:
+	if _roster_scroll == null:
+		return
+	_roster_scroll.visible = not _roster_scroll.visible
+	if _roster_btn != null:
+		_roster_btn.text = "收起名册" if _roster_scroll.visible else "展开名册"
+	## 名册展开时把左栏放宽：座位行里那条四格装备栏在 240 宽里会被挤断。
+	var panel := _roster_scroll.get_parent().get_parent() as Control
+	if panel != null:
+		panel.custom_minimum_size = Vector2(300 if _roster_scroll.visible else 240, 0)
+	Sfx.play("click")
+
+
+func _toggle_log() -> void:
+	if _log_panel == null:
+		return
+	_log_panel.visible = not _log_panel.visible
+	if _log_btn != null:
+		_log_btn.text = "收起日志" if _log_panel.visible else "日志"
+	Sfx.play("click")
 
 
 func _on_open_settings() -> void:
@@ -897,9 +933,9 @@ func _sync_fx_area() -> void:
 
 func _build_player_panel() -> Control:
 	var panel := GameTheme.make_panel(GameTheme.CARD_BG)
-	## 300：座位行要横着摆下四格装备栏（4×47 + 间隔 = 194），
-	## 加上左边牌位列（立绘 + 技能角标 ≈ 56）和留白，比纯文字时代宽了一截。
-	panel.custom_minimum_size = Vector2(300, 0)
+	## 只放自己的牌位：别人的名字、体力、手牌、装备桌面的座位牌上都有，
+	## 再抄一列到左边，等于把同一份信息读两遍。240 刚好够立绘 + 两行字。
+	panel.custom_minimum_size = Vector2(240, 0)
 
 	var sb := panel.get_theme_stylebox("panel") as StyleBoxFlat
 	if sb != null:
@@ -925,9 +961,27 @@ func _build_player_panel() -> Control:
 	box.add_child(_own_hero_box)
 	_rebuild_own_hero("", {}, {})
 
+	## 观战时没有「自己」这块牌位，留一句说明，免得左栏整片空着。
+	_spectate_hint = GameTheme.label("观战中：座位信息看桌面",
+			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_spectate_hint.name = "SpectateHint"
+	_spectate_hint.visible = false
+	box.add_child(_spectate_hint)
+
+	## 名册默认收起：桌面座位牌上已经有名字、体力、手牌、距离，
+	## 展开只是给「想一次看全所有人装备」的时候用。
+	_roster_btn = GameTheme.make_button("展开名册", GameTheme.ACCENT2,
+			GameTheme.FONT_SIZE_SMALL, 8)
+	_roster_btn.tooltip_text = "展开左侧座位名册（详细信息都在桌面座位牌上）"
+	_roster_btn.custom_minimum_size = Vector2(0, 30)
+	_roster_btn.pressed.connect(_toggle_roster)
+	box.add_child(_roster_btn)
+
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.visible = false
+	_roster_scroll = scroll
 	box.add_child(scroll)
 
 	var list := VBoxContainer.new()
@@ -935,6 +989,14 @@ func _build_player_panel() -> Control:
 	list.add_theme_constant_override("separation", 4)
 	scroll.add_child(list)
 	_player_rows["list"] = list
+
+	var tips := VBoxContainer.new()
+	tips.name = "ShortcutTips"
+	tips.add_theme_constant_override("separation", 2)
+	tips.add_child(GameTheme.label("快捷键", GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD))
+	for line in ["H · 提示", "空格 · 结束回合", "Esc · 关结算"]:
+		tips.add_child(GameTheme.label(line, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM))
+	box.add_child(tips)
 	return panel
 
 
@@ -1003,7 +1065,10 @@ func _build_hand_area() -> Control:
 
 func _build_log_panel() -> Control:
 	var panel := GameTheme.make_panel(GameTheme.CARD_BG)
-	panel.custom_minimum_size = Vector2(280, 0)
+	panel.custom_minimum_size = Vector2(300, 0)
+	_log_panel = panel
+	## 默认收起：日志是「想复盘时点开」的东西，不该一直占着牌桌右半边。
+	panel.visible = false
 
 	var box := VBoxContainer.new()
 	panel.add_child(box)
@@ -1140,7 +1205,8 @@ func _update_top_bar(state: Dictionary) -> void:
 	_turn_label.text = "%s第 %d 回合 · %s · %s" % [mode_tag, turn, zh_phase, current_name]
 	var deck_n := int(state.get("deck_count", 0))
 	var disc_n := _discard_count(state)
-	_deck_label.text = "牌堆 %d | 弃牌 %d" % [deck_n, disc_n]
+	if _deck_label != null:
+		_deck_label.text = "牌堆 %d | 弃牌 %d" % [deck_n, disc_n]
 
 	## 顶栏是数字，桌角是牌摞：牌摞会滚动计数并轻弹一下，
 	## 玩家不必盯着文字看也知道牌从哪来、往哪去。
@@ -1230,7 +1296,7 @@ func _update_status_line(state: Dictionary) -> void:
 
 
 func _update_players(state: Dictionary) -> void:
-	var list: VBoxContainer = _player_rows["list"]
+	var list := _player_rows.get("list") as VBoxContainer
 	var seen := {}
 	for info in (state.get("players") as Array):
 		var pid := String(info["player_id"])
@@ -1240,6 +1306,9 @@ func _update_players(state: Dictionary) -> void:
 		## 注册进 _player_rows 是为了让飞牌、脉冲、瞄准这些特效照样能找到「我」。
 		if pid == player_id:
 			_player_rows[player_id] = _own_hero_box
+			continue
+		## 左侧只留自己：别人的信息在桌面的座位牌上，不再另起一行名册。
+		if list == null:
 			continue
 		var row: PanelContainer = _player_rows.get(pid)
 		if row == null:
