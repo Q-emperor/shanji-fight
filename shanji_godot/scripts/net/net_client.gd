@@ -50,6 +50,9 @@ var last_game_state: Dictionary = {}
 var last_chat_log: Array = []
 
 var _closed_reported := true
+## 本次连接有没有真正握手成功过。握手都没成功就断（常见于地址/端口错、
+## 隧道是 HTTP 类型），提示要说得更具体，不能只丢一句「连接已断开」。
+var _ever_open := false
 
 
 func _ready() -> void:
@@ -66,12 +69,15 @@ func _process(_delta: float) -> void:
 	peer.poll()
 	var state := peer.get_ready_state()
 	if state == WebSocketPeer.STATE_OPEN:
+		_ever_open = true
 		if not is_connected:
 			_set_connected(true, "已连接 %s" % server_url)
 		_drain()
 	elif state == WebSocketPeer.STATE_CLOSED:
 		if not _closed_reported:
 			var reason := String(peer.get_close_reason())
+			if reason == "" and not _ever_open:
+				reason = "连接断开：地址/端口不对，或隧道不是 TCP 类型"
 			_set_connected(false, reason if reason != "" else "连接已断开")
 		peer = null
 
@@ -99,6 +105,7 @@ func connect_to_server(host: String = DEFAULT_HOST, port: int = DEFAULT_PORT) ->
 	if trimmed == "":
 		status_text = "服务器地址不能为空"
 		return false
+	_ever_open = false
 	peer = WebSocketPeer.new()
 	peer.set_inbound_buffer_size(INBOUND_BYTES)
 	server_url = "ws://%s:%d" % [trimmed, port]
