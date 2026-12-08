@@ -378,7 +378,9 @@ func _build_layout() -> void:
 	main.add_child(hand)
 
 	## ② 顶栏：浮在桌面上沿的窄条，半透明，不占桌面高度。
-	var top_wrap := GameTheme.make_panel(Color("#0b111cd2"), 8)
+	## 顶栏不再铺底：底衬一压就是一条半透明的蓝框，看着像窗口标题栏。
+	## 现在只让按钮浮在桌面上，桌面从字缝里透出来。
+	var top_wrap := GameTheme.make_panel(Color(0, 0, 0, 0), 8)
 	top_wrap.name = "TopBarFloat"
 	top_wrap.mouse_filter = Control.MOUSE_FILTER_PASS
 	top_wrap.add_child(_build_top_bar())
@@ -1017,7 +1019,8 @@ func _build_player_panel() -> Control:
 
 
 func _build_hand_area() -> Control:
-	var panel := GameTheme.make_panel(Color("#0b111cd2"), 8)
+	## 手牌条同理：去掉底衬和边，只让牌和按钮浮在桌面上。
+	var panel := GameTheme.make_panel(Color(0, 0, 0, 0), 8)
 	panel.custom_minimum_size = Vector2(0, 140)
 	_hand_panel = panel
 
