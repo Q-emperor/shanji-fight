@@ -184,6 +184,30 @@ def make_zip(version: str) -> Path:
     return zip_path
 
 
+def make_server_zip(version: str) -> Path:
+    """服务器部署包：三件套 + 启动/放行脚本 + 部署说明。
+    给「租一台 Windows 云服务器」的人用：上传解压 → 双击启动 → 放行 8765。
+    """
+    out_dir = ARCHIVE / version
+    out_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = out_dir / ("山鸡杀%s服务器部署包.zip" % version)
+    parts = [DIST / "山鸡杀.exe", DIST / "山鸡杀.pck", DIST / SERVER_NAME]
+    docs = [ROOT / "部署" / "启动服务器.bat", ROOT / "部署" / "放行防火墙.bat",
+            ROOT / "部署" / "部署说明.md"]
+    for part in parts + docs:
+        if not part.exists():
+            raise SystemExit("打部署包前缺东西：%s" % part)
+    if zip_path.exists():
+        print("覆盖已有部署包：%s" % zip_path)
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for part in parts:
+            z.write(part, arcname=part.name)
+        for doc in docs:
+            z.write(doc, arcname=doc.name)
+    print("服务器部署包：%s (%d 字节)" % (zip_path, zip_path.stat().st_size))
+    return zip_path
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="山鸡杀一键打包/同步")
     ap.add_argument("--skip-gate", action="store_true", help="跳过全量自检（只建议临时出包时用）")
@@ -211,6 +235,7 @@ def main() -> int:
     if not args.no_zip:
         print("== 发布包 ==")
         make_zip(version)
+        make_server_zip(version)
     print("完成：%s，dist/ 三件套已同步" % version)
     return 0
 

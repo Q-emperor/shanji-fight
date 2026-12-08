@@ -409,20 +409,29 @@ async def main():
               "宿主那边也叫这个名字：%s" % mine.get("name"))
 
         # ---- 新主人能真的出手：轮到他就自己结束回合
+        # 只等 current_player_id 不够——引擎可能正好卡在「等别人应牌」这类
+        # 不允许结束回合的状态，所以发到成功为止，别拿一次回包赌。
         await drive_until(room, host,
                           lambda: room.hstate.get("current_player_id") == gid,
                           "轮到接管者的回合")
-        n0 = len(seen["spec"])
-        await send(spec, {"type": "end_turn"})
-        got: list = []
-        for _ in range(3000):
-            got = [m for m in seen["spec"][n0:] if m.get("type") == "action_result"]
-            if got:
+        ok = False
+        detail = "没有回包"
+        for _ in range(60):
+            n0 = len(seen["spec"])
+            await send(spec, {"type": "end_turn"})
+            got: list = []
+            for _ in range(500):
+                got = [m for m in seen["spec"][n0:] if m.get("type") == "action_result"]
+                if got:
+                    break
+                await asyncio.sleep(0.02)
+            data = got[0].get("data", {}) if got else {}
+            detail = data.get("message") or "没有回包"
+            if data.get("success"):
+                ok = True
                 break
-            await asyncio.sleep(0.02)
-        check(bool(got) and bool(got[0].get("data", {}).get("success")),
-              "服务器认这个座位现在是真人操作的：%s"
-              % (got[0].get("data", {}).get("message") if got else "没有回包"))
+            await asyncio.sleep(0.3)
+        check(ok, "服务器认这个座位现在是真人操作的：%s" % detail)
 
         # ---- 他也走了：座位再次交给 AI；回大厅时这把椅子才请出去
         await spec.close()
