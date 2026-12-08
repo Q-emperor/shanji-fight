@@ -53,6 +53,9 @@ var _closed_reported := true
 ## 本次连接有没有真正握手成功过。握手都没成功就断（常见于地址/端口错、
 ## 隧道是 HTTP 类型），提示要说得更具体，不能只丢一句「连接已断开」。
 var _ever_open := false
+## 最近一次连接用的协议：true = wss（HTTPS 隧道），false = ws（明文）。
+## 自动重连要沿用同一个选择，否则 HTTPS 隧道会重连到明文端口上。
+var use_tls := false
 
 
 func _ready() -> void:
@@ -93,7 +96,8 @@ func _set_connected(value: bool, text: String) -> void:
 
 
 ## 建立连接。真正的成功/失败在 _process 里通过 connection_changed 回报。
-func connect_to_server(host: String = DEFAULT_HOST, port: int = DEFAULT_PORT) -> bool:
+func connect_to_server(host: String = DEFAULT_HOST, port: int = DEFAULT_PORT,
+		secure: bool = false) -> bool:
 	## 只拆旧连接，不清房间身份：断线重连要靠 room_name/player_id/token 回原椅子。
 	## 主动「断开连接」走 disconnect_from_server()，那里才调 clear_room()。
 	if peer != null:
@@ -106,9 +110,14 @@ func connect_to_server(host: String = DEFAULT_HOST, port: int = DEFAULT_PORT) ->
 		status_text = "服务器地址不能为空"
 		return false
 	_ever_open = false
+	use_tls = secure
 	peer = WebSocketPeer.new()
 	peer.set_inbound_buffer_size(INBOUND_BYTES)
-	server_url = "ws://%s:%d" % [trimmed, port]
+	## IPv6 字面量必须带方括号，不然 ws://2408:...:8765 会被当成「主机:端口」解析错。
+	var shown := trimmed
+	if shown.contains(":") and not shown.begins_with("["):
+		shown = "[%s]" % shown
+	server_url = "%s://%s:%d" % ["wss" if secure else "ws", shown, port]
 	var err := peer.connect_to_url(server_url)
 	if err != OK:
 		peer = null
