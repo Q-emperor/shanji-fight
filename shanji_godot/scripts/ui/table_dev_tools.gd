@@ -44,6 +44,9 @@ func screenshot() -> void:
 		aim()
 	if OS.get_cmdline_user_args().has("--pile"):
 		pile()
+	## --victory：直接摊开结算页，用来看「共 N 回合 / 再来一局 / 返回主菜单」这一版。
+	if OS.get_cmdline_user_args().has("--victory"):
+		t._show_victory(t.engine.get_game_state(t.player_id))
 	await t.get_tree().create_timer(1.8).timeout
 	## 提示按钮的浮字与亮牌要一帧才铺得开，自检截图先点一下再看。
 	if OS.get_cmdline_user_args().has("--hint"):

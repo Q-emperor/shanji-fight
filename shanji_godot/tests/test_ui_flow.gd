@@ -41,6 +41,7 @@ func _init() -> void:
 	_check_piles(table)
 	_check_pile_events(table)
 	_check_online_wording(table)
+	_check_victory_rematch()
 	_check_attack_voice()
 	_check_target_marks()
 	_check_zhangba_ui()
@@ -655,6 +656,54 @@ func _weapon_card(cid: int, wname: String, rng: int) -> Dictionary:
 	return {"card_id": cid, "suit": CardData.Suit.SPADES, "number": 5,
 			"card_type": CardData.CardType.EQUIPMENT, "kind": CardData.EquipKind.WEAPON,
 			"name": wname, "attack_range": rng}
+
+
+## 结算页：回合数必须写出来，单机桌面必须给「再来一局」。
+## 不真打一整局，直接把引擎切到终局，结算面板按终局渲染即可。
+func _check_victory_rematch() -> void:
+	var solo := _make_table("测试结算", "刘备", 4)
+	if solo == null:
+		return
+	var eng := _engine(solo)
+	eng.phase = GameEngine.GamePhase.FINISHED
+	eng.turn_number = 7
+	eng.winner_id = HUMAN
+	eng.winner_team = "主忠"
+	solo.call("_show_victory", eng.get_game_state(""))
+	var panel := solo.get("_victory_panel") as Control
+	if panel == null:
+		_fails.append("结算面板没出现")
+		solo.queue_free()
+		return
+	var texts := _node_texts(panel)
+	if not texts.has("共 7 回合"):
+		_fails.append("结算面板没写回合数：%s" % str(texts))
+	if _find_button_deep(panel, "再来一局") == null:
+		_fails.append("单机结算面板没有「再来一局」按钮")
+	if _find_button_deep(panel, "返回主菜单") == null:
+		_fails.append("结算面板没有「返回主菜单」按钮")
+	solo.queue_free()
+
+
+func _node_texts(node: Node) -> Array[String]:
+	var out: Array[String] = []
+	if node is Label:
+		out.append(String((node as Label).text))
+	elif node is Button:
+		out.append(String((node as Button).text))
+	for child in node.get_children():
+		out.append_array(_node_texts(child))
+	return out
+
+
+func _find_button_deep(node: Node, text: String) -> Button:
+	if node is Button and String((node as Button).text) == text:
+		return node as Button
+	for child in node.get_children():
+		var b := _find_button_deep(child, text)
+		if b != null:
+			return b
+	return null
 
 
 ## 把桌上某一颗按钮按下去：自检里没有真鼠标，直接发它的 pressed 信号。
@@ -2579,15 +2628,25 @@ func _check_full_game(table: Control) -> void:
 		_fails.append("终局后没有生成结算面板")
 		return
 	## 结算要落在整扇窗口正中：浮层挂在桌面上（不是中间那一列里），
-	## 靠一层 CenterContainer 居中，窗口怎么拉都跟着走。
+	## 外层 Control 铺满整窗，底下是压暗的 ColorRect，里面再用 CenterContainer 居中。
 	var veil := table.get("_victory_veil") as Control
 	if veil == null:
 		_fails.append("结算面板背后没有那层居中遮罩")
 		return
 	if veil.get_parent() != table:
 		_fails.append("居中遮罩没挂在桌面上，还是挂在中间那一列里")
-	if veil.get_class() != "CenterContainer":
-		_fails.append("居中遮罩不是 CenterContainer，靠算坐标居中会随窗口跑偏")
+	var dim := veil.get_node_or_null("VictoryDim") as ColorRect
+	if dim == null:
+		_fails.append("结算遮罩下没有 VictoryDim 底幕")
+	else:
+		if dim.get_global_rect().size.x < veil.size.x - 2.0:
+			_fails.append("底幕没铺满窗口：遮罩 %.0f 宽，底幕 %.0f 宽"
+					% [veil.size.x, dim.get_global_rect().size.x])
+		if dim.color.a < 0.2:
+			_fails.append("底幕几乎透明，桌面按钮看起来还能点")
+	var center := veil.get_node_or_null("VictoryCenter") as CenterContainer
+	if center == null:
+		_fails.append("结算面板外没有 CenterContainer 居中层，靠算坐标会随窗口跑偏")
 	var trect := Rect2(table.global_position, table.size)
 	var vrect := veil.get_global_rect()
 	if trect.size.x > 1.0 and absf(vrect.size.x - trect.size.x) > 2.0:

@@ -339,6 +339,23 @@ func _start_table(hero_name: String) -> void:
 	hide()
 
 
+## 结算页「再来一局」：沿用上一局的参数直接开桌（不再走选将）。
+func _start_table_from(args: Dictionary) -> void:
+	var scene := load(GAME_TABLE_SCENE) as PackedScene
+	if scene == null:
+		_show_toast("无法加载游戏场景")
+		return
+	var table := scene.instantiate()
+	table.call("setup_single_player",
+			String(args.get("name", _player_name)),
+			String(args.get("hero", "")),
+			int(args.get("bots", _bot_count)),
+			String(args.get("mode", _mode)),
+			String(args.get("difficulty", _difficulty)))
+	get_tree().root.add_child.call_deferred(table)
+	hide()
+
+
 ## 大模式这一排：三格等宽，第一格是现在的全部玩法，后两格只占位。
 ## 等以后第二、第三个大模式做出来，把 title/note/是否可点换掉就行，布局不用动。
 func _build_grand_modes() -> Control:

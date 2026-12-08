@@ -8,11 +8,15 @@ const FxDir := preload("res://scripts/ui/table_fx.gd")
 
 ## 日志 -> 特效的导演（table_fx.gd）。这里只留转发壳，外部调用点不用改。
 var _fx_dir
+## 开发自检工具的实例：RefCounted，必须由本节点持有，否则截图等 await 协程会被提前回收。
+var _dev_runner: RefCounted = null
 
 var engine: GameEngine
 var bots: RefCounted          # BotAI，机器人座位的响应与推进都由它代打
 ## 单机人机难度（easy/normal/hard），开局时从菜单传进来，只影响机器人怎么打。
 var _bot_difficulty := "normal"
+## 单机开局参数（昵称/武将/机器人数/模式/难度），供结算页「再来一局」复用。
+var _setup: Dictionary = {}
 var player_id: String = HUMAN_ID
 var online_mode := false
 ## 观战：牌局中途进来的人，看全桌但不落座位、不出牌；界面切成只读，
@@ -89,7 +93,7 @@ var _takeover_sig := ""
 var _back_btn: Button
 var _victory_panel: PanelContainer
 ## 结算框底下那层整窗遮罩：居中靠它，淡入也归它。
-var _victory_veil: CenterContainer
+var _victory_veil: Control
 var _fx: FxLayer
 var _surface: TableSurface
 var _table_area: Control
@@ -147,6 +151,7 @@ func _ready() -> void:
 	Music.play_track("battle")
 	## 开发自检工具拆在 table_dev_tools.gd，正式对局不实例化。
 	var dev = DevTools.new(self)
+	_dev_runner = dev
 	if OS.get_cmdline_user_args().has("--fxtest"):
 		dev.fx_check()
 	if OS.get_cmdline_user_args().has("--banner"):
@@ -173,6 +178,9 @@ func setup_single_player(p_name: String, hero_name: String, bot_count: int,
 		mode := "identity", difficulty := "normal") -> void:
 	online_mode = false
 	_bot_difficulty = difficulty if difficulty in ["easy", "normal", "hard"] else "normal"
+	## 记住本局参数：结算页「再来一局」原样复刻，不用再走选将。
+	_setup = {"name": p_name, "hero": hero_name, "bots": bot_count,
+			"mode": mode, "difficulty": _bot_difficulty}
 	_local_paused = false
 	_pause_state = {}
 	_cast_hint_shown = {}
@@ -780,6 +788,7 @@ func _build_pause_overlay() -> Control:
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 
 	var center := CenterContainer.new()
+	center.name = "VictoryCenter"
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shade.add_child(center)
@@ -3510,6 +3519,30 @@ func _on_zhangba_pressed() -> void:
 	_refresh()
 
 
+## 键盘：H 提示、空格结束回合、Esc 让结算先退场。
+## 只在没有输入框吃键的时候生效；聊天框获得焦点时整段跳过。
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	if _chat_edit != null and _chat_edit.has_focus():
+		return
+	match key.keycode:
+		KEY_H:
+			_on_hint_pressed()
+			get_viewport().set_input_as_handled()
+		KEY_SPACE:
+			if engine != null and engine.phase == GameEngine.GamePhase.PLAYING:
+				_on_end_turn()
+				get_viewport().set_input_as_handled()
+		KEY_ESCAPE:
+			if _victory_panel != null and is_instance_valid(_victory_panel):
+				_on_back_to_menu()
+				get_viewport().set_input_as_handled()
+
+
 func _on_end_turn() -> void:
 	var result := engine.end_turn(player_id)
 	if not bool(result.get("success", false)):
@@ -3718,17 +3751,29 @@ func _show_victory(state: Dictionary) -> void:
 	## 结算要落在整扇窗口的正中：中间那一列被左右两块面板夹着，
 	## 挂在它里面算出来的「中心」其实是偏右的，所以浮层直接挂在桌面上。
 	## CenterContainer 负责居中，窗口拉大缩小都跟着走，不需要自己量尺寸。
-	var veil := CenterContainer.new()
+	## 外层用普通 Control 铺满整窗：底幕和居中板都挂在它下面。
+	## 不能让底幕直接当 CenterContainer 的孩子——容器会按最小尺寸居中摆放，
+	## anchors 对容器里的子节点不生效，底幕就只压住中间一条。
+	var veil := Control.new()
 	veil.name = "VictoryVeil"
 	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
 	## STOP：结算已经定局，这一层底下不该再有按钮能吃点击。
 	veil.mouse_filter = Control.MOUSE_FILTER_STOP
-	veil.add_theme_constant_override("margin_left", 10)
-	veil.add_theme_constant_override("margin_top", 10)
-	veil.add_theme_constant_override("margin_right", 10)
-	veil.add_theme_constant_override("margin_bottom", 10)
 	add_child(veil)
 	_victory_veil = veil
+
+	var dim := ColorRect.new()
+	dim.name = "VictoryDim"
+	dim.color = Color(0.02, 0.03, 0.05, 0.62)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.name = "VictoryCenter"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.add_child(center)
 
 	var panel := GameTheme.make_panel(Color("#0d1420ee"), 12)
 	panel.name = "VictoryPanel"
@@ -3742,7 +3787,7 @@ func _show_victory(state: Dictionary) -> void:
 		sb.content_margin_bottom = 16
 	## 缩放动画绕自己的中心长，不先定 pivot_offset 的话会从左上角「甩」出来。
 	panel.resized.connect(func(): panel.pivot_offset = panel.size / 2.0)
-	veil.add_child(panel)
+	center.add_child(panel)
 	_victory_panel = panel
 	Sfx.play("win" if _i_won(state) else "lose")
 
@@ -3765,16 +3810,30 @@ func _show_victory(state: Dictionary) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
+	## 一局打了多久：回合数是玩家最容易拿来复盘的数字，摆在名单上面一行。
+	var turns := int(state.get("turn_number", 0))
+	if turns > 0:
+		var turn_lbl := GameTheme.label("共 %d 回合" % turns,
+				GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
+		turn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(turn_lbl)
+
 	var stats := _victory_stats(state)
 	for line in stats:
 		var lbl := GameTheme.label(line, GameTheme.FONT_SIZE_BODY, GameTheme.TEXT)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(lbl)
 
-	var again := GameTheme.make_button(
-			"返回房间" if online_mode else "返回主菜单", GameTheme.ACCENT)
-	again.pressed.connect(_on_back_to_menu)
-	box.add_child(again)
+	## 单机才有「再来一局」：联机的下一局由房间决定，桌面不能自作主张。
+	if not online_mode and not _setup.is_empty():
+		var again := GameTheme.make_button("再来一局", GameTheme.ACCENT)
+		again.pressed.connect(_on_rematch)
+		box.add_child(again)
+
+	var back := GameTheme.make_button(
+			"返回房间" if online_mode else "返回主菜单", GameTheme.ACCENT2)
+	back.pressed.connect(_on_back_to_menu)
+	box.add_child(back)
 
 	## 入场动画：底幕淡入、牌框从八成大小顶到正中。
 	## 结算之前是一整局最需要一个「到此为止」的动作的时刻，直接啪一下贴上来太硬。
@@ -3828,6 +3887,17 @@ func _victory_stats(state: Dictionary) -> Array[String]:
 			"存活" if bool(info["is_alive"]) else "阵亡",
 		])
 	return out
+
+
+func _on_rematch() -> void:
+	## 结算页的「再来一局」：同参数直接重开。旧桌面先退场，新桌面交给菜单挂。
+	if online_mode or _setup.is_empty():
+		return
+	var menu := get_tree().root.get_node_or_null("MainMenu")
+	var args := _setup.duplicate()
+	queue_free()
+	if menu != null:
+		menu.call("_start_table_from", args)
 
 
 func _on_back_to_menu() -> void:

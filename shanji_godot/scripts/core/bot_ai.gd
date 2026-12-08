@@ -347,6 +347,13 @@ func _bot_respond_nullify(bot_id: String) -> void:
 ## 这张正在被询问的锦囊是否会伤到 / 不利于 bot（决定是否值得无懈）。
 func _trick_hurts(bot_id: String, pa: Dictionary) -> bool:
 	var stage := str(pa.get("stage", ""))
+	## hard 档多护一层队友：砸在队友身上的锦囊也值得拆。
+	## 只在 hard 里生效——normal 的金标准行为不动（自对弈逐字节比对跑的就是 normal）。
+	if is_hard() and stage != "aoe":
+		for key in ["target", "victim", "weapon_holder"]:
+			var pid := str(pa.get(key, ""))
+			if pid != "" and pid != bot_id and _bot_is_ally(bot_id, pid):
+				return true
 	if stage == "aoe":
 		return true
 	if stage == "duel" or stage == "pick":
@@ -359,6 +366,20 @@ func _trick_hurts(bot_id: String, pa: Dictionary) -> bool:
 			return false
 		return str(pa.get("target", "")) == bot_id
 	return false
+
+
+## 群体锦囊划不划算：一起挨打的人里「敌人多于队友」才放（hard 档专用）。
+func _aoe_worthwhile(bot_id: String) -> bool:
+	var allies := 0
+	var foes := 0
+	for pid in engine._alive_ids():
+		if str(pid) == bot_id:
+			continue
+		if _bot_is_ally(bot_id, str(pid)):
+			allies += 1
+		else:
+			foes += 1
+	return foes > allies
 
 
 func _bot_respond_aoe(bot_id: String) -> void:
@@ -646,10 +667,13 @@ func _bot_stratagem_play(bot_id: String, player: GameEngine.PlayerState) -> Dict
 			return {"card": card, "targets": [] as Array[String]}
 
 	# 群体锦囊：>=2 敌人时跑操/月考
+	## hard 档先数敌我：南蛮/万箭连自己人一起扫，队友比敌人多就是亏本买卖。
 	if others.size() >= 2:
 		for tag in ["barbarian", "archery"]:
 			card = _find_tag(player, tag)
 			if not card.is_empty():
+				if is_hard() and not _aoe_worthwhile(bot_id):
+					continue
 				return {"card": card, "targets": [] as Array[String]}
 
 	# 音乐：贴给手牌最多的敌人，跳过他的出牌阶段
@@ -897,9 +921,37 @@ func _discard_excess(bot_id: String) -> void:
 		engine.end_turn(bot_id)
 		return
 	var ids: Array = []
-	for i in range(limit, player.hand_cards.size()):
-		ids.append(int(player.hand_cards[i].get("card_id", -1)))
+	if is_hard():
+		## hard 按「留牌价值」弃：闪/桃/无懈最后动，重复装备和锦囊先扔；
+		## normal/easy 仍按原顺序从尾巴弃（金标准不碰）。
+		var pool: Array = []
+		for i in player.hand_cards.size():
+			pool.append({"id": int(player.hand_cards[i].get("card_id", -1)),
+					"v": _keep_value(player.hand_cards[i])})
+		pool.sort_custom(_keep_value_asc)
+		for i in range(player.hand_cards.size() - limit):
+			ids.append(int(pool[i]["id"]))
+	else:
+		for i in range(limit, player.hand_cards.size()):
+			ids.append(int(player.hand_cards[i].get("card_id", -1)))
 	engine.discard_to_limit(bot_id, ids)
+
+
+func _keep_value_asc(a: Dictionary, b: Dictionary) -> bool:
+	return int(a["v"]) < int(b["v"])
+
+
+## 手牌留着的价值：越大越该留。闪/桃/无懈是命根子，装备和锦囊容易打出去。
+func _keep_value(card: Dictionary) -> int:
+	match GameEngine.card_tag(card):
+		"peach":
+			return 5
+		"dodge", "nullification":
+			return 4
+		"attack":
+			return 3
+		_:
+			return 2
 
 
 # ---------------------------------------------------------------------------

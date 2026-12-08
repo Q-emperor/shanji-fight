@@ -31,6 +31,24 @@ HEROES = server_mod.HEROES
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+
+def _pass_message(ptype: str) -> dict:
+    """按引擎的待响应类型回一个「不出」：只用在接管后测结束回合的辅助路径。"""
+    mapping = {
+        "await_dodge": {"type": "respond_dodge", "card_id": -1},
+        "await_duel": {"type": "respond_duel", "card_id": -1},
+        "await_aoe": {"type": "respond_aoe", "card_id": -1},
+        "await_nullify": {"type": "respond_nullify", "play": False, "card_id": -1},
+        "await_peach": {"type": "respond_peach", "play": False, "card_id": -1},
+        "await_borrow_sword": {"type": "respond_borrow_sword", "card_id": -1},
+        "await_pick_card": {"type": "respond_pick_card", "card_id": -1},
+        "await_axe_discard": {"type": "respond_axe_discard", "card_ids": []},
+        "await_weapon_choice": {"type": "respond_weapon_choice", "accept": False},
+        "await_fanjian": {"type": "respond_fanjian", "suit": ""},
+        "await_harvest": {"type": "respond_harvest", "card_id": -1},
+    }
+    return mapping.get(ptype, {"type": "end_turn"})
+
 def check(cond: bool, label: str):
     print("PASS:" if cond else "FAIL:", label)
     if not cond:
@@ -416,21 +434,27 @@ async def main():
                           "轮到接管者的回合")
         ok = False
         detail = "没有回包"
-        for _ in range(60):
+        for _ in range(120):
+            ## 接管之后可能刚好撞上「等他应牌」：先按待响应类型回一个最保守的，
+            ## 下一轮再结束回合。只发 end_turn 的话引擎会一直回「请先处理当前待响应的操作」。
+            pa = room.hstate.get("pending_action", {}) or {}
+            ptype = str(pa.get("type", ""))
             n0 = len(seen["spec"])
-            await send(spec, {"type": "end_turn"})
+            await send(spec, _pass_message(ptype) if ptype and ptype != "await_play"
+                       else {"type": "end_turn"})
             got: list = []
             for _ in range(500):
-                got = [m for m in seen["spec"][n0:] if m.get("type") == "action_result"]
+                got = [m for m in seen["spec"][n0:]
+                       if m.get("type") in ("action_result", "error")]
                 if got:
                     break
                 await asyncio.sleep(0.02)
-            data = got[0].get("data", {}) if got else {}
-            detail = data.get("message") or "没有回包"
+            data = (got[0].get("data") or {}) if got else {}
+            detail = data.get("message") or (got[0].get("message") if got else "") or "没有回包"
             if data.get("success"):
                 ok = True
                 break
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(0.2)
         check(ok, "服务器认这个座位现在是真人操作的：%s" % detail)
 
         # ---- 他也走了：座位再次交给 AI；回大厅时这把椅子才请出去

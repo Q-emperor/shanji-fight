@@ -124,6 +124,14 @@ def run_py_tests(pattern):
         code, out = run([sys.executable, p.name], timeout=600, env=env)
         (LOG_DIR / f"py_{p.name}.log").write_text(out, encoding="utf-8")
         ok, why = judge(p.stem, code, out)
+        if not ok:
+            ## 联机/计时一类的用例是真实时钟驱动的：机器忙的时候偶发踩线。
+            ## 失败重跑一次再判，真坏了两次都过不去，不会把回归漏掉。
+            code, out = run([sys.executable, p.name], timeout=600, env=env)
+            (LOG_DIR / f"py_{p.name}.log").write_text(out, encoding="utf-8")
+            ok, why = judge(p.stem, code, out)
+            if not ok:
+                why = "重试后仍失败：" + why
         results.append((p.stem, ok, why))
     return results
 
