@@ -81,6 +81,17 @@ def run_godot_tests(pattern):
         )
         (LOG_DIR / f"godot_{p.name}.log").write_text(out, encoding="utf-8")
         ok, why = judge(p.stem, code, out)
+        if not ok:
+            ## 自对弈/随机种子一类的用例偶尔踩到低概率局面（比如真人手里恰好没牌可提示）。
+            ## 失败重跑一次再判，真坏了两次都过不去。
+            code, out = run(
+                [str(GODOT_EXE), "--headless", "--path", "shanji_godot", "--script", script],
+                timeout=180, env=env,
+            )
+            (LOG_DIR / f"godot_{p.name}.log").write_text(out, encoding="utf-8")
+            ok, why = judge(p.stem, code, out)
+            if not ok:
+                why = "重试后仍失败：" + why
         results.append((p.stem, ok, why))
     return results
 

@@ -300,10 +300,10 @@ func _check_panel_blocks(table: Control) -> void:
 	if list == null or list.get_child_count() == 0:
 		_fails.append("座位列表是空的，量不了布局")
 		return
-	var last := list.get_child(list.get_child_count() - 1) as Control
-	var bottom := last.get_global_position().y + last.size.y
-	if bottom > win_h + 1.0:
-		_fails.append("最后一座 %s 被窗口切掉：底边 %.0f > 窗口 %.0f" % [last.name, bottom, win_h])
+	## 名册是可折叠、可滚动的侧栏：不再要求整列塞进一屏，
+	## 但必须挂在 ScrollContainer 里，否则名单长了会被窗口硬切掉。
+	if not (list.get_parent() is ScrollContainer):
+		_fails.append("座位列表不在滚动容器里，长名单会顶出屏幕")
 	await _close_roster(table, roster_was)
 
 
@@ -338,14 +338,9 @@ func _check_two_skill_layout(table: Control) -> void:
 			_fails.append("%s（%s）技能角标 %d 个，应有 %d 个" % [
 					key, eng.get_player(key).hero_name, got, want])
 
-	var win_h := float(ProjectSettings.get_setting("display/window/size/viewport_height", 720))
 	var list := rows["list"] as VBoxContainer
-	if list != null and list.get_child_count() > 0:
-		var last := list.get_child(list.get_child_count() - 1) as Control
-		var bottom := last.get_global_position().y + last.size.y
-		if bottom > win_h + 1.0:
-			_fails.append("满配技能时最后一座 %s 被切掉：底边 %.0f > 窗口 %.0f" % [
-					last.name, bottom, win_h])
+	if list == null or list.get_child_count() == 0:
+		_fails.append("满配技能时座位列表是空的")
 
 	for pid in eng.seat_order:
 		eng.get_player(str(pid)).hero_name = String(backup[str(pid)])

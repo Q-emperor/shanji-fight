@@ -91,7 +91,6 @@ var _takeover_box: HBoxContainer
 var _takeover_sig := ""
 ## 「返回主菜单」那颗按钮：观战时要改名成「退出观战」，走的是断开连接那条路。
 var _back_btn: Button
-var _log_btn: Button
 var _log_panel: Control
 var _spectate_hint: Label
 var _roster_btn: Button
@@ -357,25 +356,58 @@ func _build_layout() -> void:
 	var root := MarginContainer.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for m in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
-		root.add_theme_constant_override(m, 10)
+		root.add_theme_constant_override(m, 4)
 	add_child(root)
 
-	var main := HBoxContainer.new()
-	main.add_theme_constant_override("separation", 10)
+	var main := Control.new()
+	main.name = "TableMain"
+	main.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(main)
 
-	main.add_child(_build_player_panel())
+	## ① 底层：桌面铺满整扇窗口。手牌也是浮层，压在桌面下沿，不再切走桌面高度。
+	var board := _build_table_area()
+	board.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main.add_child(board)
 
-	var center := VBoxContainer.new()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center.add_theme_constant_override("separation", 8)
-	main.add_child(center)
+	var hand := _build_hand_area()
+	hand.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	hand.offset_left = 8
+	hand.offset_right = -8
+	hand.offset_top = -252
+	hand.offset_bottom = -2
+	main.add_child(hand)
 
-	center.add_child(_build_top_bar())
-	center.add_child(_build_table_area())
-	center.add_child(_build_hand_area())
+	## ② 顶栏：浮在桌面上沿的窄条，半透明，不占桌面高度。
+	var top_wrap := GameTheme.make_panel(Color("#0b111cd2"), 8)
+	top_wrap.name = "TopBarFloat"
+	top_wrap.mouse_filter = Control.MOUSE_FILTER_PASS
+	top_wrap.add_child(_build_top_bar())
+	top_wrap.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top_wrap.offset_left = 8
+	top_wrap.offset_right = -8
+	top_wrap.offset_top = 6
+	top_wrap.offset_bottom = 46
+	main.add_child(top_wrap)
 
-	main.add_child(_build_log_panel())
+	## ③ 自己的牌位：左上浮层，内容多高就多高，不参与布局。
+	var own := _build_player_panel()
+	own.name = "OwnPlaqueFloat"
+	own.offset_left = 10
+	own.offset_top = 176
+	own.offset_right = 10
+	own.offset_bottom = 176
+	own.custom_minimum_size = Vector2(238, 0)
+	main.add_child(own)
+
+	## ④ 游戏日志：常驻右下，固定大小时可滚动。挪到手的上方，免得压住牌。
+	var log_panel := _build_log_panel()
+	log_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	log_panel.offset_left = -352
+	log_panel.offset_top = -520
+	log_panel.offset_right = -8
+	log_panel.offset_bottom = -272
+	_log_panel = log_panel
+	main.add_child(log_panel)
 
 	# 特效层最后加入：盖住整块桌面，但忽略鼠标，不参与任何布局。
 	_fx = FxLayer.new()
@@ -464,14 +496,6 @@ func _build_top_bar() -> Control:
 	_status_label = _bar_label("", GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD, 128)
 	_status_label.size_flags_stretch_ratio = 2.0
 	row.add_child(_status_label)
-
-	## 日志默认收起：牌桌先把地方让给桌面，想看再点开。
-	_log_btn = GameTheme.make_button("日志", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
-	_log_btn.tooltip_text = "展开/收起右侧的游戏日志"
-	_log_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_log_btn.custom_minimum_size = Vector2(0, 30)
-	_log_btn.pressed.connect(_toggle_log)
-	row.add_child(_log_btn)
 
 	## 暂停/设置/退出都收进顶栏，出牌那一排只留「提示/结束回合」。
 	_pause_btn = GameTheme.make_button("暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
@@ -692,15 +716,6 @@ func _toggle_roster() -> void:
 	var panel := _roster_scroll.get_parent().get_parent() as Control
 	if panel != null:
 		panel.custom_minimum_size = Vector2(300 if _roster_scroll.visible else 240, 0)
-	Sfx.play("click")
-
-
-func _toggle_log() -> void:
-	if _log_panel == null:
-		return
-	_log_panel.visible = not _log_panel.visible
-	if _log_btn != null:
-		_log_btn.text = "收起日志" if _log_panel.visible else "日志"
 	Sfx.play("click")
 
 
@@ -932,10 +947,10 @@ func _sync_fx_area() -> void:
 
 
 func _build_player_panel() -> Control:
-	var panel := GameTheme.make_panel(GameTheme.CARD_BG)
-	## 只放自己的牌位：别人的名字、体力、手牌、装备桌面的座位牌上都有，
-	## 再抄一列到左边，等于把同一份信息读两遍。240 刚好够立绘 + 两行字。
-	panel.custom_minimum_size = Vector2(240, 0)
+	var panel := GameTheme.make_panel(Color("#0b111ce0"), 8)
+	## 只放自己的牌位：别人的名字、体力、手牌、装备桌面的座位牌上都有。
+	## 它是浮在桌面上的，宽 238，够立绘 + 两行字，不再占一列布局。
+	panel.custom_minimum_size = Vector2(238, 0)
 
 	var sb := panel.get_theme_stylebox("panel") as StyleBoxFlat
 	if sb != null:
@@ -978,7 +993,8 @@ func _build_player_panel() -> Control:
 	box.add_child(_roster_btn)
 
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, 236)
+	scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.visible = false
 	_roster_scroll = scroll
@@ -1001,7 +1017,7 @@ func _build_player_panel() -> Control:
 
 
 func _build_hand_area() -> Control:
-	var panel := GameTheme.make_panel(GameTheme.CARD_BG)
+	var panel := GameTheme.make_panel(Color("#0b111cd2"), 8)
 	panel.custom_minimum_size = Vector2(0, 140)
 	_hand_panel = panel
 
@@ -1064,11 +1080,9 @@ func _build_hand_area() -> Control:
 
 
 func _build_log_panel() -> Control:
-	var panel := GameTheme.make_panel(GameTheme.CARD_BG)
-	panel.custom_minimum_size = Vector2(300, 0)
-	_log_panel = panel
-	## 默认收起：日志是「想复盘时点开」的东西，不该一直占着牌桌右半边。
-	panel.visible = false
+	## 常驻右下的一小块：半透明、固定大小、内部滚动，贴着桌面而不是把桌面挤窄。
+	var panel := GameTheme.make_panel(Color("#0b111cd8"), 8)
+	panel.custom_minimum_size = Vector2(336, 224)
 
 	var box := VBoxContainer.new()
 	panel.add_child(box)
@@ -1202,7 +1216,8 @@ func _update_top_bar(state: Dictionary) -> void:
 
 	var zh_phase := String({"START": "准备阶段", "JUDGE": "判定阶段", "PLAY": "出牌阶段",
 			"DISCARD": "弃牌阶段", "END": "结束阶段"}.get(phase_name, phase_name))
-	_turn_label.text = "%s第 %d 回合 · %s · %s" % [mode_tag, turn, zh_phase, current_name]
+	## 当前是谁放到右边状态条里说；顶栏只留「第几回合 · 什么阶段」。
+	_turn_label.text = "%s第 %d 回合 · %s" % [mode_tag, turn, zh_phase]
 	var deck_n := int(state.get("deck_count", 0))
 	var disc_n := _discard_count(state)
 	if _deck_label != null:
@@ -1455,7 +1470,8 @@ func _layout_seat_badges() -> void:
 	var bw := clampf(area.x * PI * 0.36 / float(maxi(1, n)), 84.0, SeatBadge.WIDE.x)
 	## 高度恒等于牌面自己那三行字：八人局也不缩，缩了「手 5」就被切掉半截。
 	var bh := SeatBadge.WIDE.y
-	var center := area / 2.0
+	## 环整体下移一点：顶栏是浮层，最上面那排座位牌别顶到它。
+	var center := area / 2.0 + Vector2(0, 16)
 	## 环要贴着桌布边走：0.42/0.40 那一档八人局一圈量下来每家只有 76 宽，
 	## 体力行的「4/4」正被切在半道上。横竖各多让几个百分点，牌宽回到 100 上下，
 	## 收紧珠加数字就都塞得下了，代价只是桌子中间少一圈空地——那块本来也只放展示牌。
@@ -2981,11 +2997,16 @@ func _seat_anchor(pid: String) -> Control:
 
 
 func _colorize_log(line: String) -> String:
-	if line.contains("阵亡") or line.contains("受到"):
-		return "[color=#e07a7a]%s[/color]" % line
+	## 关键输赢信息加重：阵亡/濒死/受伤/判定 用粗红并打头一个 ◆，
+	## 一眼能从流水里挑出来；技能和用牌只上色不加粗，免得整屏都在喊。
+	if line.contains("阵亡") or line.contains("濒死") or line.contains("受到") \
+			or line.contains("判定"):
+		return "[color=#ff8a80][b]◆ %s[/b][/color]" % line
 	if line.contains("回复") or line.contains("大台北"):
-		return "[color=#7ac98a]%s[/color]" % line
+		return "[color=#8be28f]%s[/color]" % line
 	if line.contains("发动"):
+		return "[color=#f0c040][b]%s[/b][/color]" % line
+	if line.contains("回合") or line.contains("==="):
 		return "[color=#f0c040]%s[/color]" % line
 	if line.contains("使用"):
 		return "[color=#8ab4f8]%s[/color]" % line

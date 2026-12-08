@@ -47,9 +47,7 @@ func screenshot() -> void:
 	## --victory：直接摊开结算页，用来看「共 N 回合 / 再来一局 / 返回主菜单」这一版。
 	if OS.get_cmdline_user_args().has("--victory"):
 		t._show_victory(t.engine.get_game_state(t.player_id))
-	## --log / --roster：把右侧日志、左侧名册展开，截图看展开后的排版。
-	if OS.get_cmdline_user_args().has("--log"):
-		t._toggle_log()
+	## --roster：展开左侧名册，截图看展开后的排版（日志常驻，不用开关）。
 	if OS.get_cmdline_user_args().has("--roster"):
 		t._toggle_roster()
 	await t.get_tree().create_timer(1.8).timeout
