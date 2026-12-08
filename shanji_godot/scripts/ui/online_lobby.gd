@@ -53,6 +53,23 @@ var _create_mode_row: HBoxContainer
 var _create_mode_option: OptionButton
 ## 建房时选的模式，创建成功后就是房间的模式
 var _create_mode := DEFAULT_MODE
+## 建房可见性：勾上「私人房」就得填密码；密码只随 join_room 发出去，
+## 列表里只露一个「有锁」标记，绝不下发密码本身。
+var _create_box: VBoxContainer
+## 未连接时：左边列表区只留一句指路话
+var _offline_hint: Label
+## 没进房时：中间那栏显示的空态提示
+var _room_empty: Label
+var _room_content: VBoxContainer
+var _create_private: CheckBox
+var _create_password_row: HBoxContainer
+var _create_password_edit: LineEdit
+## 私人房密码弹窗：选中带锁的房间时弹出来；服务器回 bad_password 就再弹一次。
+var _join_dialog: Control
+var _dialog_room := ""
+var _dialog_password: LineEdit
+## 当前房间是不是带锁的：房间页标题上挂一把锁，房主自己也知道别人进房要报密码。
+var _room_locked := false
 
 var _server_box: VBoxContainer
 var _room_wrap: PanelContainer
@@ -197,62 +214,95 @@ func _build_layout() -> void:
 		root.add_theme_constant_override(m, 14)
 	add_child(root)
 
-	var main := HBoxContainer.new()
-	main.add_theme_constant_override("separation", 12)
+	var main := VBoxContainer.new()
+	main.add_theme_constant_override("separation", 10)
 	root.add_child(main)
 
-	var server_wrap := _make_panel(320)
-	_server_box = _box_of(server_wrap)
-	main.add_child(server_wrap)
+	## 连接信息收进顶部一条：房间列表要的是竖着的空间，服务器地址不需要占一栏。
+	main.add_child(_build_topbar())
 
-	var room_wrap := _make_panel(340, true)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main.add_child(body)
+
+	var server_wrap := _make_panel(360)
+	_server_box = _box_of(server_wrap)
+	body.add_child(server_wrap)
+
+	var room_wrap := _make_panel(0, true)
 	_room_wrap = room_wrap
 	var room_box := _box_of(room_wrap)
-	main.add_child(room_wrap)
+	## 没进房时这一栏别空着：给一句指路话，省得玩家以为界面崩了。
+	_room_empty = GameTheme.label("先在左边挑一间房，或者新建一间。\n房间列表里能看到模式、人数和状态。",
+			GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
+	_room_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_room_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_room_empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	room_box.add_child(_room_empty)
+	_room_content = VBoxContainer.new()
+	_room_content.add_theme_constant_override("separation", 8)
+	_room_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	room_box.add_child(_room_content)
+	body.add_child(room_wrap)
 
-	var chat_wrap := _make_panel(270)
+	var chat_wrap := _make_panel(300)
 	var chat_box := _box_of(chat_wrap)
-	main.add_child(chat_wrap)
+	body.add_child(chat_wrap)
 
 	_build_server_page()
-	_build_room_page(room_box)
+	_build_room_page(_room_content)
 	_build_chat_page(chat_box)
+	_build_join_dialog()
 
 	_toast = GameTheme.label("", GameTheme.FONT_SIZE_BODY, GameTheme.GOLD)
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_toast.position = Vector2(430, 10)
+	_toast.position = Vector2(430, 82)
 	_toast.size = Vector2(420, 26)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.modulate.a = 0.0
 	add_child(_toast)
 
 
-func _build_server_page() -> void:
-	_server_box.add_child(_section("联机对战"))
+## 顶部一条：左边标题与状态，右边地址/端口/昵称/连接。
+## 连接断开时输入框锁住，状态那行跟着 Net.status_text 走，不另记一份。
+func _build_topbar() -> PanelContainer:
+	var wrap := _make_panel(0, true)
+	var box := _box_of(wrap)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+
+	var title := GameTheme.label("联机大厅", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(title)
 
 	_status_label = GameTheme.label(Net.status_text, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_server_box.add_child(_status_label)
+	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row.add_child(_status_label)
 
 	_host_edit = GameTheme.make_input("服务器地址", "127.0.0.1")
-	_host_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_host_edit.custom_minimum_size = Vector2(210, 0)
+	row.add_child(_host_edit)
+
 	_port_edit = GameTheme.make_input("端口", "8765")
 	_port_edit.custom_minimum_size = Vector2(72, 0)
-	var addr_row := HBoxContainer.new()
-	addr_row.add_theme_constant_override("separation", 6)
-	addr_row.add_child(_host_edit)
-	addr_row.add_child(_port_edit)
-	_server_box.add_child(addr_row)
+	row.add_child(_port_edit)
 
 	_name_edit = GameTheme.make_input("昵称", Net.player_name)
-	_server_box.add_child(_name_edit)
+	_name_edit.custom_minimum_size = Vector2(120, 0)
+	row.add_child(_name_edit)
 
-	_connect_btn = GameTheme.make_button("连接", GameTheme.ACCENT)
+	_connect_btn = GameTheme.make_button("连接", GameTheme.ACCENT, GameTheme.FONT_SIZE_SMALL)
 	_connect_btn.pressed.connect(_on_connect_pressed)
-	_server_box.add_child(_connect_btn)
+	row.add_child(_connect_btn)
 
-	_server_box.add_child(_spacer(6))
+	box.add_child(row)
+	return wrap
 
+
+func _build_server_page() -> void:
 	var list_head := HBoxContainer.new()
 	list_head.add_theme_constant_override("separation", 8)
 	var rooms_title := _section("房间列表")
@@ -264,11 +314,26 @@ func _build_server_page() -> void:
 	_server_box.add_child(list_head)
 
 	_room_list = ItemList.new()
-	_room_list.custom_minimum_size = Vector2(0, 170)
 	_room_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_room_list.item_activated.connect(_on_room_activated)
 	_room_list.item_selected.connect(func(_i: int): _update_join_btn())
 	_server_box.add_child(_room_list)
+
+	_offline_hint = GameTheme.label("未连接服务器：先填好右上角的地址和端口，点「连接」。\n也可以直接开一台本地服务器，连 127.0.0.1:8765。",
+			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_offline_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_server_box.add_child(_offline_hint)
+
+	_join_btn = GameTheme.make_button("加入房间", GameTheme.ACCENT2)
+	_join_btn.pressed.connect(_on_join_room)
+	_server_box.add_child(_join_btn)
+
+	## 建房表单一整块收起来：没连服务器时把它藏掉，左边只剩「连接」一条指路话。
+	_create_box = VBoxContainer.new()
+	_create_box.add_theme_constant_override("separation", 6)
+	_create_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_create_box.add_child(_spacer(4))
+	_create_box.add_child(_section("新建房间"))
 
 	## 建房时就把模式定下来，进房后房主随时还能改（见房间页那一排）。
 	var create_mode_row := HBoxContainer.new()
@@ -279,25 +344,46 @@ func _build_server_page() -> void:
 	create_mode_row.add_child(create_mode_title)
 	_create_mode_option = _make_mode_option(_create_mode,
 			func(i: int): _choose_create_mode(String(MODE_CHOICES[i].get("key", DEFAULT_MODE))))
+	_create_mode_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	create_mode_row.add_child(_create_mode_option)
 	_create_mode_row = create_mode_row
-	_server_box.add_child(create_mode_row)
+	_create_box.add_child(create_mode_row)
 
 	_room_name_edit = GameTheme.make_input("新房间名", "")
 	_room_name_edit.text_submitted.connect(func(_t: String): _on_create_room())
-	_server_box.add_child(_room_name_edit)
+	_create_box.add_child(_room_name_edit)
 
-	var btns := HBoxContainer.new()
-	btns.add_theme_constant_override("separation", 8)
-	_join_btn = GameTheme.make_button("加入房间", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
-	_join_btn.pressed.connect(_on_join_room)
-	btns.add_child(_join_btn)
-	_create_btn = GameTheme.make_button("创建房间", GameTheme.ACCENT, GameTheme.FONT_SIZE_SMALL)
+	## 公开 / 私人：勾上私人房就多出一行密码，不勾密码框直接收起来。
+	_create_private = CheckBox.new()
+	_create_private.text = "私人房（需要密码）"
+	_create_private.add_theme_font_size_override("font_size", GameTheme.FONT_SIZE_SMALL)
+	_create_private.toggled.connect(func(on: bool): _refresh_create_password_row())
+	_create_box.add_child(_create_private)
+
+	_create_password_row = HBoxContainer.new()
+	_create_password_row.add_theme_constant_override("separation", 6)
+	var pwd_title := GameTheme.label("密码", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	pwd_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_create_password_row.add_child(pwd_title)
+	_create_password_edit = GameTheme.make_input("进入房间要报的密码", "")
+	_create_password_edit.secret = true
+	_create_password_edit.max_length = 16
+	_create_password_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_create_password_edit.text_submitted.connect(func(_t: String): _on_create_room())
+	_create_password_row.add_child(_create_password_edit)
+	_create_password_row.visible = false
+	_create_box.add_child(_create_password_row)
+
+	_create_btn = GameTheme.make_button("创建房间", GameTheme.ACCENT)
 	_create_btn.pressed.connect(_on_create_room)
-	btns.add_child(_create_btn)
-	_server_box.add_child(btns)
+	_create_box.add_child(_create_btn)
+	_create_box.add_child(_spacer(4))
+	_server_box.add_child(_create_box)
 
-	var back := GameTheme.make_button("返回主菜单", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
+	var grow := Control.new()
+	grow.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_server_box.add_child(grow)
+	var back := GameTheme.make_button("返回主菜单", GameTheme.PANEL, GameTheme.FONT_SIZE_SMALL)
 	back.pressed.connect(_on_back_to_menu)
 	_server_box.add_child(back)
 
@@ -519,7 +605,9 @@ func _fill_rooms(msg: Dictionary) -> void:
 				int(info.get("seat_cap", 8))]
 		var watch := int(info.get("spectators", 0))
 		var watch_tag := ("　观战 %d" % watch) if watch > 0 else ""
-		var title := "%s　%s　%s　%s%s" % [String(info.get("room_name", "")),
+		## 带锁的房间在名字前戳一个锁：列表里不用点进去就该看得出这是私人房。
+		var lock_tag := "🔒 " if bool(info.get("locked", false)) else ""
+		var title := "%s%s　%s　%s　%s%s" % [lock_tag, String(info.get("room_name", "")),
 				mode_tag, seats, status, watch_tag]
 		## 只有还进得去的才让点：坐满且没开打、或刚打完正在重置的，点了也只会被
 		## 服务器驳回。对局中的房间不拦着——进去就是观战。
@@ -566,6 +654,9 @@ func _update_join_btn() -> void:
 	else:
 		_join_btn.text = "加入房间"
 		_join_btn.tooltip_text = "加入选中的房间"
+	if bool(info.get("locked", false)):
+		_join_btn.text += "（需密码）" if _join_btn.text.begins_with("加入") else ""
+		_join_btn.tooltip_text = "私人房间，进入要报密码"
 
 
 func _selected_room() -> String:
@@ -589,11 +680,34 @@ func _on_join_room() -> void:
 	_join_room_by_name(target)
 
 
-func _join_room_by_name(target: String) -> void:
+func _join_room_by_name(target: String, password := "") -> void:
 	if not Net.is_connected:
 		_toast_msg("请先连接服务器")
 		return
-	Net.send({"type": "join_room", "room_name": target, "player_name": _my_name()})
+	## 目标房带锁：先弹密码框，别把空密码发过去白吃一条服务器报错。
+	if password == "" and _room_is_locked(target):
+		_open_join_dialog(target)
+		return
+	Net.send({"type": "join_room", "room_name": target,
+			"player_name": _my_name(), "password": password})
+
+
+## 列表行里记着这一项的 info；按房名回溯比「拿选中索引」稳，
+## 因为弹窗回包时选中项可能已经变了。
+func _room_is_locked(target: String) -> bool:
+	for idx in _room_list.item_count:
+		if String(_room_list.get_item_metadata(idx)) == target:
+			var info: Dictionary = _room_rows.get(idx, {})
+			return bool(info.get("locked", false))
+	return false
+
+
+func _refresh_create_password_row() -> void:
+	if _create_password_row == null or _create_private == null:
+		return
+	_create_password_row.visible = _create_private.button_pressed
+	if not _create_private.button_pressed:
+		_create_password_edit.text = ""
 
 
 func _on_create_room() -> void:
@@ -604,8 +718,91 @@ func _on_create_room() -> void:
 	if room == "":
 		_toast_msg("请先填写房间名")
 		return
+	var private_room := _create_private != null and _create_private.button_pressed
+	var password := _create_password_edit.text.strip_edges() if _create_password_edit else ""
+	if private_room and password == "":
+		_toast_msg("私人房要设一个密码")
+		_create_password_edit.grab_focus()
+		return
 	Net.send({"type": "create_room", "name": room,
-			"player_name": _my_name(), "mode": _create_mode})
+			"player_name": _my_name(), "mode": _create_mode,
+			"public": not private_room, "password": password})
+
+
+## 密码弹窗：一层压暗 + 居中小面板。它不是 Window，桌面和全屏都能用，
+## 也不会像系统窗口那样在无头自检里弹出一个真窗口。
+func _build_join_dialog() -> void:
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.visible = false
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(layer)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.08, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+
+	var panel := _make_panel(380)
+	var box := _box_of(panel)
+	var title := GameTheme.label("私人房间", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
+	box.add_child(title)
+	var sub := GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.name = "JoinDialogSub"
+	box.add_child(sub)
+
+	_dialog_password = GameTheme.make_input("输入房间密码", "")
+	_dialog_password.secret = true
+	_dialog_password.max_length = 16
+	_dialog_password.text_submitted.connect(func(_t: String): _confirm_join())
+	box.add_child(_dialog_password)
+
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 8)
+	var cancel := GameTheme.make_button("取消", GameTheme.PANEL, GameTheme.FONT_SIZE_SMALL)
+	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel.pressed.connect(func(): _join_dialog.visible = false)
+	btns.add_child(cancel)
+	var enter := GameTheme.make_button("进入房间", GameTheme.ACCENT)
+	enter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	enter.pressed.connect(_confirm_join)
+	btns.add_child(enter)
+	box.add_child(btns)
+
+	center.add_child(panel)
+	_join_dialog = layer
+
+
+func _open_join_dialog(target: String) -> void:
+	_dialog_room = target
+	var sub := _join_dialog.find_child("JoinDialogSub", true, false) as Label
+	if sub != null:
+		sub.text = "「%s」设了密码，报对了才能进；观战也要密码。" % target
+	_dialog_password.text = ""
+	_join_dialog.visible = true
+	_dialog_password.grab_focus()
+
+
+func _confirm_join() -> void:
+	if _dialog_room == "":
+		return
+	var pwd := _dialog_password.text.strip_edges()
+	if pwd == "":
+		_toast_msg("请输入密码")
+		return
+	_join_dialog.visible = false
+	_join_room_by_name(_dialog_room, pwd)
+
+
+## 密码错了服务器会退回一条 bad_password：把弹窗再立起来，别让玩家猜。
+func _reopen_join_dialog() -> void:
+	if _dialog_room != "":
+		_open_join_dialog(_dialog_room)
 
 
 # ---------------------------------------------------------------------------
@@ -918,6 +1115,11 @@ func _on_net_message(msg: Dictionary) -> void:
 			if bool(msg.get("spectating", false)):
 				_start_spectate_table(msg)
 				return
+			if msg.has("locked"):
+				_room_locked = bool(msg.get("locked", false))
+			_dialog_room = ""
+			if _join_dialog != null:
+				_join_dialog.visible = false
 			_set_offers(msg.get("hero_choices"), msg)
 			## 断线重连时服务器还记得断线前选的是谁
 			_my_hero = String(msg.get("hero_name", ""))
@@ -985,6 +1187,9 @@ func _on_net_message(msg: Dictionary) -> void:
 		"error":
 			var err := String(msg.get("message", ""))
 			_toast_msg(err)
+			## 密码错了：把弹窗再立起来，玩家只需重输，不用从列表重选。
+			if String(msg.get("code", "")) == "bad_password":
+				_reopen_join_dialog()
 			## 服务器重启后房间没了、token 过期：重试也不会成功，别把玩家困在假重连里。
 			if err.contains("重连失败"):
 				_abort_reconnect(err)
@@ -1059,6 +1264,10 @@ func _enter_room() -> void:
 func _leave_room_local() -> void:
 	_in_room = false
 	_my_ready = false
+	_room_locked = false
+	_dialog_room = ""
+	if _join_dialog != null:
+		_join_dialog.visible = false
 	_room_mode = DEFAULT_MODE
 	_room_mode_seats = 0
 	_room_mode_min = 0
@@ -1087,7 +1296,16 @@ func _refresh_page() -> void:
 	_create_btn.visible = connected and not _in_room
 	_room_name_edit.visible = connected and not _in_room
 	_create_mode_row.visible = connected and not _in_room
-	_room_wrap.visible = _in_room
+	if _create_private != null:
+		_create_private.visible = connected and not _in_room
+	if _create_password_row != null:
+		_create_password_row.visible = (connected and not _in_room
+				and _create_private != null and _create_private.button_pressed)
+	_offline_hint.visible = not connected
+	_create_box.visible = connected and not _in_room
+	_room_empty.visible = not _in_room
+	_room_content.visible = _in_room
+	_room_wrap.visible = true
 	_room_mode_row.visible = _in_room
 	_ready_btn.visible = _in_room
 	_hero_row.visible = _in_room
@@ -1110,8 +1328,8 @@ func _refresh_page() -> void:
 func _refresh_room() -> void:
 	if not _in_room:
 		return
-	_room_title.text = "房间：%s　房主：%s%s" % [Net.room_name,
-			_display_name(Net.host_id),
+	_room_title.text = "房间：%s%s　房主：%s%s" % ["🔒 " if _room_locked else "",
+			Net.room_name, _display_name(Net.host_id),
 			"（你）" if Net.is_host else ""]
 	if _room_mode_caption != null:
 		_room_mode_caption.text = _room_mode_note()

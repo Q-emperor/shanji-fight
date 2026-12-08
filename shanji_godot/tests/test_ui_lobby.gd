@@ -245,9 +245,13 @@ func _check_room_list(lobby: Node) -> void:
 		{"room_name": "满座房", "mode": "team_open", "seats": 4, "seat_cap": 4,
 				"joinable": false, "watchable": false, "spectators": 0,
 				"status": "座位满了", "in_game": false, "takeover": []},
+		{"room_name": "私人房", "mode": "identity", "seats": 2, "seat_cap": 8,
+				"joinable": true, "watchable": false, "spectators": 0,
+				"status": "可加入", "in_game": false, "takeover": [],
+				"locked": true, "public": false},
 	]})
 	var list := lobby.get("_room_list") as ItemList
-	_eq("三间房都列出来", list.item_count, 3)
+	_eq("四间房都列出来", list.item_count, 4)
 	_eq("等人房点得动", list.is_item_disabled(0), false)
 	_eq("对局中的房也点得动（进去当观众）", list.is_item_disabled(1), false)
 	_eq("满座又没开打的点不动", list.is_item_disabled(2), true)
@@ -256,6 +260,10 @@ func _check_room_list(lobby: Node) -> void:
 	_eq("行上写着座位数", row1.contains("5/8"), true)
 	_eq("有人在看的要把人数报出来", row1.contains("观战 2"), true)
 	_eq("没人看就别挂个「观战 0」", list.get_item_text(0).contains("观战"), false)
+	_eq("私人房名字前戳个锁", list.get_item_text(3).begins_with("🔒"), true)
+	_eq("公开房没有锁", list.get_item_text(0).begins_with("🔒"), false)
+	_eq("锁房能被认出来", lobby.call("_room_is_locked", "私人房"), true)
+	_eq("公开房不被当成锁房", lobby.call("_room_is_locked", "等人房"), false)
 
 	var btn := lobby.get("_join_btn") as Button
 	list.select(0)
@@ -265,6 +273,10 @@ func _check_room_list(lobby: Node) -> void:
 	lobby.call("_update_join_btn")
 	_eq("对局中的房间改口叫「观战」", btn.text, "观战")
 	_eq("顺便说清进去是看不是坐", btn.tooltip_text.contains("接管"), true)
+	list.select(3)
+	lobby.call("_update_join_btn")
+	_eq("锁房按钮提醒要密码", btn.text.contains("需密码"), true)
+	_eq("锁房 tooltip 说清要报密码", btn.tooltip_text.contains("密码"), true)
 
 
 ## 对局中进来当观众：大厅不开准备页，直接挂一张只读桌面。

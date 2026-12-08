@@ -111,6 +111,10 @@ func _maybe_shot() -> void:
 		_show_hero_draft()
 	if args.has("--settings"):
 		_on_open_settings()
+	if args.has("--lobby"):
+		## 联机大厅截图：不连服务器也能看排版（列表区空着、状态条写「未连接」）。
+		_on_open_online()
+		await get_tree().create_timer(0.8).timeout
 	await get_tree().create_timer(1.2).timeout
 	var img := get_viewport().get_texture().get_image()
 	img.save_png("user://menu_shot.png")

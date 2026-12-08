@@ -74,6 +74,18 @@ def normalize_mode(raw) -> str:
     return MODE_KEYS.get(str(raw or DEFAULT_MODE).strip().lower(), DEFAULT_MODE)
 
 
+def bool_of(raw, default: bool = True) -> bool:
+    """建房报文里的布尔值：客户端发 true/false，也容忍 "0"/"false" 这类字符串。"""
+    if isinstance(raw, bool):
+        return raw
+    if raw is None:
+        return default
+    text = str(raw).strip().lower()
+    if text in ("", "0", "false", "no", "off"):
+        return False
+    return True
+
+
 def start_flags(mode: str, total: int) -> dict:
     """房间模式 + 人数 → 引擎开关，开始游戏的流程和测试都读这一份。
 
@@ -197,6 +209,10 @@ class Room:
         self.room_id = room_id
         self.room_name = room_name
         self.host_id = host_id
+        ## 房间可见性：公开房谁都能进；私人房在列表里带锁，进房要报密码。
+        ## 密码只用来把门，不参与任何加密——明文存在内存里，别当安全机制用。
+        self.public: bool = True
+        self.password: str = ""
         self.clients: dict[str, websockets.WebSocketServerProtocol] = {}
         self.client_names: dict[str, str] = {}
         ## 规则本体在宿主进程里，这里只揣着它下发的状态包：
@@ -367,6 +383,9 @@ class Room:
             "in_game": self.phase == "playing",
             "paused": self.paused,
             "announcement": self.announcement,
+            "public": self.public,
+            ## 只告诉列表「有没有锁」，密码本身绝不下发。
+            "locked": bool(self.password),
             "mode": self.mode,
             "mode_text": self.mode_text(),
             # 出牌时限（秒）：房主改过的值要能被后进房间的人看见
@@ -1052,11 +1071,26 @@ class GameServer:
                         player_name = "玩家"
                     ## 建房时写错模式不报错，归一到身份局；别名（team）落到对应的档。
                     mode = normalize_mode(message.get("mode", DEFAULT_MODE))
+                    ## 公开房不带锁；私人房必须设密码。只留 16 字：它把的是门，
+                    ## 不是加密层，真拿来存口令的人得失望了。
+                    public = bool_of(message.get("public", True))
+                    password = str(message.get("password", "")).strip()[:16]
+                    if public:
+                        password = ""
+                    elif not password:
+                        await self._send_to_ws(websocket, {
+                            "type": "error",
+                            "message": "私人房间需要设置密码（最多 16 字）",
+                            "code": "bad_password",
+                        })
+                        continue
                     player_id = str(uuid.uuid4())[:8]
                     room_id = uuid.uuid4().hex[:8]
 
                     room = Room(room_id, name, player_id)
                     room.mode = mode
+                    room.public = public
+                    room.password = password
                     ## 命令行 --timeout 给的是「新房子的默认时限」，
                     ## 房主之后随时能在房间里改，改完不再回头看启动参数。
                     room.prompt_seconds = self.human_timeout
@@ -1080,6 +1114,8 @@ class GameServer:
                         "host_id": player_id,
                         "is_host": True,
                         "announcement": "",
+                        "public": public,
+                        "locked": bool(password),
                         "mode": mode,
                         "mode_text": room.mode_text(),
                         "mode_seats": ROOM_MODES[mode]["seats"],
@@ -1127,6 +1163,8 @@ class GameServer:
                         "mode_min_seats": ROOM_MODES[room.mode]["min_seats"],
                         "prompt_seconds": room.prompt_seconds,
                         "token": token,
+                        "public": room.public,
+                        "locked": bool(room.password),
                     })
                     await room.broadcast({
                         "type": "player_reconnected",
@@ -1158,6 +1196,16 @@ class GameServer:
                         await self._send_to_ws(websocket, {
                             "type": "error",
                             "message": f"找不到房间 '{room_name}'",
+                        })
+                        continue
+
+                    ## 先过门再谈坐哪：牌桌上的事（满了、开打了）没必要让没密码的人知道。
+                    ## 观战也走这一道——私人房的意思就是「不报密码什么都看不见」。
+                    if room.password and str(message.get("password", "")) != room.password:
+                        await self._send_to_ws(websocket, {
+                            "type": "error",
+                            "code": "bad_password",
+                            "message": "房间密码不正确",
                         })
                         continue
 
@@ -1210,6 +1258,8 @@ class GameServer:
                         "host_id": room.host_id,
                         "is_host": player_id == room.host_id,
                         "announcement": room.announcement,
+                        "public": room.public,
+                        "locked": bool(room.password),
                         "mode": room.mode,
                         "mode_text": room.mode_text(),
                         "mode_seats": ROOM_MODES[room.mode]["seats"],
