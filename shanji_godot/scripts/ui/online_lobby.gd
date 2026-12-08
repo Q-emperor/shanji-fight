@@ -45,8 +45,6 @@ var _port_edit: LineEdit
 var _name_edit: LineEdit
 var _status_label: Label
 var _connect_btn: Button
-## wss：对接 HTTPS 隧道（sakurafrp HTTPS / Cloudflare Tunnel）时才需要勾。
-var _tls_check: CheckBox
 var _room_list: ItemList
 var _room_name_edit: LineEdit
 var _join_btn: Button
@@ -296,12 +294,6 @@ func _build_topbar() -> PanelContainer:
 	_name_edit.custom_minimum_size = Vector2(120, 0)
 	row.add_child(_name_edit)
 
-	_tls_check = CheckBox.new()
-	_tls_check.text = "wss"
-	_tls_check.tooltip_text = "连接 HTTPS 隧道（sakurafrp HTTPS / Cloudflare Tunnel）时勾选，端口通常填 443"
-	_tls_check.add_theme_font_size_override("font_size", GameTheme.FONT_SIZE_SMALL)
-	row.add_child(_tls_check)
-
 	_connect_btn = GameTheme.make_button("连接", GameTheme.ACCENT, GameTheme.FONT_SIZE_SMALL)
 	_connect_btn.pressed.connect(_on_connect_pressed)
 	row.add_child(_connect_btn)
@@ -519,7 +511,7 @@ func _on_connect_pressed() -> void:
 	var port := int(_port_edit.text) if _port_edit.text.is_valid_int() else Net.DEFAULT_PORT
 	_last_host = _host_edit.text.strip_edges()
 	_last_port = port
-	if not Net.connect_to_server(_last_host, port, _tls_check.button_pressed):
+	if not Net.connect_to_server(_last_host, port):
 		_toast_msg(Net.status_text)
 	_status_label.text = Net.status_text
 
@@ -571,7 +563,7 @@ func _retry_reconnect() -> void:
 	_status_label.text = "正在重连（第 %d 次）…" % _reconnect_tries
 	var host := _last_host if _last_host != "" else Net.DEFAULT_HOST
 	var port := _last_port if _last_port > 0 else Net.DEFAULT_PORT
-	if not Net.connect_to_server(host, port, Net.use_tls):
+	if not Net.connect_to_server(host, port):
 		_toast_msg(Net.status_text)
 
 
