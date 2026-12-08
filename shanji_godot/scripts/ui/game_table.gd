@@ -712,6 +712,8 @@ func _toggle_roster() -> void:
 	if _roster_scroll == null:
 		return
 	_roster_scroll.visible = not _roster_scroll.visible
+	## 名册一开一合，目标框的锚点就换了（行 ↔ 桌面座位牌），立刻重画一次。
+	_sync_mark_rects()
 	if _roster_btn != null:
 		_roster_btn.text = "收起名册" if _roster_scroll.visible else "展开名册"
 	## 名册展开时把左栏放宽：座位行里那条四格装备栏在 240 宽里会被挤断。
@@ -1008,13 +1010,7 @@ func _build_player_panel() -> Control:
 	scroll.add_child(list)
 	_player_rows["list"] = list
 
-	var tips := VBoxContainer.new()
-	tips.name = "ShortcutTips"
-	tips.add_theme_constant_override("separation", 2)
-	tips.add_child(GameTheme.label("快捷键", GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD))
-	for line in ["H · 提示", "空格 · 结束回合", "Esc · 关结算"]:
-		tips.add_child(GameTheme.label(line, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM))
-	box.add_child(tips)
+	## 快捷键不摆在这里了：牌位一长就会压到手牌条，快捷键写进设置页的说明。
 	return panel
 
 
@@ -2482,11 +2478,14 @@ func _sync_mark_rects() -> void:
 		return
 	var rects: Array = []
 	for pid in _mark_pids:
-		var row := _player_rows.get(pid) as Control
-		if row == null or row.size.x <= 1.0:
-			continue
-		rects.append(Rect2(_fx_local(row.global_position - Vector2(2, 2)),
-				row.size + Vector2(4, 4)))
+		## 名册收起时座位行是隐藏的（尺寸为 0），这时要把框画到桌面座位牌上；
+		## 两侧都露着就两边一起描，眼睛看哪儿都能确认点的是谁。
+		for ctl in [_player_rows.get(pid), _seat_badges.get(pid)]:
+			var c := ctl as Control
+			if c == null or c.size.x <= 1.0 or not c.is_visible_in_tree():
+				continue
+			rects.append(Rect2(_fx_local(c.global_position - Vector2(2, 2)),
+					c.size + Vector2(4, 4)))
 	_fx.set_marks(rects)
 
 
