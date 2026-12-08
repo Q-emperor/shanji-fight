@@ -19,19 +19,10 @@ const MENU_BG_DIM_DAY := Color(0.043, 0.063, 0.125, 0.32)
 ## min_bots 是人机数量下限：这套身份至少要几张座位才发得出来（连本人一起算），
 ## 不写就是 1 个起步。低于下限的人数引擎会直接转成大乱斗，所以列表里干脆不给。
 const MODES := [
-		{"key": "identity", "label": "身份局（5 人）", "bots": 4, "min_bots": 4, "fixed": false,
-				"hint": "主公 +1 体力上限，并由主公先动手。身份选完即公开。"
-						+ "身份局最少 4 个人才有身份可分，人机锁死在 4 个以上。"},
-		{"key": "team_open", "label": "2V2 明牌（4 人）", "bots": 3, "min_bots": 3, "fixed": true,
-				"hint": "四家身份全部翻开，每队一名主公、主公 +1 体力上限。"
-						+ "出牌顺序固定：一方主公 → 另一方主公 → 一方忠臣 → 另一方忠臣。"
-						+ "任一方主公阵亡，对局立刻结束。"},
-		{"key": "team_hidden", "label": "2V2 谜底（4 人）", "bots": 3, "min_bots": 3, "fixed": true,
-				"hint": "身份只对自己和队友翻开，对面两位谁是主公全靠自己读；"
-						+ "主公没有体力加成，从血珠上看不出来。出牌顺序随机。"
-						+ "任一方主公阵亡，对局立刻结束。"},
-		{"key": "brawl", "label": "大乱斗", "bots": 2, "fixed": false,
-				"hint": "没有身份，各打各的，最后活下来的那个人获胜。出牌顺序随机。"},
+		{"key": "identity", "label": "身份局（5 人）", "bots": 4, "min_bots": 4, "fixed": false},
+		{"key": "team_open", "label": "2V2 明牌（4 人）", "bots": 3, "min_bots": 3, "fixed": true},
+		{"key": "team_hidden", "label": "2V2 谜底（4 人）", "bots": 3, "min_bots": 3, "fixed": true},
+		{"key": "brawl", "label": "大乱斗", "bots": 2, "fixed": false},
 ]
 
 ## 人机数量上限：顶到 8 个（加本人最多 9 张座位，引擎上限 12），下限交给每个模式自己报。
@@ -44,7 +35,6 @@ var _difficulty := "normal"
 var _mode := "identity"
 var _mode_dropdown: OptionButton
 var _bot_dropdown: OptionButton
-var _mode_hint: Label
 var _lobby: Node
 var _draft: HeroDraft
 var _settings: SettingsHub
@@ -258,10 +248,6 @@ func _build_ui() -> void:
 			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	hero_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form.add_child(_field("选将", hero_note))
-	_mode_hint = GameTheme.label(_mode_hint_text(), GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	_mode_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_mode_hint.custom_minimum_size = Vector2(420, 0)
-	form.add_child(_mode_hint)
 
 	form.add_child(_spacer(6))
 
@@ -346,41 +332,44 @@ func _build_grand_modes() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(_grand_card("纸上谈兵", "身份局 · 2V2 · 大乱斗", "三国杀规则框架下的全部玩法", _on_grand_paper))
-	row.add_child(_grand_card("筹备中", "第二个大模式", "先留一个入口，以后开放", Callable()))
-	row.add_child(_grand_card("筹备中", "第三个大模式", "先留一个入口，以后开放", Callable()))
+	row.add_child(_grand_card("纸上谈兵", "身份局 · 2V2 · 大乱斗", "三国杀规则框架下的全部玩法", Callable()))
+	row.add_child(_grand_card("筹备中", "", "先留一个入口，以后开放", Callable(), false))
+	row.add_child(_grand_card("筹备中", "", "先留一个入口，以后开放", Callable(), false))
 	return row
 
 
 ## 一格大模式：上面是可点的标题按钮，下面一行小字说明。
 ## 没有 open 回调的格子直接禁用——玩家看得到「这里以后有个大模式」，
 ## 但点不进去，也不该让它的样式看起来和能用的一样。
-func _grand_card(title: String, note: String, tip: String, on_open: Callable) -> Control:
+func _grand_card(title: String, note: String, tip: String, on_open: Callable,
+		enabled := true) -> Control:
 	var col := VBoxContainer.new()
 	col.custom_minimum_size = Vector2(176, 0)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 4)
 
-	var active := on_open.is_valid()
-	var btn := GameTheme.make_button(title, GameTheme.CARD_BG if active else GameTheme.PANEL, 17)
+	var btn := GameTheme.make_button(title, GameTheme.CARD_BG if enabled else GameTheme.PANEL, 17)
 	btn.custom_minimum_size = Vector2(0, 46)
 	btn.tooltip_text = tip
-	if active:
+	if enabled:
 		## 当前大模式：底色深一档 + 金边 + 金字，和设置里的选中页签同一套语义。
 		## 不借「开始单人游戏」那颗绿底：同一个颜色摆两处，玩家会以为大模式本身能开局。
 		_ring(btn, GameTheme.GOLD)
 		btn.add_theme_color_override("font_color", GameTheme.GOLD)
 		btn.add_theme_color_override("font_hover_color", GameTheme.GOLD.lightened(0.18))
 		btn.add_theme_color_override("font_pressed_color", GameTheme.GOLD)
-		btn.pressed.connect(on_open)
+		if on_open.is_valid():
+			btn.pressed.connect(on_open)
 	else:
 		btn.disabled = true
 	col.add_child(btn)
 
-	var lbl := GameTheme.label(note, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(lbl)
+	## 备注留空的格子（比如还没开放的占位）就不再挂一行空标签。
+	if note != "":
+		var lbl := GameTheme.label(note, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(lbl)
 	return col
 
 
@@ -396,10 +385,6 @@ func _ring(btn: Button, color: Color) -> void:
 		btn.add_theme_stylebox_override(state, ringed)
 
 
-## 点「纸上谈兵」本身：把当前大模式说清楚，下面是这套规则里的具体玩法。
-func _on_grand_paper() -> void:
-	if _mode_hint != null:
-		_mode_hint.text = "纸上谈兵：三国杀规则框架下的身份局 / 2V2 / 大乱斗，下面选具体玩法。"
 
 
 func _field(caption: String, ctrl: Control) -> HBoxContainer:
@@ -433,7 +418,7 @@ func _make_bot_option() -> OptionButton:
 func _make_difficulty_option() -> OptionButton:
 	var opt := OptionButton.new()
 	opt.custom_minimum_size = Vector2(0, 36)
-	var names := ["简单（会放水）", "普通（老手）", "困难（难缠）"]
+	var names := ["简单", "普通", "困难"]
 	var keys := ["easy", "normal", "hard"]
 	for i in names.size():
 		opt.add_item(names[i], i)
@@ -484,8 +469,6 @@ func _select_mode(raw: String) -> void:
 	if picked != "":
 		_mode = picked
 	_bot_count = int(MODES[_mode_index()].get("bots", _bot_count))
-	if _mode_hint != null:
-		_mode_hint.text = _mode_hint_text()
 	_sync_bot_option()
 	if _mode_dropdown != null:
 		_mode_dropdown.select(_mode_index())
@@ -498,8 +481,6 @@ func _mode_index() -> int:
 	return 0
 
 
-func _mode_hint_text() -> String:
-	return String(MODES[_mode_index()].get("hint", ""))
 
 
 ## 数量框归当前模式管：低于下限的选项根本不出现在列表里，而不是摆在下面

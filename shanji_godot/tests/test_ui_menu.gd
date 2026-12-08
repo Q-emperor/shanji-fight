@@ -234,9 +234,8 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("大模式：空位都点不进去", all_disabled, true)
 	if paper != null:
 		paper.pressed.emit()
-	_eq("点纸上谈兵会讲清它是什么",
-			String((menu.get("_mode_hint") as Label).text).contains("纸上谈兵"), true)
-	_eq("大模式不改变具体玩法", String(menu.get("_mode")), "identity")
+	_eq("点当前大模式不改变具体玩法", String(menu.get("_mode")), "identity")
+	_eq("玩法说明行已移除", menu.get("_mode_hint"), null)
 
 
 ## 模式改了，数量框该锁的锁、该回默认值的回、该抬的下限抬，提示行跟着换。
@@ -248,20 +247,12 @@ func _check_mode_wiring(menu: Node) -> void:
 	_eq("2V2 机器人数量", int(menu.get("_bot_count")), 3)
 	_eq("2V2 锁死数量框", bool(bots.disabled), true)
 	_eq("2V2 数量框也从 3 个起", int(bots.get_item_id(0)), 3)
-	var open_hint := String((menu.get("_mode_hint") as Label).text)
-	_eq("明牌提示讲到主公加成", open_hint.contains("+1 体力上限"), true)
-	_eq("明牌提示讲到身份全开", open_hint.contains("身份全部翻开"), true)
-	_eq("明牌提示讲到出牌顺序", open_hint.contains("出牌顺序固定：一方主公 → 另一方主公"), true)
 	_eq("下拉框选中明牌", int((menu.get("_mode_dropdown") as OptionButton).selected), 1)
 
 	menu.call("_select_mode", "谜底")
 	_eq("谜底模式 key", String(menu.get("_mode")), "team_hidden")
 	_eq("谜底机器人数量", int(menu.get("_bot_count")), 3)
 	_eq("谜底同样锁死数量框", bool((menu.get("_bot_dropdown") as OptionButton).disabled), true)
-	var hidden_hint := String((menu.get("_mode_hint") as Label).text)
-	_eq("谜底提示讲到身份不公开", hidden_hint.contains("全靠自己读"), true)
-	_eq("谜底提示讲到主公没有加成", hidden_hint.contains("没有体力加成"), true)
-	_eq("谜底提示讲到顺序随机", hidden_hint.contains("出牌顺序随机"), true)
 	_eq("下拉框选中谜底", int((menu.get("_mode_dropdown") as OptionButton).selected), 2)
 
 	menu.call("_select_mode", "身份局")
@@ -269,15 +260,11 @@ func _check_mode_wiring(menu: Node) -> void:
 	_eq("身份局机器人数量", int(menu.get("_bot_count")), 4)
 	_eq("身份局放开数量框", bool(bots.disabled), false)
 	_eq("下拉框选中身份局", int((menu.get("_mode_dropdown") as OptionButton).selected), 0)
-	_eq("身份局提示讲到主公先手",
-			String((menu.get("_mode_hint") as Label).text).contains("由主公先动手"), true)
 
 	## 身份局人机锁死在 4 个以上：引擎那边 4 个人就发得出身份，但单机这一档
 	## 给的是标准 5 人局，低于 4 个的选项根本不该摆在数量框里。
 	_eq("身份局数量框只给 4~8", bots.get_item_count(), 5)
 	_eq("身份局数量框第一个是 4 个", int(bots.get_item_id(0)), 4)
-	_eq("身份局提示讲到人机锁死 4 个以上",
-			String((menu.get("_mode_hint") as Label).text).contains("人机锁死在 4 个以上"), true)
 
 	## 值被压到下限以下（比如 --bots 2）时，sync 要把它抬回 4 并把选中项跟着挪过去。
 	menu.set("_bot_count", 1)
@@ -293,8 +280,6 @@ func _check_mode_wiring(menu: Node) -> void:
 	menu.call("_select_mode", "brawl")
 	_eq("大乱斗回到默认数量", int(menu.get("_bot_count")), 2)
 	_eq("下拉框选中大乱斗", int((menu.get("_mode_dropdown") as OptionButton).selected), 3)
-	_eq("大乱斗提示讲到顺序随机",
-			String((menu.get("_mode_hint") as Label).text).contains("出牌顺序随机"), true)
 	## 大乱斗没有身份可发，人数门槛不存在，下限仍是 1 个。
 	_eq("大乱斗数量框仍从 1 个起", int(bots.get_item_id(0)), 1)
 	_eq("大乱斗数量框给满 1~8", bots.get_item_count(), 8)
@@ -303,6 +288,12 @@ func _check_mode_wiring(menu: Node) -> void:
 	menu.call("_select_mode", "不存在")
 	_eq("未知写法保持当前模式", String(menu.get("_mode")), "brawl")
 
+	## 难度下拉只有三档裸名字，不带括号说明。
+	var diff_opt := menu.call("_make_difficulty_option") as OptionButton
+	_eq("难度下拉三档", diff_opt.get_item_count(), 3)
+	_eq("难度第一项是简单", diff_opt.get_item_text(0), "简单")
+	_eq("难度第二项是普通", diff_opt.get_item_text(1), "普通")
+	_eq("难度第三项是困难", diff_opt.get_item_text(2), "困难")
 
 ## 下限那一档真开一局：身份局人机锁死在 4 个起步（连本人 5 人），
 ## 必须是货真价实的身份局，不能是引擎按「不足 4 人」退回来的大乱斗。
