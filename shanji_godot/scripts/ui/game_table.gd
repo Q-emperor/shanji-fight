@@ -402,14 +402,16 @@ func _build_layout() -> void:
 	main.add_child(own)
 
 	## ④ 游戏日志：常驻右下，固定大小时可滚动。挪到手的上方，免得压住牌。
+	## 挂在桌布下面而不是 main 下：座位牌是后建的，会画在它上面——
+	## 十人局坐在右下角那位不能被日志整个盖住，宁可日志被牌压一角。
 	var log_panel := _build_log_panel()
 	log_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	log_panel.offset_left = -352
-	log_panel.offset_top = -520
+	log_panel.offset_left = -336
+	log_panel.offset_top = -488
 	log_panel.offset_right = -8
-	log_panel.offset_bottom = -272
+	log_panel.offset_bottom = -264
 	_log_panel = log_panel
-	main.add_child(log_panel)
+	board.add_child(log_panel)
 
 	# 特效层最后加入：盖住整块桌面，但忽略鼠标，不参与任何布局。
 	_fx = FxLayer.new()
@@ -1504,7 +1506,11 @@ func _layout_seat_badges() -> void:
 				bw = minf(bw, absf(d.x) - 4.0)
 		bw = maxf(bw, 76.0)
 
-	_place_badge(player_id, center + Vector2(0.0, ry), bw, bh)
+	## 自己那块牌位不压在桌面下沿了：手牌条是浮层、挡住了它。
+	## 改成骑在手牌条正上方，血珠和手牌数随时看得见。
+	var hand_h := maxf(_hand_panel.size.y, 140.0) if _hand_panel != null else 140.0
+	var own_y := area.y - hand_h - bh * 0.5 - 10.0
+	_place_badge(player_id, Vector2(center.x, own_y), bw, bh)
 	for i in k:
 		_place_badge(others[i], spots[i], bw, bh)
 	_layout_strips(center, bw, bh)

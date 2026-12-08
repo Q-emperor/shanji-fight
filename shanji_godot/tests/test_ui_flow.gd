@@ -1679,11 +1679,15 @@ func _check_seat_arc() -> void:
 
 	var mid := area.size.x / 2.0
 	var mine: Vector2 = centers[HUMAN]
-	if absf(mine.x - mid) > 2.0 or mine.y < area.size.y * 0.55:
-		_fails.append("自己的座位牌不在桌面下沿正中：%s" % mine)
+	## 自己的牌位不再压在桌面下沿（手牌条浮上来会盖住），改成骑在手牌条正上方。
+	var hand_panel := table.get("_hand_panel") as Control
+	var hand_h := hand_panel.size.y if hand_panel != null else 140.0
+	var want_y := area.size.y - maxf(hand_h, 140.0) - 41.0
+	if absf(mine.x - mid) > 2.0 or absf(mine.y - want_y) > 44.0:
+		_fails.append("自己的座位牌应钉在手牌条上方正中：%s（期望 y≈%.0f）" % [mine, want_y])
 
 	## 顺时针一家家往左：右手边的下家最靠右，一路 x 递减到左手边的上家。
-	## 我自己那张钉在下沿正中，不在这条单调序列里，从第一家开始比。
+	## 我自己那张钉在手牌条上方正中，不在这条单调序列里，从第一家开始比。
 	var prev_x := 0.0
 	for step in range(1, n):
 		var at: Vector2 = centers[str(order[(me_idx + step) % n])]

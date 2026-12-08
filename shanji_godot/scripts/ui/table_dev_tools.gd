@@ -60,6 +60,9 @@ func screenshot() -> void:
 	if OS.get_cmdline_user_args().has("--info"):
 		info_float()
 		await t.get_tree().create_timer(0.3).timeout
+	## 截图前把鼠标挪到角落：窗口里留着真实光标时，悬停牌义浮层会盖住牌桌，截出来不干净。
+	t.get_viewport().warp_mouse(Vector2(4, 4))
+	await t.get_tree().create_timer(0.25).timeout
 	var img: Image = t.get_viewport().get_texture().get_image()
 	img.save_png("user://table_shot.png")
 	print("截图已存 ", OS.get_user_data_dir(), "/table_shot.png")
