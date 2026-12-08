@@ -240,6 +240,10 @@ func _check_grand_modes(menu: Node) -> void:
 
 ## 模式改了，数量框该锁的锁、该回默认值的回、该抬的下限抬，提示行跟着换。
 ## 2V2 现在有明牌/谜底两档，两档的说明必须各说各的：玩家选的就是那点差别。
+func bots_tip(menu: Node) -> String:
+	return String((menu.get("_mode_dropdown") as OptionButton).tooltip_text)
+
+
 func _check_mode_wiring(menu: Node) -> void:
 	var bots := menu.get("_bot_dropdown") as OptionButton
 	menu.call("_select_mode", "2v2")
@@ -248,18 +252,25 @@ func _check_mode_wiring(menu: Node) -> void:
 	_eq("2V2 锁死数量框", bool(bots.disabled), true)
 	_eq("2V2 数量框也从 3 个起", int(bots.get_item_id(0)), 3)
 	_eq("下拉框选中明牌", int((menu.get("_mode_dropdown") as OptionButton).selected), 1)
+	_eq("明牌说明挂在悬停提示上",
+			String(bots_tip(menu)).contains("身份全部翻开"), true)
 
 	menu.call("_select_mode", "谜底")
 	_eq("谜底模式 key", String(menu.get("_mode")), "team_hidden")
 	_eq("谜底机器人数量", int(menu.get("_bot_count")), 3)
 	_eq("谜底同样锁死数量框", bool((menu.get("_bot_dropdown") as OptionButton).disabled), true)
 	_eq("下拉框选中谜底", int((menu.get("_mode_dropdown") as OptionButton).selected), 2)
+	_eq("谜底说明挂在悬停提示上",
+			String(bots_tip(menu)).contains("全靠自己读"), true)
 
 	menu.call("_select_mode", "身份局")
 	_eq("身份局模式 key", String(menu.get("_mode")), "identity")
 	_eq("身份局机器人数量", int(menu.get("_bot_count")), 4)
 	_eq("身份局放开数量框", bool(bots.disabled), false)
 	_eq("下拉框选中身份局", int((menu.get("_mode_dropdown") as OptionButton).selected), 0)
+	_eq("身份局说明挂在悬停提示上",
+			String(bots_tip(menu)).contains("由主公先动手"), true)
+	_eq("说明不占版面（没有说明标签）", menu.get("_mode_hint"), null)
 
 	## 身份局人机锁死在 4 个以上：引擎那边 4 个人就发得出身份，但单机这一档
 	## 给的是标准 5 人局，低于 4 个的选项根本不该摆在数量框里。
@@ -283,6 +294,8 @@ func _check_mode_wiring(menu: Node) -> void:
 	## 大乱斗没有身份可发，人数门槛不存在，下限仍是 1 个。
 	_eq("大乱斗数量框仍从 1 个起", int(bots.get_item_id(0)), 1)
 	_eq("大乱斗数量框给满 1~8", bots.get_item_count(), 8)
+	_eq("大乱斗说明挂在悬停提示上",
+			String(bots_tip(menu)).contains("出牌顺序随机"), true)
 
 	## 认不出来的写法不该把模式搞坏。
 	menu.call("_select_mode", "不存在")

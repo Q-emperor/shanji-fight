@@ -19,10 +19,19 @@ const MENU_BG_DIM_DAY := Color(0.043, 0.063, 0.125, 0.32)
 ## min_bots 是人机数量下限：这套身份至少要几张座位才发得出来（连本人一起算），
 ## 不写就是 1 个起步。低于下限的人数引擎会直接转成大乱斗，所以列表里干脆不给。
 const MODES := [
-		{"key": "identity", "label": "身份局（5 人）", "bots": 4, "min_bots": 4, "fixed": false},
-		{"key": "team_open", "label": "2V2 明牌（4 人）", "bots": 3, "min_bots": 3, "fixed": true},
-		{"key": "team_hidden", "label": "2V2 谜底（4 人）", "bots": 3, "min_bots": 3, "fixed": true},
-		{"key": "brawl", "label": "大乱斗", "bots": 2, "fixed": false},
+		{"key": "identity", "label": "身份局（5 人）", "bots": 4, "min_bots": 4, "fixed": false,
+				"hint": "主公 +1 体力上限，并由主公先动手，身份选完即公开。"
+						+ "身份局最少 4 个人才有身份可分，人机锁死在 4 个以上。"},
+		{"key": "team_open", "label": "2V2 明牌（4 人）", "bots": 3, "min_bots": 3, "fixed": true,
+				"hint": "四家身份全部翻开，每队一名主公、主公 +1 体力上限。"
+						+ "出牌顺序固定：一方主公 → 另一方主公 → 一方忠臣 → 另一方忠臣。"
+						+ "任一方主公阵亡，对局立刻结束。"},
+		{"key": "team_hidden", "label": "2V2 谜底（4 人）", "bots": 3, "min_bots": 3, "fixed": true,
+				"hint": "身份只对自己和队友翻开，对面两位谁是主公全靠自己读；"
+						+ "主公没有体力加成，从血珠上看不出来。出牌顺序随机。"
+						+ "任一方主公阵亡，对局立刻结束。"},
+		{"key": "brawl", "label": "大乱斗", "bots": 2, "fixed": false,
+				"hint": "没有身份，各打各的，最后活下来的那个人获胜。出牌顺序随机。"},
 ]
 
 ## 人机数量上限：顶到 8 个（加本人最多 9 张座位，引擎上限 12），下限交给每个模式自己报。
@@ -439,6 +448,7 @@ func _make_mode_option() -> OptionButton:
 			opt.selected = i
 	if opt.selected < 0:
 		opt.selected = 0
+	opt.tooltip_text = _mode_hint_text()
 	opt.item_selected.connect(func(i: int): _select_mode(String(MODES[i].get("key", "identity"))))
 	_mode_dropdown = opt
 	_sync_bot_option()
@@ -472,6 +482,12 @@ func _select_mode(raw: String) -> void:
 	_sync_bot_option()
 	if _mode_dropdown != null:
 		_mode_dropdown.select(_mode_index())
+		_mode_dropdown.tooltip_text = _mode_hint_text()
+
+
+## 玩法说明只走悬停提示：主菜单不摆大段文字，鼠标停在下拉上才展开。
+func _mode_hint_text() -> String:
+	return String(MODES[_mode_index()].get("hint", ""))
 
 
 func _mode_index() -> int:
@@ -479,8 +495,6 @@ func _mode_index() -> int:
 		if String(MODES[i].get("key", "")) == _mode:
 			return i
 	return 0
-
-
 
 
 ## 数量框归当前模式管：低于下限的选项根本不出现在列表里，而不是摆在下面
