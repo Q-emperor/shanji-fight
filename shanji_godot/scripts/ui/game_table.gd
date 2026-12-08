@@ -1610,11 +1610,40 @@ func _place_badge(pid: String, at: Vector2, bw: float, bh: float) -> void:
 	## 尺寸先钉死再定位：牌子跟着名字长，一圈的位置就全歪了。
 	badge.fit(bw, bh)
 	var pos := at - Vector2(bw, bh) / 2.0
+	## 左上那块「自己」的牌位是浮层，人数一多会和左家撞上：
+	## 先往上让，让不出去再往右挪，保证这张牌不会被整块吃掉。
+	if pid != player_id and _own_hero_box != null and _own_hero_box.is_visible_in_tree():
+		var mine := Rect2(_own_hero_box.global_position - _table_area.global_position,
+				_own_hero_box.size)
+		var rect := Rect2(pos, Vector2(bw, bh))
+		if mine.intersects(rect):
+			## 让位顺序：先往上，看到别的座位牌就再往右，两边都塞不下就维持原位。
+			var up := mine.position.y - bh - 4.0
+			if up >= 2.0 and not _rect_hits_badge(Rect2(Vector2(pos.x, up), Vector2(bw, bh)), pid):
+				pos.y = up
+				rect = Rect2(pos, Vector2(bw, bh))
+			if mine.intersects(rect):
+				var right := mine.position.x + mine.size.x + 4.0
+				if not _rect_hits_badge(Rect2(Vector2(right, pos.y), Vector2(bw, bh)), pid):
+					pos.x = right
 	## 压出界的那一截会被 TableArea 裁掉，宁可整块往里收进桌布。
 	pos.x = clampf(pos.x, 2.0, _table_area.size.x - bw - 2.0)
 	pos.y = clampf(pos.y, 2.0, _table_area.size.y - bh - 2.0)
 	badge.position = pos
 	badge.size = Vector2(bw, bh)
+
+
+## 这块矩形会不会压到别的座位牌（自己不算）。布局挪位时用来判断「让到这儿行不行」。
+func _rect_hits_badge(rect: Rect2, except_pid: String) -> bool:
+	for key in _seat_badges.keys():
+		if str(key) == except_pid:
+			continue
+		var b := _seat_badges[key] as SeatBadge
+		if b == null or b.size.x <= 1.0:
+			continue
+		if Rect2(b.position, b.size).grow(2.0).intersects(rect):
+			return true
+	return false
 
 
 func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) -> void:
