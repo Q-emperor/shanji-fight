@@ -281,8 +281,8 @@ func attack_convert_skill(player: PlayerState, card: Dictionary, tag: String) ->
 		return "武圣"
 	if player.hero_name == "赵云":
 		return "龙胆"
-	if player.hero_name == "神·薛祺畅":
-		return "全能的神"
+	## 神·薛祺畅的梅花当肘是「神模式」手动开的，不在这里自动转——
+	## 否则模式关着，手里的梅花锦囊也会被吃成肘，决斗/跑操都打不出去。
 	return ""
 
 

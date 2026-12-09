@@ -16,6 +16,7 @@ func _init() -> void:
 	_test_yuxin()
 	_test_shen_mode()
 	_test_spade_nullify()
+	_test_club_trick_not_auto_attack()
 	_test_quanneng_optional()
 	if _fails == 0:
 		print("==== custom heroes: 0 failures ====")
@@ -210,3 +211,19 @@ func _test_spade_nullify() -> void:
 	var other: Dictionary = _card(42, CARD.Suit.SPADES, 8, 2, 0, "跑操")
 	_check(not eng._can_use_as_nullification(eng.players["p1"], other),
 			"别的武将黑桃不能当无懈")
+
+
+func _test_club_trick_not_auto_attack() -> void:
+	## 神模式关着：梅花【垫脚】必须还是锦囊，不能被当成【肘】。
+	var eng = _make(["神·薛祺畅", "刘备"])
+	var xue = eng.players["p0"]
+	eng.phase = ENGINE.GamePhase.PLAYING
+	eng.current_player_id = "p0"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	xue.hand_cards = [_card(51, CARD.Suit.CLUBS, 6, 2, 0, "垫脚")]
+	var liu = eng.players["p1"]
+	liu.hand_cards.clear()
+	var trick_targets: Array[String] = ["p1"]
+	var r: Dictionary = eng.play_card("p0", 51, trick_targets, "")
+	_check(bool(r.get("success", false)), "梅花锦囊按原牌打出（%s）" % r.get("message", ""))
+	_check(xue.attack_used == 0, "打锦囊不占出肘次数")
