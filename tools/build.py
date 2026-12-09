@@ -208,6 +208,49 @@ def make_server_zip(version: str) -> Path:
     return zip_path
 
 
+def make_friend_zip(version: str) -> Path:
+    """朋友版：只要客户端 exe + pck，不带服务器。
+    历史版本里留一份带版本号的 zip；桌面上固定用「山鸡杀朋友版」文件夹，
+    每次出包整目录替换，发人时直接把文件夹压缩发出去即可。
+    """
+    out_dir = ARCHIVE / version
+    out_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = out_dir / ("山鸡杀%s朋友版.zip" % version)
+    parts = [DIST / "山鸡杀.exe", DIST / "山鸡杀.pck"]
+    for part in parts:
+        if not part.exists():
+            raise SystemExit("打朋友版前缺东西：%s" % part)
+    note = chr(10).join([
+        "# 山鸡杀 %s · 朋友版（单机）" % version,
+        "",
+        "- 运行：双击 山鸡杀.exe，不需要安装；两个文件必须留在同一个文件夹。",
+        "- 内容：单机（身份局 / 2V2 / 大乱斗 + 机器人），不含联机服务器。",
+        "- 设置 → 角色图鉴 可以查每个武将的技能。",
+        "- pck 校验（sha256 前 16 位）：%s" % sha256(PCK),
+        "",
+    ])
+    note_path = out_dir / ("朋友版说明%s.txt" % version)
+    note_path.write_text(note, encoding="utf-8")
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for part in parts:
+            z.write(part, arcname=part.name)
+        z.write(note_path, arcname="朋友版说明.txt")
+    print("朋友版 zip：%s (%d 字节)" % (zip_path, zip_path.stat().st_size))
+
+    ## 桌面上固定一份解压好的文件夹，出包即替换，省得每次手动解压。
+    desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+    if desktop.is_dir():
+        target = desktop / "山鸡杀朋友版"
+        if target.exists():
+            shutil.rmtree(target)
+        target.mkdir(parents=True)
+        for part in parts:
+            shutil.copyfile(part, target / part.name)
+        (target / "玩法说明.txt").write_text(note, encoding="utf-8")
+        print("桌面朋友版已替换：%s" % target)
+    return zip_path
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="山鸡杀一键打包/同步")
     ap.add_argument("--skip-gate", action="store_true", help="跳过全量自检（只建议临时出包时用）")
@@ -236,6 +279,7 @@ def main() -> int:
         print("== 发布包 ==")
         make_zip(version)
         make_server_zip(version)
+        make_friend_zip(version)
     print("完成：%s，dist/ 三件套已同步" % version)
     return 0
 
