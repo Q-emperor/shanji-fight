@@ -99,7 +99,8 @@ func _can_use_as_attack(player: PlayerState, card: Dictionary) -> bool:
 	if player.hero_name == "关羽" and e.card_color(card) == "red":
 		return true
 	## 神·薛祺畅【全能的神】：梅花牌均能当【肘】。
-	if player.hero_name == "神·薛祺畅" and int(card.get("suit", -1)) == CardData.Suit.CLUBS:
+	if player.hero_name == "神·薛祺畅" and e.shen_mode \
+			and int(card.get("suit", -1)) == CardData.Suit.CLUBS:
 		return true
 	return false
 
@@ -122,7 +123,7 @@ func _peach_convert_tag(player: PlayerState, card: Dictionary, tag: String) -> S
 	## 本身就是大台北、或者场上有真大台北时按原牌结算，不抢牌面。
 	if tag == "peach" or tag == "attack" or tag == "dodge":
 		return ""
-	if player.hero_name != "神·薛祺畅":
+	if player.hero_name != "神·薛祺畅" or not e.shen_mode:
 		return ""
 	if player.hp >= player.max_hp:
 		return ""
@@ -139,7 +140,8 @@ func _can_use_as_dodge(player: PlayerState, card: Dictionary) -> bool:
 	if tag == "attack" and player.hero_name == "赵云":
 		return true
 	## 神·薛祺畅【全能的神】：方片牌均能当【闪】。
-	if player.hero_name == "神·薛祺畅" and int(card.get("suit", -1)) == CardData.Suit.DIAMONDS:
+	if player.hero_name == "神·薛祺畅" and e.shen_mode \
+			and int(card.get("suit", -1)) == CardData.Suit.DIAMONDS:
 		return true
 	return false
 

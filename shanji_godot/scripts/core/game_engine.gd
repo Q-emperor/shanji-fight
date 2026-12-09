@@ -789,11 +789,20 @@ func _holds_peach(pid: String) -> bool:
 	return _damage._holds_peach(pid)
 
 
+## 神模式开关：全能的神（四色转换）只在玩家手动开启后生效。
+## 引擎自己不弹按钮——开着才算，是为了让「关模式」真的能退回普通出牌。
+var shen_mode := false
+
+
+func set_shen_mode(on: bool) -> void:
+	shen_mode = on
+
+
 ## 【全能的神】黑桃牌当【无懈可击】：无懈询问链与 respond_nullify 都走这一道门。
 func _can_use_as_nullification(player: PlayerState, card: Dictionary) -> bool:
 	if card_tag(card) == "nullification":
 		return true
-	if player == null or player.hero_name != "神·薛祺畅":
+	if player == null or player.hero_name != "神·薛祺畅" or not shen_mode:
 		return false
 	return int(card.get("suit", -1)) == CardData.Suit.SPADES
 
@@ -803,7 +812,7 @@ func _is_peach_card(player: PlayerState, card: Dictionary) -> bool:
 	## 求桃队列和 respond_peach 都走这一处，别让两边的判定互相对不上。
 	if card_tag(card) == "peach":
 		return true
-	return player != null and player.hero_name == "神·薛祺畅" \
+	return player != null and player.hero_name == "神·薛祺畅" and shen_mode \
 			and int(card.get("suit", -1)) == CardData.Suit.HEARTS
 
 

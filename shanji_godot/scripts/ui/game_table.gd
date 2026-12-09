@@ -3425,6 +3425,10 @@ func _display_name(pid: String) -> String:
 
 func _toggle_shen_mode() -> void:
 	_shen_mode = not _shen_mode
+	## 规则侧也认这个开关：关掉之后红桃/梅花/方片/黑桃都不再被当成对应牌，
+	## 响应链（求桃、无懈、闪）也跟着退回原牌面。
+	if engine != null:
+		engine.set_shen_mode(_shen_mode)
 	_shen_as = ""
 	if _shen_btn != null:
 		_shen_btn.text = "神模式 ON" if _shen_mode else "神模式"

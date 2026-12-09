@@ -14,6 +14,7 @@ func _init() -> void:
 	_test_wang_yi()
 	_test_bingwang()
 	_test_conversion()
+	_test_shen_gate()
 	_test_yuxin()
 	_test_shen_mode()
 	_test_spade_nullify()
@@ -117,6 +118,7 @@ func _test_bingwang() -> void:
 
 func _test_conversion() -> void:
 	var eng = _make(["神·薛祺畅", "刘备"])
+	eng.shen_mode = true
 	var xue = eng.players["p0"]
 	_check(eng._can_use_as_attack(xue, _card(10, CARD.Suit.CLUBS, 5, 0, 0, "肘")), "梅花当肘")
 	_check(eng._can_use_as_dodge(xue, _card(11, CARD.Suit.DIAMONDS, 5, 0, 1, "闪")), "方片当闪")
@@ -158,6 +160,7 @@ func _test_yuxin() -> void:
 func _test_quanneng_optional() -> void:
 	## 全能的神是可选技：不传 use_as 时，红桃装备/锦囊必须按原牌生效。
 	var eng = _make(["神·薛祺畅", "刘备"])
+	eng.shen_mode = true
 	var xue = eng.players["p0"]
 	xue.max_hp = 2
 	xue.hp = 1
@@ -176,6 +179,7 @@ func _test_quanneng_optional() -> void:
 
 	## 明确选「当大台北」才回血、才弃牌。
 	var eng2 = _make(["神·薛祺畅", "刘备"])
+	eng2.shen_mode = true
 	var xue2 = eng2.players["p0"]
 	xue2.max_hp = 2
 	xue2.hp = 1
@@ -198,6 +202,7 @@ func _test_quanneng_optional() -> void:
 func _test_shen_mode() -> void:
 	## 神模式在 UI 层按花色选 use_as；引擎这一侧要能接住「梅花牌当肘」。
 	var eng = _make(["神·薛祺畅", "刘备"])
+	eng.shen_mode = true
 	var xue = eng.players["p0"]
 	eng.phase = ENGINE.GamePhase.PLAYING
 	eng.current_player_id = "p0"
@@ -216,6 +221,7 @@ func _test_shen_mode() -> void:
 
 func _test_spade_nullify() -> void:
 	var eng = _make(["神·薛祺畅", "刘备"])
+	eng.shen_mode = true
 	var xue = eng.players["p0"]
 	var spade: Dictionary = _card(41, CARD.Suit.SPADES, 7, 2, 0, "音乐")
 	xue.hand_cards = [spade]
@@ -240,3 +246,23 @@ func _test_club_trick_not_auto_attack() -> void:
 	var r: Dictionary = eng.play_card("p0", 51, trick_targets, "")
 	_check(bool(r.get("success", false)), "梅花锦囊按原牌打出（%s）" % r.get("message", ""))
 	_check(xue.attack_used == 0, "打锦囊不占出肘次数")
+
+
+func _test_shen_gate() -> void:
+	## 关模式时四色都不许再「视为」：规则侧和 UI 侧要一起关。
+	var eng = _make(["神·薛祺畅", "刘备"])
+	eng.shen_mode = false
+	var xue = eng.players["p0"]
+	_check(not eng._can_use_as_attack(xue, _card(50, CARD.Suit.CLUBS, 3, 3, 0, "八卦阵")),
+			"关模式：梅花装备不能当肘")
+	_check(not eng._can_use_as_dodge(xue, _card(51, CARD.Suit.DIAMONDS, 3, 3, 0, "仁王盾")),
+			"关模式：方片装备不能当闪")
+	_check(not eng._can_use_as_nullification(xue, _card(52, CARD.Suit.SPADES, 3, 3, 0, "八卦阵")),
+			"关模式：黑桃装备不能当无懈")
+	xue.hp = 1
+	xue.max_hp = 4
+	_check(not eng._is_peach_card(xue, _card(53, CARD.Suit.HEARTS, 3, 3, 0, "仁王盾")),
+			"关模式：红桃装备不能当桃")
+	eng.shen_mode = true
+	_check(eng._can_use_as_attack(xue, _card(54, CARD.Suit.CLUBS, 3, 3, 0, "八卦阵")),
+			"开模式：梅花装备能当肘")
