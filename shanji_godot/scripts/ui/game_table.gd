@@ -2540,7 +2540,19 @@ func _can_play_now(card: Dictionary, my: GameEngine.PlayerState, opponents: Arra
 ## 置灰、点灰牌的提示、目标金框三处都从这里取值。写成一张表而不是散在
 ## 三个 if 里，规则才不会各说各话。
 func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents: Array[String]) -> String:
-	match GameEngine.card_tag(card):
+	var tag_now := GameEngine.card_tag(card)
+	## 神模式把牌变出来的「肘/桃」也要按肘/桃的手感判断能不能出：
+	## 梅花无懈在技能里是肘，不能因为原牌是无懈就整张灰掉。
+	var conv := _shen_convert(card)
+	## 转换只负责「多一条出路」：能按神模式打就放行，打不了就按原牌继续判断
+	## （梅花装备照样能装、梅花锦囊照样能放、满血时红桃装备照样能装）。
+	if conv == "attack" and tag_now != "attack" \
+			and not engine._attack_limit_reached(my) \
+			and not _legal_attack_targets(card, my).is_empty():
+		return ""
+	if conv == "peach" and tag_now != "peach" and my.hp < my.max_hp:
+		return ""
+	match tag_now:
 		"attack":
 			if engine._attack_limit_reached(my):
 				return "本回合已经用过【肘】"
