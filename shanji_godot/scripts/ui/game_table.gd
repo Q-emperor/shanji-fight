@@ -2446,6 +2446,8 @@ func _update_hand(state: Dictionary) -> void:
 				or cid in _hand_pick_ids
 		var view := CardView.new()
 		view.setup(card, chosen, can)
+		var conv := _shen_convert(card)
+		view.set_shen_tag(conv)
 		view.set_backdrop(GameTheme.CARD_BG)
 		view.clicked.connect(_on_card_clicked)
 		view.blocked.connect(_on_card_blocked)
@@ -3286,8 +3288,52 @@ func _toggle_shen_mode() -> void:
 			tween.tween_property(_own_hero_box, "modulate", Color(1, 1, 1), 0.6)
 		else:
 			_own_hero_box.modulate = Color(1, 1, 1)
-	Sfx.play("click")
+	## 开/关都来一遍：屏幕金光一闪、头像炸一圈、手牌挨个弹一下。
+	if _shen_mode:
+		_shen_flash()
+		_shen_burst()
+		_shen_hand_pulse()
+	Sfx.play("click" if not _shen_mode else "skill")
 	_show_toast("神模式：开" if _shen_mode else "神模式：关")
+	_refresh()
+
+
+## 全屏金色闪光：铺一层 ColorRect，透明度 0→0.22→0 后自己回收。
+func _shen_flash() -> void:
+	var flash := ColorRect.new()
+	flash.name = "ShenFlash"
+	flash.color = Color(1.0, 0.84, 0.3, 0.0)
+	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(flash)
+	var tw := create_tween()
+	tw.tween_interval(0.02)
+	tw.tween_property(flash, "color", Color(1.0, 0.84, 0.3, 0.22), 0.12)
+	tw.tween_property(flash, "color", Color(1.0, 0.84, 0.3, 0.0), 0.4)
+	tw.tween_callback(flash.queue_free)
+
+
+## 头像上炸一圈金环：复用特效层的 pulse。
+func _shen_burst() -> void:
+	if _fx == null or _own_hero_box == null:
+		return
+	_fx.pulse(_own_hero_box, Color(1.0, 0.84, 0.3), 0.6)
+
+
+## 手牌逐张弹一下，像被神力点过一遍。
+func _shen_hand_pulse() -> void:
+	if _hand_box == null:
+		return
+	var kids := _hand_box.get_children()
+	for i in kids.size():
+		var view := kids[i] as Control
+		if view == null:
+			continue
+		var base := view.scale
+		var tw := create_tween()
+		tw.tween_interval(0.05 * i)
+		tw.tween_property(view, "scale", base * 1.16, 0.10)
+		tw.tween_property(view, "scale", base, 0.16)
 
 
 ## 神模式下一张牌会被当成什么：红桃→大台北、梅花→肘；其余返回空串按原牌打。

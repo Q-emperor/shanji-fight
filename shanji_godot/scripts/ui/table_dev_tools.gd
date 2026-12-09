@@ -52,6 +52,16 @@ func screenshot() -> void:
 		t._toggle_roster()
 	if OS.get_cmdline_user_args().has("--menu"):
 		t._open_main_menu()
+	## --shenhand：塞一手「红桃装备/梅花装备/方片锦囊/黑桃」的牌，专门看神模式贴图换没换。
+	if OS.get_cmdline_user_args().has("--shenhand"):
+		var me = t.engine.players[t.player_id]
+		me.hand_cards = [
+			{"card_id": 91, "suit": CardData.Suit.HEARTS, "number": 4, "card_type": 3, "kind": 0, "name": "仁王盾"},
+			{"card_id": 92, "suit": CardData.Suit.CLUBS, "number": 6, "card_type": 3, "kind": 0, "name": "八卦阵"},
+			{"card_id": 93, "suit": CardData.Suit.DIAMONDS, "number": 9, "card_type": 2, "kind": 0, "name": "音乐"},
+			{"card_id": 94, "suit": CardData.Suit.SPADES, "number": 2, "card_type": 0, "kind": 0, "name": "肘"},
+		]
+		t._refresh()
 	## --shen：把神模式打开，截图看按钮亮起来的样子。
 	if OS.get_cmdline_user_args().has("--shen"):
 		t._toggle_shen_mode()

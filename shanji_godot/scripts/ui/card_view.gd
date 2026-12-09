@@ -20,6 +20,8 @@ const Z_HOVER := 2
 var card: Dictionary = {}
 var selected := false
 var playable := true
+## 神·薛祺畅开神模式时，这张牌会被当成什么（"peach" / "attack"），空串=按原牌。
+var shen_tag := ""
 
 var _bg_color := GameTheme.CARD_BG
 
@@ -51,6 +53,14 @@ func setup(p_card: Dictionary, p_selected: bool = false, p_playable: bool = true
 	tooltip_text = CardData.describe(card)
 	## 手型光标只给打得出的牌：鼠标一挪就分得清能点与不能点。
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if playable else Control.CURSOR_ARROW
+	queue_redraw()
+
+
+## 神模式：给牌描一圈金边、左下角贴一个「桃/肘」的小签，手牌一眼看出会变成什么。
+func set_shen_tag(tag: String) -> void:
+	if tag == shen_tag:
+		return
+	shen_tag = tag
 	queue_redraw()
 
 
@@ -122,6 +132,20 @@ func _draw() -> void:
 	GameTheme.fill_round_rect(self, badge, 3.0, accent_col, 4)
 	draw_string(_font(12), badge.position + Vector2(2.5, 13.5), String(th["badge"]),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.95))
+
+	## 神模式的金框与转换签画在牌面内容之前，不挡点数与牌名。
+	if shen_tag != "":
+		## 神模式贴图：整张牌罩一层暖金、描两圈发光边、左下角贴「桃/肘」金签，
+		## 和普通手牌一眼分开——不用读牌名也知道这张按神模式会变成什么。
+		var gold := Color(1.0, 0.84, 0.32)
+		draw_rect(rect, Color(1.0, 0.86, 0.38, 0.20), true)
+		draw_rect(rect.grow(-0.5), Color(gold, 0.35), false, 4.0)
+		draw_rect(rect.grow(-2.0), gold, false, 2.0)
+		var chip_text := "桃" if shen_tag == "peach" else "肘"
+		var chip := Rect2(3, H - 30, 26, 24)
+		GameTheme.fill_round_rect(self, chip, 5.0, gold, 4)
+		draw_string(_font(17), chip.position + Vector2(6, 18), chip_text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.12, 0.08, 0.02))
 
 	_draw_card_name(name, accent_col)
 
