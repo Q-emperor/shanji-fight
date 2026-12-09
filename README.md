@@ -59,6 +59,10 @@ python tools/github_release.py 0.5.1 ..\历史版本\0.5.1\山鸡杀0.5.1朋友�
 规则只有一份，按大块拆在 `shanji_godot/scripts/core/rules/` 九个文件里（大厅、牌堆、回合、出牌、攻击、锦囊、伤害、主动技、快照）。
 单机跑在客户端里，联机跑在服务器的无头宿主里，两边算的是同一个引擎。
 
+## 一起写
+
+想搭把手？先看 [CONTRIBUTING.md](CONTRIBUTING.md)：分支、提交、测试门槛和发版都在那。
+
 ## 测试
 
 - **Godot 27 套**：规则、界面、观战、断线等，`python tools/verify.py` 一把跑完。
