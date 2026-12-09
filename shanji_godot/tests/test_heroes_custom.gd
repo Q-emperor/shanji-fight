@@ -14,6 +14,7 @@ func _init() -> void:
 	_test_bingwang()
 	_test_conversion()
 	_test_yuxin()
+	_test_shen_mode()
 	_test_quanneng_optional()
 	if _fails == 0:
 		print("==== custom heroes: 0 failures ====")
@@ -177,3 +178,22 @@ func _test_quanneng_optional() -> void:
 	var r2: Dictionary = eng2.play_card("p0", 41, [] as Array[String], "peach")
 	_check(bool(r2.get("success", false)), "选了当大台北才结算（%s）" % r2.get("message", ""))
 	_check(xue2.hp == 2, "当大台北使用回 1 点血")
+
+
+func _test_shen_mode() -> void:
+	## 神模式在 UI 层按花色选 use_as；引擎这一侧要能接住「梅花牌当肘」。
+	var eng = _make(["神·薛祺畅", "刘备"])
+	var xue = eng.players["p0"]
+	eng.phase = ENGINE.GamePhase.PLAYING
+	eng.current_player_id = "p0"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	xue.hand_cards = [
+		_card(31, CARD.Suit.CLUBS, 4, 3, 0, "仁王盾"),
+		_card(32, CARD.Suit.SPADES, 5, 0, 0, "肘"),
+	]
+	## 刘备手里有【闪】就会先挂 await_dodge，伤害要等响应完才落地；先把他清空。
+	eng.players["p1"].hand_cards.clear()
+	var sm_targets: Array[String] = ["p1"]
+	var r: Dictionary = eng.play_card("p0", 31, sm_targets, "attack")
+	_check(bool(r.get("success", false)), "梅花装备当肘打出（%s）" % r.get("message", ""))
+	_check(eng.players["p1"].hp == 3, "当肘造成 1 点伤害（实际 %d）" % eng.players["p1"].hp)

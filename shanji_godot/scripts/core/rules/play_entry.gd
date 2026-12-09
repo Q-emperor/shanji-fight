@@ -50,6 +50,9 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 	elif trick_convert != "" and not targets.is_empty():
 		# 甘宁【奇袭】：黑色牌当【小测】使用（需指定目标）
 		result = e._play_stratagem(player, card, trick_convert, targets, "奇袭")
+	elif use_as == "attack" and e._can_use_as_attack(player, card):
+		## 神·薛祺畅【全能的神】：梅花牌当【肘】。神模式开着一路自动就走到这。
+		result = e._play_attack(player, card, targets, "全能的神")
 	elif use_as == "peach" and e._peach_convert_tag(player, card, tag) != "":
 		## 神·薛祺畅【全能的神】：红桃牌当【大台北】。
 		## 这是可选技能——不传 use_as 就按牌面本身打，免得红桃装备/锦囊全被吃成桃。

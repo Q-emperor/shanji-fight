@@ -52,6 +52,9 @@ func screenshot() -> void:
 		t._toggle_roster()
 	if OS.get_cmdline_user_args().has("--menu"):
 		t._open_main_menu()
+	## --shen：把神模式打开，截图看按钮亮起来的样子。
+	if OS.get_cmdline_user_args().has("--shen"):
+		t._toggle_shen_mode()
 	## --intro：把武将介绍浮层直接摊开，用来截这张图。
 	if OS.get_cmdline_user_args().has("--intro"):
 		t._show_hero_intro(str(t.engine.players[t.player_id].hero_name))

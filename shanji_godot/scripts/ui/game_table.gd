@@ -84,6 +84,10 @@ var _skill_buttons := {}
 var _zhangba_btn: Button
 var _end_turn_btn: Button
 var _hint_btn: Button
+## 神·薛祺畅的「神模式」：开着一律按花色自动转换，不用每张牌再问一句。
+var _shen_btn: Button
+var _shen_mode := false
+var _shen_as := ""
 ## 观战条：只在观战时出现，含「观战中」说明 + 每个托管位子的接管按钮。
 var _spectate_bar: HBoxContainer
 var _spectate_label: Label
@@ -697,6 +701,16 @@ func _build_action_buttons() -> HBoxContainer:
 	_zhangba_btn.pressed.connect(_on_zhangba_pressed)
 	box.add_child(_zhangba_btn)
 
+	## 神模式开关只对神·薛祺畅露面，_refresh 里按武将决定显示。
+	_shen_btn = GameTheme.make_button("神模式", GameTheme.ACCENT2,
+			GameTheme.FONT_SIZE_SMALL, 12)
+	_shen_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_shen_btn.custom_minimum_size = Vector2(0, 34)
+	_shen_btn.tooltip_text = "神·薛祺畅：开启后红桃自动当大台北、梅花自动当肘；再点一次恢复普通出牌"
+	_shen_btn.visible = false
+	_shen_btn.pressed.connect(_toggle_shen_mode)
+	box.add_child(_shen_btn)
+
 	_hint_btn = GameTheme.make_button("提示", GameTheme.ACCENT2,
 			GameTheme.FONT_SIZE_SMALL, 12)
 	_hint_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -827,6 +841,8 @@ func _apply_mode_ui() -> void:
 	if _hint_btn != null:
 		## 提示只在单机有意义：联机里没有本地 AI，问了也没人答。
 		_hint_btn.visible = actions and not online_mode
+	if _shen_btn != null:
+		_shen_btn.visible = actions and _my_hero_name() == "神·薛祺畅"
 	for s in _skill_buttons:
 		var b := _skill_buttons[s] as Button
 		if b != null:
@@ -2982,7 +2998,8 @@ func _on_card_clicked(card_id: int) -> void:
 		targeting_mode = false
 	else:
 		selected_card_id = card_id
-		targeting_mode = _needs_target(_find_card(card_id))
+		_shen_as = _shen_convert(_find_card(card_id))
+		targeting_mode = _needs_target(_find_card(card_id)) or _shen_as == "attack"
 		_borrow_holder = ""
 		_hint_self_cast(_find_card(card_id))
 	## 换牌、撤牌都算重开一手：画戟攒到一半的名单不该跟着下一张牌走。
@@ -3115,6 +3132,9 @@ func _on_player_row_clicked(event: InputEvent, pid: String) -> void:
 		return
 
 	var tag := GameEngine.card_tag(card)
+	if _shen_as == "attack":
+		_play_selected([pid])
+		return
 	## 2V2：队友不能成为牌的目标（自己的玩家栏仍然是确认键，不受影响）。
 	if engine.team_mode and pid != player_id and not engine.foes_of(player_id).has(pid):
 		_show_toast("%s 是你的队友，不能成为目标" % _display_name(pid))
@@ -3249,6 +3269,47 @@ func _display_name(pid: String) -> String:
 	return p.name if p != null else pid
 
 
+func _toggle_shen_mode() -> void:
+	_shen_mode = not _shen_mode
+	_shen_as = ""
+	if _shen_btn != null:
+		_shen_btn.text = "神模式 ON" if _shen_mode else "神模式"
+		_shen_btn.add_theme_color_override("font_color",
+				GameTheme.GOLD if _shen_mode else GameTheme.TEXT)
+		## 开启时整颗按钮浸一层金色，和普通按钮一眼分得开。
+		_shen_btn.modulate = Color(1.3, 1.12, 0.62) if _shen_mode else Color(1, 1, 1)
+	if _own_hero_box != null:
+		## 开着的时候头像镀一层金边呼吸光，一眼知道现在不是普通出牌。
+		var tween := create_tween().set_loops() if _shen_mode else null
+		if tween != null:
+			tween.tween_property(_own_hero_box, "modulate", Color(1.25, 1.12, 0.75), 0.6)
+			tween.tween_property(_own_hero_box, "modulate", Color(1, 1, 1), 0.6)
+		else:
+			_own_hero_box.modulate = Color(1, 1, 1)
+	Sfx.play("click")
+	_show_toast("神模式：开" if _shen_mode else "神模式：关")
+
+
+## 神模式下一张牌会被当成什么：红桃→大台北、梅花→肘；其余返回空串按原牌打。
+func _shen_convert(card: Dictionary) -> String:
+	if not _shen_mode:
+		return ""
+	if _my_hero_name() != "神·薛祺畅":
+		return ""
+	var my = engine.get_player(player_id) if engine != null else null
+	if my == null:
+		return ""
+	var tag := GameEngine.card_tag(card)
+	if tag == "peach" or tag == "attack" or tag == "dodge":
+		return ""
+	match int(card.get("suit", -1)):
+		CardData.Suit.HEARTS:
+			return "peach" if my.hp < my.max_hp else ""
+		CardData.Suit.CLUBS:
+			return "attack"
+	return ""
+
+
 func _play_selected(targets: Array[String]) -> void:
 	var card_id := selected_card_id
 	var card := _find_card(card_id)
@@ -3259,6 +3320,12 @@ func _play_selected(targets: Array[String]) -> void:
 	## 【全能的神】是可选技：受伤时红桃牌能当大台北，但默认按原牌打。
 	## 这里先问一句，玩家点「当大台北」才传 use_as，否则红桃装备、锦囊照原样生效。
 	var my = engine.get_player(player_id) if engine != null else null
+	var as_tag := _shen_as
+	_shen_as = ""
+	if as_tag != "":
+		_do_play(card_id, targets, as_tag)
+		return
+	## 不在神模式里才逐张问；开着模式就按花色直接转换。
 	if my != null and engine._peach_convert_tag(my, card, tag) != "":
 		_ask_peach_convert(card_id, card, targets)
 		return
