@@ -163,7 +163,7 @@ func _holds_nullification(pid: String) -> bool:
 	if p == null:
 		return false
 	for card in p.hand_cards:
-		if e.card_tag(card) == "nullification":
+		if e._can_use_as_nullification(p, card):
 			return true
 	return false
 
@@ -435,7 +435,7 @@ func respond_nullify(pid: String, play: bool, card_id: int = -1) -> Dictionary:
 		if player == null or not player.is_alive:
 			return e._fail("玩家不存在")
 		var card = e._find_hand_card(player, card_id)
-		if card.is_empty() or e.card_tag(card) != "nullification":
+		if card.is_empty() or not e._can_use_as_nullification(player, card):
 			return e._fail("你没有【无懈可击】")
 		e._discard_hand_card(player, card)
 		pa["effective"] = not bool(pa.get("effective", true))

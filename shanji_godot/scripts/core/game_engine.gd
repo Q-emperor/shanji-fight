@@ -789,6 +789,15 @@ func _holds_peach(pid: String) -> bool:
 	return _damage._holds_peach(pid)
 
 
+## 【全能的神】黑桃牌当【无懈可击】：无懈询问链与 respond_nullify 都走这一道门。
+func _can_use_as_nullification(player: PlayerState, card: Dictionary) -> bool:
+	if card_tag(card) == "nullification":
+		return true
+	if player == null or player.hero_name != "神·薛祺畅":
+		return false
+	return int(card.get("suit", -1)) == CardData.Suit.SPADES
+
+
 func _is_peach_card(player: PlayerState, card: Dictionary) -> bool:
 	## 手里这张牌能不能当【大台北】用：真大台北，或神·薛祺畅的红桃。
 	## 求桃队列和 respond_peach 都走这一处，别让两边的判定互相对不上。

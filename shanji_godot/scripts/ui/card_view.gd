@@ -138,11 +138,16 @@ func _draw() -> void:
 		## 神模式贴图：整张牌罩一层暖金、描两圈发光边、左下角贴「桃/肘」金签，
 		## 和普通手牌一眼分开——不用读牌名也知道这张按神模式会变成什么。
 		var gold := Color(1.0, 0.84, 0.32)
-		draw_rect(rect, Color(1.0, 0.86, 0.38, 0.20), true)
-		draw_rect(rect.grow(-0.5), Color(gold, 0.35), false, 4.0)
-		draw_rect(rect.grow(-2.0), gold, false, 2.0)
-		var chip_text := "桃" if shen_tag == "peach" else "肘"
-		var chip := Rect2(3, H - 30, 26, 24)
+		draw_rect(rect, Color(1.0, 0.82, 0.34, 0.34), true)
+		draw_rect(rect.grow(2.0), Color(gold, 0.30), false, 4.0)
+		draw_rect(rect.grow(-0.5), Color(gold, 0.55), false, 4.0)
+		draw_rect(rect.grow(-2.5), Color(1.0, 0.93, 0.62), false, 2.0)
+		var chip_text := "桃"
+		match shen_tag:
+			"attack": chip_text = "肘"
+			"dodge": chip_text = "闪"
+			"nullification": chip_text = "无懈"
+		var chip := Rect2(3, H - 30, 40 if shen_tag == "nullification" else 26, 24)
 		GameTheme.fill_round_rect(self, chip, 5.0, gold, 4)
 		draw_string(_font(17), chip.position + Vector2(6, 18), chip_text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.12, 0.08, 0.02))

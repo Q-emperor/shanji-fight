@@ -2947,6 +2947,8 @@ func _my_hand_card_id(tag: String) -> int:
 				usable = engine._can_use_as_attack(my, card)
 			"dodge":
 				usable = engine._can_use_as_dodge(my, card)
+			"nullification":
+				usable = engine._can_use_as_nullification(my, card)
 			_:
 				usable = GameEngine.card_tag(card) == tag
 		if usable:
@@ -3345,14 +3347,17 @@ func _shen_convert(card: Dictionary) -> String:
 	var my = engine.get_player(player_id) if engine != null else null
 	if my == null:
 		return ""
-	var tag := GameEngine.card_tag(card)
-	if tag == "peach" or tag == "attack" or tag == "dodge":
-		return ""
+	## 四种花色四种金卡：红桃当桃、方片当闪、梅花当肘、黑桃当无懈。
+	## 牌本身是不是基本牌都不打紧——发出去时由 _play_selected 决定能不能按原牌打。
 	match int(card.get("suit", -1)):
 		CardData.Suit.HEARTS:
-			return "peach" if my.hp < my.max_hp else ""
+			return "peach"
+		CardData.Suit.DIAMONDS:
+			return "dodge"
 		CardData.Suit.CLUBS:
 			return "attack"
+		CardData.Suit.SPADES:
+			return "nullification"
 	return ""
 
 
@@ -3368,9 +3373,13 @@ func _play_selected(targets: Array[String]) -> void:
 	var my = engine.get_player(player_id) if engine != null else null
 	var as_tag := _shen_as
 	_shen_as = ""
-	if as_tag != "":
-		_do_play(card_id, targets, as_tag)
+	if as_tag == "attack":
+		_do_play(card_id, targets, "attack")
 		return
+	if as_tag == "peach" and my != null and my.hp < my.max_hp:
+		_do_play(card_id, targets, "peach")
+		return
+	## 方片「闪」、黑桃「无懈」只能响应不能主动打：按原牌出，别卡住操作。
 	## 不在神模式里才逐张问；开着模式就按花色直接转换。
 	if my != null and engine._peach_convert_tag(my, card, tag) != "":
 		_ask_peach_convert(card_id, card, targets)

@@ -15,6 +15,7 @@ func _init() -> void:
 	_test_conversion()
 	_test_yuxin()
 	_test_shen_mode()
+	_test_spade_nullify()
 	_test_quanneng_optional()
 	if _fails == 0:
 		print("==== custom heroes: 0 failures ====")
@@ -197,3 +198,15 @@ func _test_shen_mode() -> void:
 	var r: Dictionary = eng.play_card("p0", 31, sm_targets, "attack")
 	_check(bool(r.get("success", false)), "梅花装备当肘打出（%s）" % r.get("message", ""))
 	_check(eng.players["p1"].hp == 3, "当肘造成 1 点伤害（实际 %d）" % eng.players["p1"].hp)
+
+
+func _test_spade_nullify() -> void:
+	var eng = _make(["神·薛祺畅", "刘备"])
+	var xue = eng.players["p0"]
+	var spade: Dictionary = _card(41, CARD.Suit.SPADES, 7, 2, 0, "音乐")
+	xue.hand_cards = [spade]
+	_check(eng._can_use_as_nullification(xue, spade), "黑桃可以当【无懈可击】")
+	_check(eng._holds_nullification("p0"), "握黑桃的薛祺畅会进无懈询问名单")
+	var other: Dictionary = _card(42, CARD.Suit.SPADES, 8, 2, 0, "跑操")
+	_check(not eng._can_use_as_nullification(eng.players["p1"], other),
+			"别的武将黑桃不能当无懈")
