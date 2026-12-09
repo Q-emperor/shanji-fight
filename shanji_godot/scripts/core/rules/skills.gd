@@ -174,7 +174,7 @@ func _use_zhouji(player: PlayerState, params: Dictionary) -> Dictionary:
 		e._discard_hand_card(player, card)
 	e._bypass_attack_limit = true
 	var ids: Array[String] = [target_id]
-	var result: Dictionary = e._play_attack(player, picked[0], ids, "肘击")
+	var result: Dictionary = e._play_attack(player, picked[0], ids, "肘击", picked.size() - 1)
 	e._bypass_attack_limit = false
 	if bool(result.get("success", false)):
 		e._log("%s 发动【肘击】，以 %d 张【肘】当一张【肘】对 %s 使用" % [

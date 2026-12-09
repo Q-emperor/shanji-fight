@@ -532,8 +532,9 @@ func _attack_max_targets(player: PlayerState) -> int:
 
 
 ## 规则实现见 rules/attack.gd
-func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String], convert_skill: String = "") -> Dictionary:
-	return _attack._play_attack(player, card, targets, convert_skill)
+func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
+		convert_skill: String = "", bonus: int = 0) -> Dictionary:
+	return _attack._play_attack(player, card, targets, convert_skill, bonus)
 
 
 func _effective_attack_range(player: PlayerState, target_pid: String) -> int:

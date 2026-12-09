@@ -122,12 +122,16 @@ func _test_yuxin() -> void:
 	yu.attack_used = 0
 	yu.hand_cards = [
 		_card(21, 0, 3, 0, 0, "肘"),
+		_card(23, 0, 5, 0, 0, "肘"),
 		_card(22, 1, 7, 0, 1, "闪"),
 	]
-	var r: Dictionary = eng.use_skill("p0", "肘击", {"target": "p1"})
+	eng.players["p1"].hand_cards.clear()
+	var r: Dictionary = eng.use_skill("p0", "肘击", {"target": "p1", "cards": [21, 23]})
 	_check(bool(r.get("success", false)), "肘击发动成功（%s）" % r.get("message", ""))
 	_check(yu.zhouji_used, "肘击本回合标记")
-	_check(yu.hand_cards.size() == 1, "肘击弃掉了那张【肘】")
+	_check(yu.hand_cards.size() == 1, "两张【肘】都弃掉了")
+	## 刘备手里清空了，没有【闪】可响应时这套会当场结算：基础 1 + 多带一张 1 = 2。
+	_check(eng.players["p1"].hp == 2, "多带一张【肘】伤害 2 点（实际 %d）" % eng.players["p1"].hp)
 	_check(yu.attack_used == 0, "肘击走技能名额，不占普通出肘次数")
 	eng.pending_action = {}
 	_check(not bool(eng.use_skill("p0", "肘击", {"target": "p1"}).get("success", true)),

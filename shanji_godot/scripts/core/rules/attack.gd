@@ -53,7 +53,8 @@ func _tuck_value(card: Dictionary) -> int:
 			return 1
 
 
-func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String], convert_skill: String = "") -> Dictionary:
+func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
+		convert_skill: String = "", bonus: int = 0) -> Dictionary:
 	## 使用【肘】：校验距离/武器范围/防具，然后挂起 await_dodge。
 	## 【八卦阵】的判定挪到了响应那一步（见 respond_dodge）：
 	## 刀被挡下之后还能不能追加一手，是它被闪掉的那一刻才定的事。
@@ -114,6 +115,8 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 		"remaining_targets": chosen.slice(1, chosen.size()),
 		"is_fire": is_fire,
 		"ignore_armor": ignore_armor,
+		## 【肘击】把多张【肘】叠成一张：多出来的张数转成伤害加成。
+		"bonus": bonus,
 	}, "等待 %s 响应【闪】" % first.name)
 
 
@@ -275,7 +278,7 @@ func _resolve_attack_hit(attacker: PlayerState, target: PlayerState, pa: Diction
 		e.pending_action = e._weapon_choice_pa(attacker, e.ICE_SWORD, "pre_damage", target.player_id, pa)
 		return e._ok("%s 可以发动【%s】" % [attacker.name, e.ICE_SWORD])
 	## 打成濒死会把整条链挂起来，快照得带着「获救后接着结算」这条尾巴。
-	e._deal_damage(attacker, target, 1, card, is_fire, ignore_armor,
+	e._deal_damage(attacker, target, 1 + int(pa.get("bonus", 0)), card, is_fire, ignore_armor,
 			e._attack_chain_resume(pa, "%s 未闪避，受到伤害" % target.name))
 	if e._pending_type() == "await_peach":
 		return e._ok("%s 进入濒死" % target.name)
