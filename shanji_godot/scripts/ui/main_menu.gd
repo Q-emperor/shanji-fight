@@ -111,6 +111,8 @@ func _maybe_shot() -> void:
 		_show_hero_draft()
 	if args.has("--settings"):
 		_on_open_settings()
+		if args.has("--tab") and is_instance_valid(_settings):
+			_settings.show_tab(_int_arg(args, "--tab", 0))
 	if args.has("--lobby"):
 		## 联机大厅截图：不连服务器也能看排版（列表区空着、状态条写「未连接」）。
 		_on_open_online()

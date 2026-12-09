@@ -50,6 +50,8 @@ func screenshot() -> void:
 	## --roster：展开左侧名册，截图看展开后的排版（日志常驻，不用开关）。
 	if OS.get_cmdline_user_args().has("--roster"):
 		t._toggle_roster()
+	if OS.get_cmdline_user_args().has("--menu"):
+		t._open_main_menu()
 	await t.get_tree().create_timer(1.8).timeout
 	## 提示按钮的浮字与亮牌要一帧才铺得开，自检截图先点一下再看。
 	if OS.get_cmdline_user_args().has("--hint"):

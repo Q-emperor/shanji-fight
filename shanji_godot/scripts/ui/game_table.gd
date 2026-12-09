@@ -93,6 +93,11 @@ var _takeover_sig := ""
 var _back_btn: Button
 var _log_panel: Control
 var _log_handle: Button
+var _menu_btn: Button
+var _menu_overlay: Control
+var _menu_hint: Label
+var _menu_continue_btn: Button
+var _menu_auto_paused := false
 var _log_open := false
 var _log_dragging := false
 var _log_drag_grab := Vector2.ZERO
@@ -424,6 +429,9 @@ func _build_layout() -> void:
 	main.add_child(_log_handle)
 
 	# 特效层最后加入：盖住整块桌面，但忽略鼠标，不参与任何布局。
+	## 主菜单压在特效层上面：暂停/设置/退出都从这里进。
+	add_child(_build_main_menu())
+
 	_fx = FxLayer.new()
 	add_child(_fx)
 	_build_banner()
@@ -547,6 +555,90 @@ func _build_banner() -> void:
 	add_child(_banner)
 
 
+## 牌桌主菜单：顶栏那颗「菜单」摊开的一层。
+## 单机打开即自动暂停（继续游戏恢复）；联机打开不动牌局，暂停走服务器投票。
+func _build_main_menu() -> Control:
+	_menu_overlay = ColorRect.new()
+	_menu_overlay.name = "MainMenuOverlay"
+	_menu_overlay.color = Color(0.02, 0.02, 0.05, 0.68)
+	_menu_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_menu_overlay.visible = false
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_overlay.add_child(center)
+
+	var panel := GameTheme.make_panel(GameTheme.CARD_BG, 10)
+	panel.custom_minimum_size = Vector2(400, 0)
+	center.add_child(panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	box.add_child(GameTheme.label("菜单", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD))
+
+	_menu_hint = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_menu_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_menu_hint)
+
+	_menu_continue_btn = GameTheme.make_button("继续游戏", GameTheme.ACCENT,
+			GameTheme.FONT_SIZE_BODY)
+	_menu_continue_btn.custom_minimum_size = Vector2(0, 40)
+	_menu_continue_btn.pressed.connect(func(): _close_main_menu(true))
+	box.add_child(_menu_continue_btn)
+
+	_pause_btn = GameTheme.make_button("暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
+	_pause_btn.tooltip_text = "联机要全房真人点头才暂停，任何一人点继续就恢复；单机直接挂住机器人"
+	_pause_btn.custom_minimum_size = Vector2(0, 40)
+	_pause_btn.pressed.connect(_on_pause_pressed)
+	box.add_child(_pause_btn)
+
+	var cfg := GameTheme.make_button("设置", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
+	cfg.tooltip_text = "外观与声音、牌意一览、角色图鉴都在这里"
+	cfg.custom_minimum_size = Vector2(0, 40)
+	cfg.pressed.connect(_on_open_settings)
+	box.add_child(cfg)
+
+	_back_btn = GameTheme.make_button("退出", GameTheme.DANGER, GameTheme.FONT_SIZE_BODY)
+	_back_btn.tooltip_text = "结束对局，回主菜单"
+	_back_btn.custom_minimum_size = Vector2(0, 40)
+	_back_btn.pressed.connect(_on_back_to_menu)
+	box.add_child(_back_btn)
+	return _menu_overlay
+
+
+func _open_main_menu() -> void:
+	if _menu_overlay == null:
+		return
+	Sfx.play("click")
+	_menu_auto_paused = false
+	if not online_mode and not _is_paused():
+		## 单机打开菜单就替玩家按下暂停：牌桌先定住，再慢慢看设置。
+		_local_paused = true
+		_menu_auto_paused = true
+		if _bot_timer != null:
+			_bot_timer.stop()
+		_refresh()
+	_menu_hint.text = ("已自动暂停；点「继续游戏」恢复牌局。" if not online_mode
+			else "联机中：开菜单不会停牌局；暂停需要全房真人同意，投票只影响暂停，不影响出牌。")
+	move_child(_menu_overlay, get_child_count() - 1)
+	_menu_overlay.visible = true
+	if _pause_btn != null:
+		_pause_btn.text = "继续" if _is_paused() else "暂停"
+
+
+func _close_main_menu(resume: bool) -> void:
+	if _menu_overlay == null or not _menu_overlay.visible:
+		return
+	_menu_overlay.visible = false
+	if resume and _menu_auto_paused and not online_mode and _local_paused:
+		_local_paused = false
+		_after_action()
+	_menu_auto_paused = false
+
+
 ## 顶栏只放信息。按钮放在手牌行右侧：一来离手牌更近，
 ## 二来避免「标签 + 三个按钮」的最小宽度之和把右侧日志面板挤出窗口。
 func _build_top_bar() -> Control:
@@ -565,27 +657,14 @@ func _build_top_bar() -> Control:
 	_status_label.size_flags_stretch_ratio = 2.0
 	row.add_child(_status_label)
 
-	## 暂停/设置/退出都收进顶栏，出牌那一排只留「提示/结束回合」。
-	_pause_btn = GameTheme.make_button("暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
-	_pause_btn.tooltip_text = "联机要全房真人点头才暂停，任何一人点继续就恢复；单机直接挂住机器人"
-	_pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_pause_btn.custom_minimum_size = Vector2(0, 30)
-	_pause_btn.pressed.connect(_on_pause_pressed)
-	row.add_child(_pause_btn)
-
-	var cfg := GameTheme.make_button("设置", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
-	cfg.tooltip_text = "外观与声音、牌意一览都在这里"
-	cfg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	cfg.custom_minimum_size = Vector2(0, 30)
-	cfg.pressed.connect(_on_open_settings)
-	row.add_child(cfg)
-
-	_back_btn = GameTheme.make_button("退出", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL, 8)
-	_back_btn.tooltip_text = "结束对局，回主菜单"
-	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_back_btn.custom_minimum_size = Vector2(0, 30)
-	_back_btn.pressed.connect(_on_back_to_menu)
-	row.add_child(_back_btn)
+	## 顶栏只留一颗「菜单」：暂停、设置、退出全收进菜单面板，
+	## 免得三颗按钮在十人局里横过去正好压在右上家的装备栏上。
+	_menu_btn = GameTheme.make_button("菜单", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
+	_menu_btn.tooltip_text = "暂停 / 设置 / 返回主菜单"
+	_menu_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_menu_btn.custom_minimum_size = Vector2(0, 30)
+	_menu_btn.pressed.connect(_open_main_menu)
+	row.add_child(_menu_btn)
 	return row
 
 
@@ -742,7 +821,9 @@ func _apply_mode_ui() -> void:
 	if _end_turn_btn != null:
 		_end_turn_btn.visible = actions
 	if _pause_btn != null:
-		_pause_btn.visible = actions
+		## 单机开菜单就自动暂停了，不需要再摆一颗「暂停/继续」；
+		## 联机才把暂停按钮留出来（走服务器投票）。
+		_pause_btn.visible = actions and online_mode
 	if _hint_btn != null:
 		## 提示只在单机有意义：联机里没有本地 AI，问了也没人答。
 		_hint_btn.visible = actions and not online_mode
@@ -875,6 +956,13 @@ func _send_pause_vote(accept: bool) -> void:
 
 ## 遮罩盖住整张桌子：暂停时点不到牌也点不到按钮，免得手快把牌打出去。
 func _update_pause_overlay() -> void:
+	## 菜单自己就是暂停面板：菜单开着时不再铺第二层「牌局已暂停」，
+	## 否则那层的深色底会把菜单按钮整个盖住。
+	if _menu_overlay != null and _menu_overlay.visible:
+		if is_instance_valid(_pause_overlay):
+			_pause_overlay.queue_free()
+		_pause_overlay = null
+		return
 	if _pause_btn != null:
 		_pause_btn.text = "继续" if _is_paused() else "暂停"
 	var voting := _pause_vote_pending()
@@ -3787,6 +3875,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_end_turn()
 				get_viewport().set_input_as_handled()
 		KEY_ESCAPE:
+			if _menu_overlay != null and _menu_overlay.visible:
+				_close_main_menu(true)
+				get_viewport().set_input_as_handled()
+				return
 			if _victory_panel != null and is_instance_valid(_victory_panel):
 				_on_back_to_menu()
 				get_viewport().set_input_as_handled()

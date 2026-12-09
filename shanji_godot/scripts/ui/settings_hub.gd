@@ -11,6 +11,7 @@ signal closed
 
 const TAB_APPEARANCE := 0
 const TAB_CODEX := 1
+const TAB_HEROES := 2
 
 ## 740 比牌义那一页的 640 宽出两侧留白；530 是两页里较高的那一页，
 ## 内容再长就在页面内部滚，面板本身不跟着长高（720 高的窗口才放得下）。
@@ -105,7 +106,7 @@ func _title_row() -> Control:
 func _tab_row() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	var labels := ["外观 · 声音", "牌义一览"]
+	var labels := ["外观 · 声音", "牌义一览", "角色图鉴"]
 	for i in labels.size():
 		var btn := GameTheme.make_button(String(labels[i]), GameTheme.PANEL,
 				GameTheme.FONT_SIZE_BODY)
@@ -147,6 +148,15 @@ func _body() -> Control:
 	codex.close_hook = close
 	box.add_child(codex)
 	_pages.append(codex)
+
+	## 角色图鉴：武将表是唯一数据源，加了新人这里自动多一张卡。
+	var heroes := HeroCodex.new()
+	heroes.name = "HeroCodexPage"
+	heroes.embedded = true
+	heroes.show_title = false
+	heroes.close_hook = close
+	box.add_child(heroes)
+	_pages.append(heroes)
 	return scroll
 
 
