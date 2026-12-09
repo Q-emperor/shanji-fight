@@ -78,6 +78,16 @@ func screenshot() -> void:
 			{"card_id": 94, "suit": CardData.Suit.HEARTS, "number": 4, "card_type": 3, "kind": 0, "name": "藤甲"},
 		]
 		t._refresh()
+	## --harvest：摊开一张「家委会」选牌界面（4 张），看居中的排版。
+	if OS.get_cmdline_user_args().has("--harvest"):
+		var pool: Array = []
+		var names := ["肘", "大台北", "闪", "音乐"]
+		for i in names.size():
+			pool.append({"card_id": 90 + i, "suit": i % 4, "number": 3 + i,
+					"card_type": 0, "kind": i % 3, "name": names[i]})
+		t.engine.pending_action = {"type": "await_harvest", "picker": t.player_id,
+				"pool": pool, "queue": [t.player_id]}
+		t._refresh()
 	## --shen：把神模式打开，截图看按钮亮起来的样子。
 	if OS.get_cmdline_user_args().has("--shen"):
 		t._toggle_shen_mode()

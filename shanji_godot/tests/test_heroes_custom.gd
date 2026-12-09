@@ -10,6 +10,7 @@ var _fails := 0
 func _init() -> void:
 	_test_kamisama()
 	_test_ban_yi()
+	_test_ban_yi_immediate()
 	_test_wang_yi()
 	_test_bingwang()
 	_test_conversion()
@@ -69,6 +70,18 @@ func _test_ban_yi() -> void:
 	eng.current_player_id = "p0"
 	eng._advance_turn()
 	_check(xue.hand_cards.size() == 3, "般一把回合外的薛祺畅补到 3 张（实际 %d）" % xue.hand_cards.size())
+
+
+func _test_ban_yi_immediate() -> void:
+	var eng = _make(["神·薛祺畅", "刘备", "周瑜"])
+	var xue = eng.players["p0"]
+	eng.phase = ENGINE.GamePhase.PLAYING
+	eng.current_player_id = "p1"
+	xue.hand_cards = xue.hand_cards.slice(0, 1)
+	var before: int = xue.hand_cards.size()
+	eng.get_game_state("p0")
+	_check(xue.hand_cards.size() == 3,
+			"回合外手牌一少就立刻补到 3（%d → %d）" % [before, xue.hand_cards.size()])
 
 
 func _test_wang_yi() -> void:

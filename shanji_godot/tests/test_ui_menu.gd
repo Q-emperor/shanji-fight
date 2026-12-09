@@ -365,7 +365,8 @@ func _check_draft_then_start(menu: Node) -> void:
 		_fails.append("点开始后没有弹出选将面板")
 		return
 	var offers: Array = draft.call("hero_choices")
-	_eq("牌面张数", offers.size(), 3)
+	## 单机改成随意选将：整本武将表都摆出来，不再发三张。
+	_eq("牌面张数=全部武将", offers.size(), HeroData.hero_names().size())
 	_eq("牌面互不重复", _distinct(offers).size(), offers.size())
 	for h in offers:
 		_eq("牌面 %s 是能用的武将" % str(h), not HeroData.get_hero(String(h)).is_empty(), true)
@@ -377,9 +378,13 @@ func _check_draft_then_start(menu: Node) -> void:
 		_fails.append("选将面板没有铺遮罩")
 		return
 	_eq("遮罩挡住下层", overlay.mouse_filter == Control.MOUSE_FILTER_STOP, true)
-	_eq("牌面摆了三张", (draft.get("_cards_box") as Control).get_child_count(), 3)
-
-	_check_reroll(draft)
+	var free_mode := bool(draft.get("_free"))
+	_eq("单机走自由选将", free_mode, true)
+	var cards_root: Control = draft.get("_grid") if free_mode else draft.get("_cards_box")
+	_eq("牌面摆满整个将池", cards_root.get_child_count(), offers.size())
+	## 自由选将不再有次数限制，重抽按钮收起来。
+	var reroll := draft.find_child("DraftReroll", true, false) as Button
+	_eq("自由选将隐藏重抽键", reroll == null or not reroll.visible, true)
 
 	## 重抽之后牌面是新的，挑牌要按换过的这批来。
 	offers = draft.call("hero_choices")

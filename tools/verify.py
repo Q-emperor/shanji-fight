@@ -101,7 +101,9 @@ def run_golden(pattern):
     goldens = sorted((GODOT_DIR / "tests" / "golden").glob("selfplay_*.txt"))
     if not goldens:
         return [("selfplay", False, "找不到金标准文件")]
-    golden = goldens[-1]
+    ## 取最新写入的那份：版本号是 0.5.9 之后 0.5.12 会排在 0.5.6 前面，
+    ## 按文件名字典序取「最后一个」会拿回旧基线。
+    golden = max(goldens, key=lambda p: p.stat().st_mtime)
     code, out = run(
         [str(GODOT_EXE), "--headless", "--path", "shanji_godot",
          "--script", "res://tests/test_selfplay.gd"],

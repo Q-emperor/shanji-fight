@@ -1232,16 +1232,8 @@ func _build_hand_area() -> Control:
 	right.add_child(_build_spectate_bar())
 	header.add_child(right)
 
-	## 技能正文归右列：跟着按钮走，横向宽度也够摆一句「出牌阶段…」。
-	_skill_info_label = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	_skill_info_label.name = "SkillInfo"
-	## 单行 + 省略号：这段说明只是提醒，铺成两行会把整条手牌区顶高、牌被挤出窗口。
-	_skill_info_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_skill_info_label.clip_text = true
-	_skill_info_label.custom_minimum_size = Vector2(420, 0)
-	_skill_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_skill_info_label.visible = false
-	right.add_child(_skill_info_label)
+	## 技能说明不再铺在按钮下面：要看技能点左侧牌位旁的「?」，整段说明都在那里。
+	_skill_info_label = null
 
 	_response_box = VBoxContainer.new()
 	_response_box.add_theme_constant_override("separation", 6)
@@ -2438,7 +2430,8 @@ func _update_hand(state: Dictionary) -> void:
 		var card: Dictionary = raw
 		var cid := int(card.get("card_id", -1))
 		## 挑牌模式下整排都要亮着：这时候没有哪张牌「打不出」，只有「弃不弃」。
-		var can := in_my_discard or _hand_pick_need > 0 or cid in playable_ids
+		var can := in_my_discard or _hand_pick_need > 0 or _response_kind() != "" \
+				or cid in playable_ids
 		## 送牌模式下已经点进去的那几张也要保持「选中」的样子：
 		## 【仁德】【丈八蛇矛】都要攒两三张，弃牌和贯石斧又能一次点好几张，
 		## 只有头顶一句「已选 2 张」的话，玩家回头就得自己数牌。
@@ -3044,12 +3037,56 @@ func _response_candidate_count(kind: String) -> int:
 	return n
 
 
-func _pick_hint(kind: String) -> String:
-	## 现在什么牌都能先点，所以不再看「有几张能选」：有问句就给这句提示。
-	return "（先点手牌可挑一张）" if _response_kind() != "" else ""
+func _pick_hint(_kind: String) -> String:
+	## 提示行只负责「该出什么牌」；具体点哪张、出哪张交给下面按钮和正常出牌流程。
+	return ""
 
 
 ## 响应按钮该用哪张：玩家点过就用点的那张，否则按种类取第一张。
+## 这张牌能不能当 kind 用（按钮按下前的最后一道判断）。
+func _response_valid(kind: String, card_id: int) -> bool:
+	var my: GameEngine.PlayerState = engine.players.get(player_id) if engine != null else null
+	var card := _find_card(card_id)
+	if my == null or card.is_empty():
+		return false
+	match kind:
+		"attack":
+			return engine._can_use_as_attack(my, card)
+		"dodge":
+			return engine._can_use_as_dodge(my, card)
+		"nullification":
+			return engine._can_use_as_nullification(my, card)
+		"peach":
+			return engine._is_peach_card(my, card)
+	return true
+
+
+func _kind_label(kind: String) -> String:
+	match kind:
+		"attack":
+			return "肘"
+		"dodge":
+			return "闪"
+		"nullification":
+			return "无懈可击"
+		"peach":
+			return "大台北"
+	return kind
+
+
+## 按响应种类取牌 → 校验 → 交给引擎。校验不过只提示，不把这条问句答死。
+func _respond_with(kind: String, act: Callable) -> void:
+	var cid := _response_id(kind)
+	if cid < 0:
+		return
+	if not _response_valid(kind, cid):
+		_show_toast("这张不能当【%s】用：先点一张【%s】，再按按钮" % [_kind_label(kind), _kind_label(kind)])
+		_response_pick = -1
+		_refresh()
+		return
+	_do_respond(act.call(cid))
+
+
 func _response_id(kind: String) -> int:
 	## 玩家点过哪张就用哪张：合不合格交给引擎判，判不过再由 _do_respond 退回。
 	if _response_pick >= 0:
@@ -3693,6 +3730,8 @@ func _update_response_panel(state: Dictionary) -> void:
 	_response_pick_type = now_kind
 
 	var pa: Dictionary = state.get("pending_action", {})
+	if String(pa.get("type", "")) != "await_harvest":
+		_close_harvest_overlay()
 	if String(pa.get("type", "")) != "await_nullify":
 		## 「已经替他跳过」只在同一条询问链里算数：链一换人就得重新判断。
 		_nullify_skip_key = ""
@@ -3711,12 +3750,12 @@ func _update_response_panel(state: Dictionary) -> void:
 	match t:
 		"await_dodge":
 			_build_response("需要打出【闪】" + _pick_hint("dodge"), [
-					["出【闪】", func(): _do_respond(engine.respond_dodge(player_id, _response_id("dodge")))],
+					["出【闪】", func(): _respond_with("dodge", func(cid): return engine.respond_dodge(player_id, cid))],
 					["放弃", func(): _do_respond(engine.respond_dodge(player_id, -1))],
 			])
 		"await_duel":
 			_build_response("【垫脚】轮到你出【肘】" + _pick_hint("attack"), [
-					["出【肘】", func(): _do_respond(engine.respond_duel(player_id, _response_id("attack")))],
+					["出【肘】", func(): _respond_with("attack", func(cid): return engine.respond_duel(player_id, cid))],
 					["不出", func(): _do_respond(engine.respond_duel(player_id, -1))],
 			])
 		"await_aoe":
@@ -3724,7 +3763,7 @@ func _update_response_panel(state: Dictionary) -> void:
 			var need := "肘" if String(pa.get("trick_tag", "")) == "barbarian" else "闪"
 			var need_tag := "attack" if need == "肘" else "dodge"
 			_build_response("【%s】：请打出【%s】%s" % [trick, need, _pick_hint(need_tag)], [
-					["出【%s】" % need, func(): _do_respond(engine.respond_aoe(player_id, _response_id(need_tag)))],
+					["出【%s】" % need, func(): _respond_with(need_tag, func(cid): return engine.respond_aoe(player_id, cid))],
 					["承受伤害", func(): _do_respond(engine.respond_aoe(player_id, -1))],
 			])
 		"await_nullify":
@@ -3739,7 +3778,7 @@ func _update_response_panel(state: Dictionary) -> void:
 			if not bool(pa.get("effective", true)):
 				label = "【%s】已被抵消，是否再无懈？" % trick2
 			_build_response(label, [
-					["出【无懈可击】", func(): _do_respond(engine.respond_nullify(player_id, true, nid))],
+					["出【无懈可击】", func(): _respond_with("nullification", func(cid): return engine.respond_nullify(player_id, true, cid))],
 					["不出", func(): _do_respond(engine.respond_nullify(player_id, false, -1))],
 			])
 		"await_play":
@@ -3751,14 +3790,14 @@ func _update_response_panel(state: Dictionary) -> void:
 			var dying_name := _name_of(state, String(pa.get("dying", "")))
 			var pid2 := _response_id("peach")
 			_build_response("%s 濒死，是否使用【大台北】？%s" % [dying_name, _pick_hint("peach")], [
-					["出【大台北】", func(): _do_respond(engine.respond_peach(player_id, true, pid2)), pid2 < 0],
+					["出【大台北】", func(): _respond_with("peach", func(cid): return engine.respond_peach(player_id, true, cid)), pid2 < 0],
 					["不出", func(): _do_respond(engine.respond_peach(player_id, false, -1))],
 			])
 		"await_borrow_sword":
 			var victim := _name_of(state, String(pa.get("victim", "")))
 			var bid := _response_id("attack")
 			_build_response("【借刀杀人】：对 %s 出【肘】或交出武器%s" % [victim, _pick_hint("attack")], [
-					["出【肘】", func(): _do_respond(engine.respond_borrow_sword(player_id, bid)), bid < 0],
+					["出【肘】", func(): _respond_with("attack", func(cid): return engine.respond_borrow_sword(player_id, cid)), bid < 0],
 					["拒绝", func(): _do_respond(engine.respond_borrow_sword(player_id, -1))],
 			])
 		"await_pick_card":
@@ -3890,24 +3929,64 @@ func _do_respond_pick(card_id: int) -> void:
 
 
 ## 【家委会】：亮出与存活人数等量的牌，从使用者起按座位各选一张。
+## 选牌界面直接铺在屏幕正中：这是五个人轮流看同一堆牌，挤在手牌条里没人看得清。
+var _harvest_overlay: Control
+
+
 func _build_harvest_prompt(pa: Dictionary) -> void:
+	if _harvest_overlay != null and is_instance_valid(_harvest_overlay):
+		return
 	var picker := _name_of(engine.get_game_state(player_id), String(pa.get("picker", "")))
 	_build_response("【家委会】：轮到 %s 选牌" % picker, [])
-	var row := _scroll_row(4)
-	for raw in _as_array(pa.get("pool", [])):
+	var pool := _as_array(pa.get("pool", []))
+
+	var overlay := ColorRect.new()
+	overlay.name = "HarvestOverlay"
+	overlay.color = Color(0.02, 0.02, 0.05, 0.55)
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	move_child(overlay, get_child_count() - 1)
+	_harvest_overlay = overlay
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+	var panel := GameTheme.make_panel(Color("#0b111cf2"), 10)
+	panel.custom_minimum_size = Vector2(660, 0)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	panel.add_child(box)
+	box.add_child(GameTheme.label("【家委会】：%s 选一张牌" % picker,
+			GameTheme.FONT_SIZE_HERO, GameTheme.GOLD))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	for raw in pool:
 		var card: Dictionary = raw
 		var view := CardView.new()
 		view.setup(card, false, true)
 		view.set_backdrop(GameTheme.CARD_BG)
 		view.clicked.connect(_on_harvest_pick)
 		row.add_child(view)
-	var pool := _as_array(pa.get("pool", []))
+	box.add_child(GameTheme.label("选一张收进手里；超时自动拿第一张",
+			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM))
 	if not pool.is_empty():
 		## 家委会必须选一张，没有「不出」可点，超时就拿第一张。
 		_prompt_auto = _on_harvest_pick.bind(int((pool[0] as Dictionary).get("card_id", -1)))
 
 
+func _close_harvest_overlay() -> void:
+	if _harvest_overlay != null and is_instance_valid(_harvest_overlay):
+		_harvest_overlay.queue_free()
+	_harvest_overlay = null
+
+
 func _on_harvest_pick(card_id: int) -> void:
+	_close_harvest_overlay()
 	_do_respond(engine.respond_harvest(player_id, card_id))
 
 
@@ -4182,7 +4261,7 @@ func _update_skill_line() -> void:
 			out += "　"
 		out += "【%s】%s" % [String(sd.get("name", "")), String(sd.get("description", ""))]
 	_skill_info_label.text = out
-	_skill_info_label.visible = out != ""
+	_skill_info_label.visible = false
 	## 右侧一行放不下整段技能：截断显示，悬停给全文。
 	_skill_info_label.tooltip_text = out
 

@@ -16,6 +16,8 @@ signal reroll_requested
 const CARD_W := 176
 const CARD_H := 222
 const HINT_W := 560
+## 随意选将：单机把全部武将铺成四列，玩家自己挑，不再发三张。
+const FREE_COLS := 4
 ## 重抽次数上限，服务器下发时没带数字就按这个兜底。
 const REROLLS_MAX := 2
 
@@ -34,6 +36,9 @@ var _reroll: Button
 var _rerolls_left := REROLLS_MAX
 var _group := ButtonGroup.new()
 var _overlay: Control
+var _free := false
+var _grid: GridContainer
+var _scroll: ScrollContainer
 
 
 var rerolls_left: int:
@@ -47,10 +52,11 @@ var rerolls_left: int:
 
 ## 弹出式选将：在 parent 上铺一层吃点击的遮罩，把三张牌居中端出来。
 ## 返回控件本身，picked / cancelled 之后调用方 close() 整体收起。
-static func popup(parent: Control, choices: Array, title: String) -> HeroDraft:
+static func popup(parent: Control, choices: Array, title: String, free := false) -> HeroDraft:
 	var overlay := ColorRect.new()
 	overlay.name = "DraftOverlay"
-	overlay.color = Color(0, 0, 0, 0.72)
+	## 随意选将是一整屏列表，底下的主菜单透出来会乱；单机这一层压得更暗。
+	overlay.color = Color(0, 0, 0, 0.96 if free else 0.72)
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	parent.add_child(overlay)
@@ -62,6 +68,7 @@ static func popup(parent: Control, choices: Array, title: String) -> HeroDraft:
 	var draft := HeroDraft.new()
 	## show_cancel 要在挂树前定：_ready 里就决定要不要生成返回按钮。
 	draft.show_cancel = true
+	draft._free = free
 	center.add_child(draft)
 	draft._overlay = overlay
 	draft.set_choices(choices, title)
@@ -109,11 +116,25 @@ func _ready() -> void:
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_title_lbl)
 
-	_cards_box = HBoxContainer.new()
-	_cards_box.name = "DraftCards"
-	_cards_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_cards_box.add_theme_constant_override("separation", 14)
-	add_child(_cards_box)
+	if _free:
+		## 全部武将一屏摆不下，给四列网格套一层滚动：滑一下就能看到所有人。
+		_scroll = ScrollContainer.new()
+		_scroll.name = "DraftScroll"
+		_scroll.custom_minimum_size = Vector2(CARD_W * FREE_COLS + 16 * (FREE_COLS - 1) + 8, 470)
+		_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		add_child(_scroll)
+		_grid = GridContainer.new()
+		_grid.name = "DraftCards"
+		_grid.columns = FREE_COLS
+		_grid.add_theme_constant_override("h_separation", 16)
+		_grid.add_theme_constant_override("v_separation", 14)
+		_scroll.add_child(_grid)
+	else:
+		_cards_box = HBoxContainer.new()
+		_cards_box.name = "DraftCards"
+		_cards_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		_cards_box.add_theme_constant_override("separation", 14)
+		add_child(_cards_box)
 
 	_hint = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	_hint.name = "DraftHint"
@@ -153,10 +174,11 @@ func _ready() -> void:
 func _rebuild() -> void:
 	if not _built:
 		return
-	GameTheme.clear_children_sync(_cards_box)
+	var box: Node = _grid if _free else _cards_box
+	GameTheme.clear_children_sync(box)
 	_selected = ""
 	for h in _choices:
-		_cards_box.add_child(_make_card(String(h)))
+		box.add_child(_make_card(String(h)))
 	if _confirm != null:
 		_confirm.disabled = true
 	_hint.text = _preview_hint()
@@ -167,6 +189,7 @@ func _rebuild() -> void:
 func _sync_reroll() -> void:
 	if _reroll == null:
 		return
+	_reroll.visible = not _free
 	_reroll.text = "重抽武将（剩 %d 次）" % _rerolls_left if _rerolls_left > 0 else "重抽次数已用完"
 	_reroll.disabled = _rerolls_left <= 0 or _choices.is_empty()
 	_reroll.tooltip_text = "换一批三张武将牌重新挑，每人 %d 次" % REROLLS_MAX
@@ -178,6 +201,8 @@ func _preview_hint() -> String:
 		return "没有可选的武将。"
 	if _selected != "":
 		return "已选 %s\n%s" % [_selected, _hero_detail(_selected)]
+	if _free:
+		return "全部武将都在这里，点一张选中，再点「确认选将」。"
 	return "%s\n点一张武将牌选中，再点「确认选将」。" % _hero_detail(_choices[0])
 
 

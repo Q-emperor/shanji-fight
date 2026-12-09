@@ -284,13 +284,10 @@ func _check_panel_blocks(table: Control) -> void:
 		if own_chips != own_want:
 			_fails.append("本人牌位技能角标 %d 个，应有 %d 个" % [own_chips, own_want])
 
-	var info := table.find_child("SkillInfo", true, false) as Label
-	if info == null:
-		_fails.append("手牌区没有技能说明行")
-	elif not info.visible:
-		_fails.append("有武将时技能说明行不该被藏起来")
-	elif not String(info.text).contains("【仁德】"):
-		_fails.append("技能说明行没写出本人技能正文：%s" % info.text)
+	## 技能说明行已经撤掉：出牌区只留按钮，技能正文在左侧牌位的「?」浮层里。
+	var info := table.find_child("SkillInfo", true, false)
+	if info != null:
+		_fails.append("技能说明行应已移除，手牌区仍挂着 SkillInfo")
 
 	## 玩家栏不许出现滚动：最后一座的底边必须落在窗口里，
 	## 不然那一家的手牌数和装备栏都得靠滚轮去找。
@@ -1998,15 +1995,20 @@ func _net_state_with_harvest() -> Dictionary:
 
 ## CardView 有 card_id()，按钮和标签没有——无头脚本里不能写类名，只能这样认。
 func _row_card_views(table: Control) -> Array:
+	## 家委会现在是全屏一格一格摆牌，牌挂在 _harvest_overlay 里；
+	## 老的响应条路径留着兜底，哪个在就用哪个。
 	var out: Array = []
-	var box: Control = table.get("_response_box")
-	for child in box.get_children():
-		for g in child.get_children():
+	var roots: Array = []
+	for key in ["_harvest_overlay", "_response_box"]:
+		var n = table.get(key)
+		if n != null and is_instance_valid(n):
+			roots.append(n)
+	for root in roots:
+		for g in (root as Node).find_children("*", "Control", true, false):
 			if g.has_method("card_id"):
 				out.append(g)
-			for gg in g.get_children():
-				if gg.has_method("card_id"):
-					out.append(gg)
+		if not out.is_empty():
+			return out
 	return out
 
 

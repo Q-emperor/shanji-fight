@@ -292,13 +292,14 @@ func _on_start_single_player() -> void:
 func _show_hero_draft() -> void:
 	if is_instance_valid(_draft):
 		return
-	var offers: Array = HeroData.deal_offers(1)
-	var choices: Array = offers[0] if offers.size() > 0 else []
+	## 单机随意选将：全部武将按阵营排好，玩家自己挑，不用等发牌。
+	var choices: Array = HeroData.hero_names()
+	choices.sort_custom(func(a, b): return _hero_sort_key(str(a)) < _hero_sort_key(str(b)))
 	if choices.is_empty():
 		_start_table("")
 		return
 
-	_draft = HeroDraft.popup(self, choices, "选将 · %s" % _mode_label())
+	_draft = HeroDraft.popup(self, choices, "选将 · %s" % _mode_label(), true)
 	_draft.picked.connect(_on_draft_picked)
 	_draft.cancelled.connect(_close_draft)
 	_draft.reroll_requested.connect(_on_draft_reroll)
@@ -313,6 +314,13 @@ func _on_draft_reroll() -> void:
 	var choices: Array = offers[0] if offers.size() > 0 else []
 	_draft.set_choices(choices, "选将 · %s" % _mode_label())
 	_draft.rerolls_left = _draft.rerolls_left - 1
+
+
+## 图鉴和选将同一套排序：神 → 星 → 友 → 蜀 → 魏 → 吴，同阵营按名字。
+func _hero_sort_key(hero_name: String) -> String:
+	var kingdom := str(HeroData.get_hero(hero_name).get("kingdom", ""))
+	var rank := {"神": "0", "星": "1", "友": "2", "蜀": "3", "魏": "4", "吴": "5"}
+	return "%s%s" % [rank.get(kingdom, "9"), hero_name]
 
 
 func _close_draft() -> void:

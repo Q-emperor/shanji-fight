@@ -859,12 +859,38 @@ func _use_zhouji(player: PlayerState, params: Dictionary) -> Dictionary:
 	return _skills._use_zhouji(player, params)
 
 
+## 【般一】神·薛祺畅：回合外手牌少于 3 张时立即补到 3。
+## 加锁防重入：draw_cards 会写日志、日志又会触发快照，不锁会递归。
+var _ban_yi_busy := false
+
+
+func _maybe_ban_yi() -> void:
+	if _ban_yi_busy or phase != GamePhase.PLAYING:
+		return
+	if current_player_id == "":
+		return
+	_ban_yi_busy = true
+	for pid in seat_order:
+		var p: PlayerState = players.get(pid)
+		if p == null or not p.is_alive or p.hero_name != "神·薛祺畅":
+			continue
+		if str(pid) == current_player_id:
+			continue
+		var need := 3 - p.hand_cards.size()
+		if need > 0:
+			draw_cards(str(pid), need)
+	_ban_yi_busy = false
+
+
 # ---------------------------------------------------------------------------
 # 序列化
 # ---------------------------------------------------------------------------
 
 ## 规则实现见 rules/state_io.gd
 func get_game_state(for_player_id: String = "") -> Dictionary:
+	## 般一是「回合外手牌少于 3 立即补」：状态快照前补一次，
+	## 任何一次操作后的刷新都会立刻看到补牌，而不是等到回合结束。
+	_maybe_ban_yi()
 	return _state_io.get_game_state(for_player_id)
 
 
