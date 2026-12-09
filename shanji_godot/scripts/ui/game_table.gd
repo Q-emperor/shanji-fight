@@ -3686,9 +3686,11 @@ func _update_response_panel(state: Dictionary) -> void:
 	## 换了一类问句（比如从「出闪」变成「出无懈」）才把旧选择丢掉；
 	## 同一类问句里刷新状态时保留玩家选好的那张。
 	var now_kind := _response_kind()
-	if now_kind != _response_pick_type:
+	## 只在「上一类问句非空且换了类」时清选择：问句刚出现时 ptype 还是空的，
+	## 这时清掉会把玩家刚点的那张一并抹掉（第一下点了没反应就是这个）。
+	if now_kind == "" or (_response_pick_type != "" and now_kind != _response_pick_type):
 		_response_pick = -1
-		_response_pick_type = now_kind
+	_response_pick_type = now_kind
 
 	var pa: Dictionary = state.get("pending_action", {})
 	if String(pa.get("type", "")) != "await_nullify":
