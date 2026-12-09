@@ -2970,6 +2970,27 @@ func _my_hand_card_id(tag: String) -> int:
 	return -1
 
 
+## 当前问句要求出哪种牌（空串 = 眼前没有响应问句）。
+func _response_kind() -> String:
+	if engine == null or engine.pending_action.is_empty():
+		return ""
+	var pa: Dictionary = engine.pending_action
+	match String(pa.get("type", "")):
+		"await_dodge":
+			return "dodge"
+		"await_duel":
+			return "attack"
+		"await_aoe":
+			return "barbarian" if String(pa.get("trick_tag", "")) == "barbarian" else "archery"
+		"await_nullify":
+			return "nullification"
+		"await_peach":
+			return "peach"
+		"await_borrow_sword":
+			return "attack"
+	return ""
+
+
 ## 当前问句是不是「要出一张牌来响应」，以及这张牌能不能顶上。
 func _response_card_ok(card_id: int) -> bool:
 	if engine == null or engine.pending_action.is_empty():
@@ -3024,12 +3045,14 @@ func _response_candidate_count(kind: String) -> int:
 
 
 func _pick_hint(kind: String) -> String:
-	return "（先点手牌可挑一张）" if _response_candidate_count(kind) > 1 else ""
+	## 现在什么牌都能先点，所以不再看「有几张能选」：有问句就给这句提示。
+	return "（先点手牌可挑一张）" if _response_kind() != "" else ""
 
 
 ## 响应按钮该用哪张：玩家点过就用点的那张，否则按种类取第一张。
 func _response_id(kind: String) -> int:
-	if _response_pick >= 0 and _response_card_ok(_response_pick):
+	## 玩家点过哪张就用哪张：合不合格交给引擎判，判不过再由 _do_respond 退回。
+	if _response_pick >= 0:
 		return _response_pick
 	return _my_hand_card_id(kind)
 
@@ -3039,7 +3062,9 @@ func _response_id(kind: String) -> int:
 ## 那两种模式里再点一下这张牌的意思是「取消勾选」。
 const DOUBLE_TAP_MS := 320
 ## 响应问句（出闪/出肘/无懈/大台北）里玩家点选手牌的那一张：-1 = 用默认第一张。
+## 允许先点任意一张，点按钮时再校验；不合格就把选择退回去。
 var _response_pick := -1
+var _response_pick_type := ""
 
 var _tap_card_id := -1
 var _tap_msec := -1
@@ -3049,14 +3074,15 @@ func _on_card_clicked(card_id: int) -> void:
 	Sfx.play("click")
 	var quick := _tap_card_id == card_id and _tap_msec >= 0 \
 			and Time.get_ticks_msec() - _tap_msec <= DOUBLE_TAP_MS
-	if quick and _hand_pick_need == 0 and _skill_aim == "" and not _response_card_ok(card_id):
+	if quick and _hand_pick_need == 0 and _skill_aim == "" and _response_kind() == "":
 		_tap_msec = -1
 		_on_card_double_clicked(card_id)
 		return
 	_tap_card_id = card_id
 	_tap_msec = Time.get_ticks_msec()
-	## 响应问句（是否出闪之类）：点一张能顶上的牌就是「用这张」，再点一次取消。
-	if _hand_pick_need == 0 and _skill_aim == "" and _response_card_ok(card_id):
+	## 响应问句（是否出闪之类）：先点牌再说——点哪张都行，点按钮时才校验，
+	## 不合格就退回重选；再点一次同一张 = 取消。这样不用在一堆牌里找「哪张能选」。
+	if _hand_pick_need == 0 and _skill_aim == "" and _response_kind() != "":
 		_response_pick = -1 if _response_pick == card_id else card_id
 		selected_card_id = -1
 		_refresh()
@@ -3657,8 +3683,12 @@ func _update_response_panel(state: Dictionary) -> void:
 	## 每次重建都重新认一遍「超时该点谁」，别拿上一轮的闭包替玩家按按钮。
 	_prompt_auto = Callable()
 	_prompt_note = "放弃"
-	if not _response_card_ok(_response_pick):
+	## 换了一类问句（比如从「出闪」变成「出无懈」）才把旧选择丢掉；
+	## 同一类问句里刷新状态时保留玩家选好的那张。
+	var now_kind := _response_kind()
+	if now_kind != _response_pick_type:
 		_response_pick = -1
+		_response_pick_type = now_kind
 
 	var pa: Dictionary = state.get("pending_action", {})
 	if String(pa.get("type", "")) != "await_nullify":
@@ -4374,6 +4404,10 @@ func _is_reply_pending() -> bool:
 func _do_respond(result: Dictionary) -> void:
 	if not bool(result.get("success", false)):
 		_show_toast(String(result.get("message", "操作失败")))
+		## 选了张不合格的牌：把这手退回去，玩家可以重新点一张再按按钮。
+		_response_pick = -1
+		_refresh()
+		return
 	_after_action()
 
 

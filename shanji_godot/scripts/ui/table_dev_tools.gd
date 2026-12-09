@@ -58,13 +58,14 @@ func screenshot() -> void:
 		me2.hand_cards = [
 			{"card_id": 81, "suit": CardData.Suit.HEARTS, "number": 4, "card_type": 0, "kind": 1, "name": "闪"},
 			{"card_id": 82, "suit": CardData.Suit.DIAMONDS, "number": 6, "card_type": 0, "kind": 1, "name": "闪"},
-			{"card_id": 83, "suit": CardData.Suit.SPADES, "number": 9, "card_type": 0, "kind": 1, "name": "闪"},
+			{"card_id": 83, "suit": CardData.Suit.SPADES, "number": 9, "card_type": 0, "kind": 0, "name": "肘"},
 		]
 		t.engine.pending_action = {
 			"type": "await_dodge", "target": t.player_id,
 			"attacker": "p1", "amount": 1, "source_card": {"name": "肘"},
 		}
-		t._response_pick = 82
+		t._response_pick = 83
+		t._response_pick_type = "dodge"
 		t._refresh()
 	## --shenhand：塞一手「红桃装备/梅花装备/方片锦囊/黑桃」的牌，专门看神模式贴图换没换。
 	if OS.get_cmdline_user_args().has("--shenhand"):
