@@ -41,6 +41,9 @@ enum StratagemKind {
 	HARVEST = 9, ## 家委会（五谷丰登）
 	INDULGENCE = 10, ## 音乐（乐不思蜀）
 	LIGHTNING = 11, ## 直升机（闪电）
+	VOID = 12, ## 无（弃延时锦囊 / 受伤时变摸牌）
+	DELAY = 13, ## 延时锦囊（3 回合后摸 3 张）
+	DICE = 14, ## 骰子（猜 6 点，中了 1 伤害，没中摸 1）
 }
 
 enum EquipKind {
@@ -50,7 +53,7 @@ enum EquipKind {
 	HORSE_MINUS = 3, ## -1 马
 }
 
-const DECK_SIZE := 115
+const DECK_SIZE := 118
 
 const SUIT_CN := ["黑桃", "红桃", "梅花", "方块"] ## 下标与 Suit 枚举一致
 const TYPE_CN := {CardType.BASIC: "基本牌", CardType.STRATAGEM: "锦囊牌",
@@ -170,6 +173,16 @@ static func _append_stratagems(deck: Array[Dictionary]) -> void:
 	# 直升机 x2（闪电，延时锦囊）
 	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.LIGHTNING, "直升机", [
 		[Suit.SPADES, 1], [Suit.CLUBS, 2]
+	])
+	# 无 / 延时锦囊 / 骰子（陈子谦那一套，各 1 张）
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.VOID, "无", [
+		[Suit.SPADES, 9]
+	])
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.DELAY, "延时锦囊", [
+		[Suit.HEARTS, 10]
+	])
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.DICE, "骰子", [
+		[Suit.DIAMONDS, 10]
 	])
 
 

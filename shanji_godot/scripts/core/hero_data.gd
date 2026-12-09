@@ -20,6 +20,25 @@ const KINGDOM_FRIEND := "友"
 const KINGDOM_WU := "吴"
 
 const HEROES := {
+	"陈子谦": {
+		"name": "陈子谦",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": "神",
+		"gender": "男",
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "数字人生",
+				"description": "每当你使用【无】【延时锦囊】【骰子】时，随机揭示 1 个数字：1 摸一张牌；2 获得 1 个「数字」标记；3 重新揭示一次。",
+				"is_passive": false,
+			},
+		],
+	},
+
 	"神·薛祺畅": {
 		"name": "神·薛祺畅",
 		"hp": 1,

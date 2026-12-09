@@ -102,7 +102,7 @@ var _menu_overlay: Control
 var _menu_hint: Label
 var _menu_continue_btn: Button
 var _menu_auto_paused := false
-var _log_open := false
+var _log_open := true
 var _log_dragging := false
 var _log_drag_grab := Vector2.ZERO
 var _log_drag_moved := false
@@ -451,6 +451,11 @@ func _init_log_handle() -> void:
 		return
 	_log_handle.position = Vector2(size.x - 112.0, size.y - 316.0)
 	_log_handle.size = Vector2(92, 30)
+	## 日志默认摊开：玩家一坐下就能看到开局记录，想收再点把手。
+	_log_handle.text = "收起"
+	if _log_panel != null:
+		_log_panel.visible = true
+	_place_log_panel.call_deferred()
 
 
 func _on_log_handle_input(event: InputEvent) -> void:
@@ -1358,7 +1363,7 @@ func _refresh() -> void:
 	## 放在最后：座位行这时已经重建完，框才量得准。
 	_paint_target_marks(state)
 	_update_pause_overlay()
-	_sync_last_stand_music(state)
+	_sync_scene_music(state)
 
 	if int(state.get("phase", 0)) == GameEngine.GamePhase.FINISHED:
 		_show_victory(state)
@@ -1368,12 +1373,19 @@ func _refresh() -> void:
 ## 口径在引擎那边（某条阵营线只剩一个活人，或场上只剩两个活人单挑），
 ## 而且是全桌同一个布尔值——活着的那位、已经阵亡那一格、观战席一起听到。
 ## 这里只看引擎随状态包送来的布尔：单机是本地引擎算的，联机是宿主算的。
-func _sync_last_stand_music(state: Dictionary) -> void:
-	if bool(state.get("last_stand", false)):
-		Music.play_track("last_stand")
-	elif Music.current() == "last_stand":
-		## 打完仗（或人没了）就把常规战斗曲还回来，别让这首歌赖到结算画面之后。
-		Music.play_track("battle")
+func _sync_scene_music(state: Dictionary) -> void:
+	## 对局中的音乐分三档：常规战斗曲、一挑一的《雨爱》、己方只剩自己时的翻盘曲。
+	## 雨爱是「全场的歌」——桌上一打一就放，不管玩家站哪边；
+	## underground 是「私人的歌」——只有自己这条线只剩自己时才响。
+	var cue := String(state.get("music_cue", ""))
+	match cue:
+		"rain":
+			Music.play_track("rain")
+		"underground":
+			Music.play_track("underground")
+		_:
+			if Music.current() in ["rain", "underground", "last_stand"]:
+				Music.play_track("battle")
 
 
 func _update_top_bar(state: Dictionary) -> void:
@@ -1985,7 +1997,10 @@ func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) 
 	var title := "%s %s" % [pname, ("·" + shown_hero) if shown_hero != "" else ""]
 	var title_lbl := GameTheme.label(title, GameTheme.FONT_SIZE_BODY,
 			GameTheme.GOLD if is_current else GameTheme.TEXT)
-	title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	## 行宽不够时用省略号收尾，别折成两行把整行撑高。
+	title_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title_lbl.clip_text = true
+	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	## 进了 HBox 就得自己声明占满剩余宽度：色块只有几十字像素，
 	## 不给 EXPAND_FILL 的话标签会被压成 1px，名字竖着一行一个字。
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2004,6 +2019,19 @@ func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) 
 	if role != "":
 		title_row.add_child(_role_chip(role))
 	title_row.add_child(title_lbl)
+	## 名册里也能查对方武将介绍：按钮吃掉鼠标事件，不会误触「选他当目标」。
+	if hero_name != "":
+		var info_btn := Button.new()
+		info_btn.name = "RowInfo"
+		info_btn.text = "?"
+		info_btn.flat = true
+		info_btn.focus_mode = Control.FOCUS_NONE
+		info_btn.add_theme_font_size_override("font_size", 13)
+		info_btn.add_theme_color_override("font_color", GameTheme.ACCENT)
+		info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		info_btn.tooltip_text = "查看 %s 的武将介绍" % hero_name
+		info_btn.pressed.connect(func(): _show_hero_intro(hero_name))
+		title_row.add_child(info_btn)
 	fresh.add_child(title_row)
 
 	## 体力珠 + 一行数值：掉血是这局里最需要秒读的信息，数字排在珠子后面。
@@ -3621,7 +3649,7 @@ func _needs_target(card: Dictionary) -> bool:
 	if card.is_empty():
 		return false
 	match GameEngine.card_tag(card):
-		"attack", "duel", "discard", "steal", "borrow_sword", "indulgence":
+		"attack", "duel", "discard", "steal", "borrow_sword", "indulgence", "void", "dice":
 			return true
 	return false
 
@@ -3791,7 +3819,8 @@ func _update_response_panel(state: Dictionary) -> void:
 			_prompt_auto = _on_end_turn
 			_prompt_note = "结束回合"
 		"await_peach":
-			var dying_name := _name_of(state, String(pa.get("dying", "")))
+			var dying_pid := String(pa.get("dying", ""))
+			var dying_name := "你" if dying_pid == player_id else _name_of(state, dying_pid)
 			var pid2 := _response_id("peach")
 			_build_response("%s 濒死，是否使用【大台北】？%s" % [dying_name, _pick_hint("peach")], [
 					["出【大台北】", func(): _respond_with("peach", func(cid): return engine.respond_peach(player_id, true, cid)), pid2 < 0],
@@ -4664,6 +4693,9 @@ func _show_victory(state: Dictionary) -> void:
 	center.add_child(panel)
 	_victory_panel = panel
 	Sfx.play("win" if _i_won(state) else "lose")
+	## 胜负曲只在结算页响：赢了上 die for you、输了上 that girl；
+	## 素材没放就保持安静，不塞合成音糊弄。
+	Music.play_track("victory" if _i_won(state) else "defeat")
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)

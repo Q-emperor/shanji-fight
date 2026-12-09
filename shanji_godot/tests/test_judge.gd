@@ -154,7 +154,7 @@ func play_lightning(eng: GameEngine, card_id: int) -> void:
 
 func test_new_cards_in_deck() -> void:
 	var deck := CardData.create_deck()
-	check(deck.size() == 115, "牌堆共 115 张")
+	check(deck.size() == 118, "牌堆共 118 张")
 	var counts := {}
 	for card in deck:
 		var name := str(card.get("name", ""))

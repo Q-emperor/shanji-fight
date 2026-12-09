@@ -17,6 +17,8 @@ func _init() -> void:
 	_test_shen_gate()
 	_test_yuxin()
 	_test_shen_mode()
+	_test_zhangba_limit()
+	_test_music_cue()
 	_test_spade_nullify()
 	_test_club_trick_not_auto_attack()
 	_test_quanneng_optional()
@@ -59,7 +61,8 @@ func _test_kamisama() -> void:
 	eng._deal_damage(liu, xue, 3)
 	## kamisama 封顶 1 点：1 血接 1 点会进濒死，随后摸一张（濒死）再判死/求桃。
 	_check(xue.is_dying or not xue.is_alive, "薛祺畅挨 1 点就濒死")
-	_check(xue.hand_cards.size() >= 1, "kamisama 濒死摸牌")
+	## 没人救就会阵亡、手牌进弃牌堆，所以查日志里那一行，而不是查手牌数。
+	_check(str(eng.game_log).contains("kamisama"), "kamisama 濒死摸牌记录")
 
 
 func _test_ban_yi() -> void:
@@ -266,3 +269,44 @@ func _test_shen_gate() -> void:
 	eng.shen_mode = true
 	_check(eng._can_use_as_attack(xue, _card(54, CARD.Suit.CLUBS, 3, 3, 0, "八卦阵")),
 			"开模式：梅花装备能当肘")
+
+
+func _test_zhangba_limit() -> void:
+	var eng = _make(["关羽", "刘备"])
+	var guan = eng.players["p0"]
+	eng.phase = ENGINE.GamePhase.PLAYING
+	eng.current_player_id = "p0"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	guan.equipment["weapon"] = _card(41, 0, 1, 3, 0, "丈八蛇矛")
+	guan.equipment["weapon"]["attack_range"] = 3
+	guan.hand_cards = [
+		_card(42, CARD.Suit.CLUBS, 3, 0, 0, "肘"),
+		_card(43, CARD.Suit.SPADES, 4, 0, 0, "肘"),
+	]
+	eng.players["p1"].hand_cards.clear()
+	var ids: Array = [42, 43]
+	var tg: Array[String] = ["p1"]
+	var r: Dictionary = eng.use_zhangba("p0", ids, tg)
+	_check(bool(r.get("success", false)), "蛇矛打出（%s）" % r.get("message", ""))
+	_check(guan.attack_used == 1, "蛇矛计入本回合出肘次数（实际 %d）" % guan.attack_used)
+	_check(eng._attack_limit_reached(guan), "蛇矛之后普通出肘被封")
+	_check(not eng.zhangba_ready(guan), "蛇矛之后不能再蛇矛")
+	eng.pending_action = {}
+	var again: Array = [1, 2]
+	_check(not bool(eng.use_zhangba("p0", again, tg).get("success", true)), "第二把蛇矛被拒")
+
+
+func _test_music_cue() -> void:
+	var eng = ENGINE.new()
+	for i in 4:
+		eng.add_player("p%d" % i, "玩家%d" % i)
+	var forced := {"p0": 0, "p1": 1, "p2": 2, "p3": 2}
+	var ok: bool = eng.start_game({"p0": "刘备", "p1": "关羽", "p2": "张飞", "p3": "赵云"},
+			false, forced, false, false)
+	_check(ok, "音乐测试开 4 人身份局")
+	_check(eng.music_cue("p0") == "", "四人健在时不切歌")
+	eng.players["p2"].is_alive = false
+	_check(eng.music_cue("p3") == "underground", "反贼只剩一人：翻盘曲")
+	_check(eng.music_cue("p0") == "", "主公侧三人不受影响")
+	eng.players["p1"].is_alive = false
+	_check(eng.music_cue("") == "rain" and eng.music_cue("p3") == "rain", "一挑一：全场雨爱")

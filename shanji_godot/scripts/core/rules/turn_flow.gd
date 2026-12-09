@@ -24,6 +24,12 @@ func _start_turn() -> void:
 	player.rende_used = false
 	player.fanjian_used = false
 	player.indulged = false
+	## 【延时锦囊】：挂上去后每回合开始 -1，归零那回合摸三张。
+	if player.delayed_draw > 0:
+		player.delayed_draw -= 1
+		if player.delayed_draw == 0:
+			e.draw_cards(player.player_id, 3)
+			e._log("%s 的【延时锦囊】生效：摸 3 张牌" % player.name)
 	e.turn_phase = e.TurnPhase.START
 	e._log("=== 第 %d 回合：%s(%s) ===" % [e.turn_number, player.name, player.hero_name])
 

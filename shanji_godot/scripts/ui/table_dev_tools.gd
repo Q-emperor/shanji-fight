@@ -88,6 +88,20 @@ func screenshot() -> void:
 		t.engine.pending_action = {"type": "await_harvest", "picker": t.player_id,
 				"pool": pool, "queue": [t.player_id]}
 		t._refresh()
+	## --newhand：把「无 / 延时锦囊 / 骰子」塞进手牌，看新牌的卡面。
+	if OS.get_cmdline_user_args().has("--newhand"):
+		var me = t.engine.players[t.player_id]
+		me.hand_cards = [
+			{"card_id": 95, "suit": CardData.Suit.SPADES, "number": 9, "card_type": 1,
+				"kind": CardData.StratagemKind.VOID, "name": "无"},
+			{"card_id": 96, "suit": CardData.Suit.HEARTS, "number": 10, "card_type": 1,
+				"kind": CardData.StratagemKind.DELAY, "name": "延时锦囊"},
+			{"card_id": 97, "suit": CardData.Suit.DIAMONDS, "number": 10, "card_type": 1,
+				"kind": CardData.StratagemKind.DICE, "name": "骰子"},
+			{"card_id": 98, "suit": CardData.Suit.CLUBS, "number": 5, "card_type": 0,
+				"kind": 0, "name": "肘"},
+		]
+		t._refresh()
 	## --shen：把神模式打开，截图看按钮亮起来的样子。
 	if OS.get_cmdline_user_args().has("--shen"):
 		t._toggle_shen_mode()

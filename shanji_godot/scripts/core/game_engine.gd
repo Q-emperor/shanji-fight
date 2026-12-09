@@ -216,6 +216,12 @@ static func card_tag(card: Dictionary) -> String:
 			return "indulgence"
 		if k == CardData.StratagemKind.LIGHTNING:
 			return "lightning"
+		if k == CardData.StratagemKind.VOID:
+			return "void"
+		if k == CardData.StratagemKind.DELAY:
+			return "delay"
+		if k == CardData.StratagemKind.DICE:
+			return "dice"
 	elif t == CardData.CardType.EQUIPMENT:
 		if k == CardData.EquipKind.WEAPON:
 			return "weapon"
@@ -329,6 +335,14 @@ static func _role_camp(role: int) -> String:
 
 func is_last_of_side(pid: String) -> bool:
 	return _lobby.is_last_of_side(pid)
+
+
+func music_cue(viewer: String) -> String:
+	return _lobby.music_cue(viewer)
+
+
+func did_win(pid: String) -> bool:
+	return _lobby.did_win(pid)
 
 
 func last_stand_now() -> bool:
@@ -799,6 +813,28 @@ func set_shen_mode(on: bool) -> void:
 
 
 ## 【全能的神】黑桃牌当【无懈可击】：无懈询问链与 respond_nullify 都走这一道门。
+func _number_life(player: PlayerState, tag: String) -> void:
+	## 陈子谦【数字人生】：打出「无 / 延时锦囊 / 骰子」后掷 1–3，
+	## 1 摸一张、2 攒一个数字标记、3 重新判定一次（第二下是 3 就收手，避免死循环）。
+	if player == null or player.hero_name != "陈子谦":
+		return
+	if tag != "void" and tag != "delay" and tag != "dice":
+		return
+	for attempt in 2:
+		var roll := _rng.randi_range(1, 3)
+		if roll == 1:
+			draw_cards(player.player_id, 1)
+			_log("%s 发动【数字人生】掷出 1：摸 1 张牌" % player.name)
+			return
+		if roll == 2:
+			player.number_marks += 1
+			_log("%s 发动【数字人生】掷出 2：获得 1 个「数字」标记（共 %d 个）"
+					% [player.name, player.number_marks])
+			return
+		_log("%s 发动【数字人生】掷出 3：重新判定" % player.name)
+	_log("%s 发动【数字人生】连续两次 3，本轮不再结算" % player.name)
+
+
 func _can_use_as_nullification(player: PlayerState, card: Dictionary) -> bool:
 	if card_tag(card) == "nullification":
 		return true

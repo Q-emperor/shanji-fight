@@ -35,6 +35,10 @@ var zhouji_used: bool = false
 var rende_used: bool = false
 ## 周瑜【反间】每回合限一次的标记
 var fanjian_used: bool = false
+## 陈子谦【数字人生】攒下的「数字」标记，目前只做展示与计数。
+var number_marks: int = 0
+## 【延时锦囊】剩余回合数：每回合开始 -1，归零时摸 3 张并清空。
+var delayed_draw: int = 0
 
 func hand_limit() -> int:
 	## 手牌上限 = 当前体力（至少保留 1 张，濒死/阵亡后不再弃牌）

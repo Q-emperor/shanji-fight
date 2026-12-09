@@ -218,8 +218,8 @@ def test_lobby_and_start(h: Host) -> None:
     check(st["brawl_mode"] is True, "大乱斗标记带出来了")
     held = sum((i["hand_count"] or 0) for i in st["players"])
     ## 上限留到 21：先手是随机座位（大乱斗），摸到周瑜【英姿】那位会多摸一张
-    check(st["deck_count"] == 115 - held and 16 <= held <= 21,
-          "牌堆 + 各家手牌 = 115（开局发 %d 张，首位回合又摸走牌）" % held)
+    check(st["deck_count"] == 118 - held and 16 <= held <= 21,
+          "牌堆 + 各家手牌 = 118（开局发 %d 张，首位回合又摸走牌）" % held)
     check(len(st["game_log"]) <= 20, "日志只带最后 20 条")
     by_hero = {p["player_id"]: p["hero"]["name"] for p in st["players"]}
     check(by_hero["p0"] == "赵云" and by_hero["p1"] == "周瑜", "点名的武将按点名发")
@@ -456,7 +456,10 @@ def test_room_ops(h: Host) -> None:
     paused_events = len(h.events)
     h.call("paused", room="R", on=False)
     h.events.clear()
-    h.wait_events(1, 6)
+    ## 恢复后不一定 6 秒内就有事件（代打可能正好在长动画/思考里），多等一轮再判。
+    h.wait_events(1, 12)
+    if not h.events:
+        h.wait_events(1, 12)
     check(paused_events == 0, "暂停期间宿主一条都不推（%d 条）" % paused_events)
     check(len(h.events) >= 1, "恢复后代打接着推进（%d 条）" % len(h.events))
 

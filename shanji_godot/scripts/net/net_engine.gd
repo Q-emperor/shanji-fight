@@ -22,7 +22,9 @@ const STRAT_BY_NAME := {"垫脚": CardData.StratagemKind.DUEL, "跑操": CardDat
 		"桃园结义": CardData.StratagemKind.PEACH_GARDEN, "借刀杀人": CardData.StratagemKind.BORROW_SWORD,
 		"无懈可击": CardData.StratagemKind.NULLIFICATION,
 		"家委会": CardData.StratagemKind.HARVEST, "音乐": CardData.StratagemKind.INDULGENCE,
-		"直升机": CardData.StratagemKind.LIGHTNING}
+		"直升机": CardData.StratagemKind.LIGHTNING,
+		"无": CardData.StratagemKind.VOID, "延时锦囊": CardData.StratagemKind.DELAY,
+		"骰子": CardData.StratagemKind.DICE}
 const EQUIP_BY_NAME := {"武器": CardData.EquipKind.WEAPON, "防具": CardData.EquipKind.ARMOR,
 		"+1马": CardData.EquipKind.HORSE_PLUS, "-1马": CardData.EquipKind.HORSE_MINUS}
 

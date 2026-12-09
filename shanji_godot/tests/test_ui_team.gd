@@ -331,7 +331,8 @@ func _check_last_stand_music(table: Control, mode: String) -> void:
 	var mate_state := eng.get_player(mate)
 	mate_state.is_alive = false
 	table.call("_refresh")
-	_eq("%s：只剩自己一个时换成绝境歌" % tag, String(music.call("current")), "last_stand")
+	## 2V2 队友阵亡、对面两人都活着：此时该放的是翻盘曲 underground。
+	_eq("%s：只剩自己一个时换成翻盘歌" % tag, String(music.call("current")), "underground")
 	_eq("%s：全桌绝境送到了桌面" % tag,
 			bool(eng.get_game_state(HUMAN).get("last_stand", false)), true)
 

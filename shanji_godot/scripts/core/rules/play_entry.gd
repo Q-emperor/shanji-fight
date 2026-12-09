@@ -66,6 +66,8 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 		result = e._play_stratagem(player, card, tag, targets)
 	e._casting_card = {}
 
+	if result.get("success", false):
+		e._number_life(player, tag)
 	if result.get("success", false) and not placed_in_equipment:
 		if into_judge_area:
 			# 延时锦囊从手牌摘出但暂存于无懈链，等结算决定去留

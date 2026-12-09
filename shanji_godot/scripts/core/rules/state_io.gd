@@ -36,6 +36,8 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 			"is_dying": p.is_dying,
 			"is_current": pid == e.current_player_id,
 			"attack_used": p.attack_used,
+			"number_marks": p.number_marks,
+			"delayed_draw": p.delayed_draw,
 			"team": int(e.teams.get(pid, -1)),
 		}
 		## 身份牌：大乱斗没有身份（写空串）；2V2 只对自己那一队翻开，对面藏着。
@@ -68,6 +70,7 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 		## 「打进绝境」是牌桌的状态、与观众是谁无关：每一份状态包都带同一个布尔值，
 		## 所以活着的那位、已经阵亡那一格、观战席听到的是同一首歌。
 		"last_stand": e.last_stand_now(),
+		"music_cue": e.music_cue(for_player_id),
 	}
 	return result
 

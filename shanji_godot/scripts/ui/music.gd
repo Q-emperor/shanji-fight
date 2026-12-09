@@ -13,7 +13,9 @@ const EXTENSIONS := ["ogg", "wav", "mp3"]
 ## 场景曲位：菜单/大厅用 menu，牌桌用 battle，
 ## last_stand 是牌桌打进绝境（某条阵营线只剩一个活人，或场上只剩两个人）时顶上那首——
 ## 它没有内置合成，素材不在就安静，不拿底噪冒充一首歌。
-const KEYS := ["menu", "battle", "last_stand"]
+const KEYS := ["menu", "battle", "last_stand", "rain", "underground", "victory", "defeat"]
+## 雨爱就是绝境那首：素材只放一份 last_stand.ogg，两个曲位共用它。
+const FILE_ALIAS := {"rain": "last_stand"}
 const SAMPLE_RATE := 22050
 ## 满音量时的电平：背景音乐不能盖过出牌音效。
 const TOP_DB := -14.0
@@ -130,8 +132,9 @@ func track_stream(key: String) -> AudioStream:
 	if _streams.has(key):
 		return _streams[key]
 	var stream: AudioStream = null
+	var file_key: String = FILE_ALIAS.get(key, key)
 	for ext in EXTENSIONS:
-		var path: String = MUSIC_DIR + key + "." + String(ext)
+		var path: String = MUSIC_DIR + file_key + "." + String(ext)
 		if ResourceLoader.exists(path):
 			stream = load(path) as AudioStream
 			break
@@ -144,8 +147,9 @@ func track_stream(key: String) -> AudioStream:
 
 ## 界面上告诉玩家这路音乐现在来自素材还是内置合成。
 func track_source(key: String) -> String:
+	var file_key: String = FILE_ALIAS.get(key, key)
 	for ext in EXTENSIONS:
-		if ResourceLoader.exists(MUSIC_DIR + key + "." + String(ext)):
+		if ResourceLoader.exists(MUSIC_DIR + file_key + "." + String(ext)):
 			return "素材"
 	return "内置合成"
 

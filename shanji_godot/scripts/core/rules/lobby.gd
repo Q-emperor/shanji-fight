@@ -265,6 +265,42 @@ func is_last_of_side(pid: String) -> bool:
 ##      靠这一条上位，不然他们从第一回合起就「只剩自己」，曲子会响一整局。
 ## 这是牌桌的状态，不是某一位的私事，所以逐人包和观战席那一份读到的是同一个布尔值，
 ## 绝境那首也就全场一起换。
+## 这一局的背景音乐该切到哪一首（空串 = 常规战斗曲）。
+##   雨爱：场上只剩两个人（一挑一），不管谁是谁那边；
+##   underground：自己这条阵营线只剩自己一个、场上却还有别人（翻盘局）。
+func music_cue(viewer: String) -> String:
+	if e.phase != e.GamePhase.PLAYING:
+		return ""
+	var alive: Array = e._alive_ids()
+	if alive.size() == 2:
+		return "rain"
+	if viewer != "" and e.is_last_of_side(viewer) and alive.size() > 2:
+		return "underground"
+	return ""
+
+
+## 终局时这位玩家算不算赢。身份局按阵营线条，2V2 按队名，大乱斗只认最后那个人。
+func did_win(pid: String) -> bool:
+	if not e.players.has(pid):
+		return false
+	if e.winner_team == "" or e.winner_team == "平局":
+		return false
+	if e.team_mode:
+		var t := int(e.teams.get(pid, -1))
+		return t >= 0 and t < e.TEAM_NAMES.size() and str(e.TEAM_NAMES[t]) == e.winner_team
+	if e.brawl_mode:
+		return str(e.winner_id) == pid
+	var me: PlayerState = e.players[pid]
+	match e.winner_team:
+		"主忠":
+			return me.role == e.Role.LORD or me.role == e.Role.LOYALIST
+		"反贼":
+			return me.role == e.Role.REBEL
+		"内奸":
+			return me.role == e.Role.RENEGADE and str(e.winner_id) == pid
+	return false
+
+
 func last_stand_now() -> bool:
 	if e.phase != e.GamePhase.PLAYING:
 		return false

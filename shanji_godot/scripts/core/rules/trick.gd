@@ -18,6 +18,54 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 	if tag == "nullification":
 		return e._fail("【无懈可击】需在锦囊结算前作为响应打出")
 
+	if tag == "delay":
+		## 延时锦囊：给自己挂一个倒计时，三回合后摸三张。
+		player.delayed_draw = 3
+		e._log("%s 使用【延时锦囊】：第 3 回合开始时摸 3 张牌" % player.name)
+		return e._ok("延时锦囊已挂起")
+
+	if tag == "void":
+		## 无：拆掉别人判定区的延时锦囊；自己已受伤时改为摸两张。
+		if targets.is_empty():
+			return e._fail("请选择目标")
+		var target: PlayerState = e.players.get(targets[0])
+		if target == null or not target.is_alive or target.player_id == player.player_id:
+			return e._fail("无效的目标")
+		var pick := -1
+		for i in target.judge_area.size():
+			var c: Dictionary = target.judge_area[i]
+			if e.card_tag(c) == "indulgence" or e.card_tag(c) == "lightning":
+				pick = i
+				break
+		if player.hp < player.max_hp:
+			e.draw_cards(player.player_id, 2)
+			e._log("%s 使用【无】（受伤转化）：摸 2 张牌" % player.name)
+			return e._ok("摸 2 张牌")
+		if pick < 0:
+			return e._fail("%s 判定区里没有延时锦囊" % target.name)
+		var removed: Dictionary = target.judge_area[pick]
+		target.judge_area.remove_at(pick)
+		e.discard_pile.append(removed)
+		e._log("%s 使用【无】，弃置了 %s 判定区的【%s】" % [player.name, target.name,
+				str(removed.get("name", ""))])
+		return e._ok("已弃置延时锦囊")
+
+	if tag == "dice":
+		## 骰子：猜 6 点。中了 1 点伤害，没中自己摸 1 张。
+		if targets.is_empty():
+			return e._fail("请选择目标")
+		var dice_target: PlayerState = e.players.get(targets[0])
+		if dice_target == null or not dice_target.is_alive or dice_target.player_id == player.player_id:
+			return e._fail("无效的目标")
+		var roll: int = int(e._rng.randi_range(1, 6))
+		if roll == 6:
+			e._log("%s 掷出【骰子】6 点：对 %s 造成 1 点伤害" % [player.name, dice_target.name])
+			e._deal_damage(player, dice_target, 1)
+		else:
+			e._log("%s 掷出【骰子】%d 点：没猜中，自己摸 1 张" % [player.name, roll])
+			e.draw_cards(player.player_id, 1)
+		return e._ok("骰子结算")
+
 	if tag == "duel":
 		# 垫脚：拼【肘】，先不出者受 1 点伤害
 		if targets.is_empty():
