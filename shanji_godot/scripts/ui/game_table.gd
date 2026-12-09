@@ -92,6 +92,11 @@ var _takeover_sig := ""
 ## 「返回主菜单」那颗按钮：观战时要改名成「退出观战」，走的是断开连接那条路。
 var _back_btn: Button
 var _log_panel: Control
+var _log_handle: Button
+var _log_open := false
+var _log_dragging := false
+var _log_drag_grab := Vector2.ZERO
+var _log_drag_moved := false
 var _spectate_hint: Label
 var _roster_btn: Button
 var _roster_scroll: ScrollContainer
@@ -373,7 +378,7 @@ func _build_layout() -> void:
 	hand.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	hand.offset_left = 8
 	hand.offset_right = -8
-	hand.offset_top = -252
+	hand.offset_top = -268
 	hand.offset_bottom = -2
 	main.add_child(hand)
 
@@ -395,23 +400,28 @@ func _build_layout() -> void:
 	var own := _build_player_panel()
 	own.name = "OwnPlaqueFloat"
 	own.offset_left = 10
-	own.offset_top = 176
+	own.offset_top = 240
 	own.offset_right = 10
-	own.offset_bottom = 176
+	own.offset_bottom = 240
 	own.custom_minimum_size = Vector2(238, 0)
 	main.add_child(own)
 
-	## ④ 游戏日志：常驻右下，固定大小时可滚动。挪到手的上方，免得压住牌。
+	## ④ 游戏日志：默认收起，点右下角的「日志」小钮展开；那颗钮可以拖着走。
 	## 挂在桌布下面而不是 main 下：座位牌是后建的，会画在它上面——
 	## 十人局坐在右下角那位不能被日志整个盖住，宁可日志被牌压一角。
 	var log_panel := _build_log_panel()
-	log_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	log_panel.offset_left = -336
-	log_panel.offset_top = -488
-	log_panel.offset_right = -8
-	log_panel.offset_bottom = -264
+	log_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	log_panel.visible = false
 	_log_panel = log_panel
 	board.add_child(log_panel)
+
+	## ④b 日志把手：收起时只剩这一颗小钮，拖到哪就停在哪。
+	_log_handle = GameTheme.make_button("日志", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
+	_log_handle.name = "LogHandle"
+	_log_handle.tooltip_text = "单击展开/收起游戏日志；按住可拖动位置"
+	_log_handle.custom_minimum_size = Vector2(0, 30)
+	_log_handle.gui_input.connect(_on_log_handle_input)
+	main.add_child(_log_handle)
 
 	# 特效层最后加入：盖住整块桌面，但忽略鼠标，不参与任何布局。
 	_fx = FxLayer.new()
@@ -420,6 +430,60 @@ func _build_layout() -> void:
 	_build_card_float()
 	_surface.resized.connect(_sync_fx_area)
 	_sync_fx_area.call_deferred()
+	_init_log_handle.call_deferred()
+
+
+## 把手默认停在右下、手牌条上方；之后就跟玩家拖到的地方走。
+func _init_log_handle() -> void:
+	if _log_handle == null:
+		return
+	_log_handle.position = Vector2(size.x - 112.0, size.y - 316.0)
+	_log_handle.size = Vector2(92, 30)
+
+
+func _on_log_handle_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_log_dragging = true
+			_log_drag_moved = false
+			_log_drag_grab = get_global_mouse_position() - _log_handle.global_position
+		else:
+			_log_dragging = false
+			if not _log_drag_moved:
+				_toggle_log()
+		return
+	if event is InputEventMouseMotion and _log_dragging:
+		var limit := Vector2(size.x - _log_handle.size.x - 8.0,
+				size.y - _log_handle.size.y - 8.0)
+		_log_handle.global_position = (get_global_mouse_position() - _log_drag_grab) \
+				.clamp(Vector2(8, 8), limit)
+		_log_drag_moved = true
+		if _log_open:
+			_place_log_panel()
+
+
+func _toggle_log() -> void:
+	_log_open = not _log_open
+	if _log_panel != null:
+		_log_panel.visible = _log_open
+		if _log_open:
+			_place_log_panel()
+	if _log_handle != null:
+		_log_handle.text = "收起" if _log_open else "日志"
+
+
+## 日志面板贴着把手展开：面板右边缘对齐把手右缘，底边压在把手上面一点。
+func _place_log_panel() -> void:
+	if _log_panel == null or _log_handle == null:
+		return
+	var panel_size := _log_panel.get_combined_minimum_size()
+	_log_panel.size = panel_size
+	var target := _log_handle.global_position \
+			- Vector2(panel_size.x - _log_handle.size.x, panel_size.y + 6.0)
+	target = target.clamp(Vector2(8, 8),
+			Vector2(size.x - panel_size.x - 8.0, size.y - panel_size.y - 8.0))
+	## 面板挂在桌布底下，坐标系和 main 一致（都是全屏铺满），减一次父节点坐标即可。
+	_log_panel.position = target - _log_panel.get_parent().global_position
 
 
 ## 悬停手牌时的即时牌义：一块浮在桌面上的小牌，不属于任何容器。
@@ -692,7 +756,9 @@ func _apply_mode_ui() -> void:
 		_back_btn.text = "退出观战" if spectating else "退出"
 	## 观战席没有「我自己」这块牌位：全桌的人都当普通座位行画。
 	if _own_hero_box != null:
-		_own_hero_box.visible = not spectating
+		## 名册展开时把大牌位让出来：两块上下叠着，左栏会被挤出窗口。
+		_own_hero_box.visible = not spectating \
+				and (_roster_scroll == null or not _roster_scroll.visible)
 	if _spectate_hint != null:
 		_spectate_hint.visible = spectating
 	## 接管后本人座位号变了：观战时那一整列座位行里含「自己」这一行，
@@ -714,6 +780,8 @@ func _toggle_roster() -> void:
 	if _roster_scroll == null:
 		return
 	_roster_scroll.visible = not _roster_scroll.visible
+	if _own_hero_box != null:
+		_own_hero_box.visible = not _roster_scroll.visible and not spectating
 	## 名册一开一合，目标框的锚点就换了（行 ↔ 桌面座位牌），立刻重画一次。
 	_sync_mark_rects()
 	if _roster_btn != null:
@@ -1047,21 +1115,26 @@ func _build_hand_area() -> Control:
 	hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	header.add_child(hint)
 
-	header.add_child(_build_action_buttons())
-	header.add_child(_build_spectate_bar())
+	## 右列：技能/提示/结束回合在上，技能正文紧贴按钮下面。
+	## 说明原来铺在左下角，和「先点牌，再点人」挤成一行，读起来像脚注。
+	var right := VBoxContainer.new()
+	right.name = "HandRight"
+	right.add_theme_constant_override("separation", 2)
+	right.size_flags_horizontal = Control.SIZE_SHRINK_END
+	right.add_child(_build_action_buttons())
+	right.add_child(_build_spectate_bar())
+	header.add_child(right)
 
-	## 牌义不在这里：它挂在 _build_card_float() 那块浮层上。
-	## 塞进这条 VBox 的话，鼠标每扫过一张牌就多出一行，
-	## 整个手牌面板被顶高一截、桌上所有控件跟着重排，看着像在抖。
-
-	## 技能正文铺在手牌区这一整行：座位栏只有 ~200px，说明写不全；
-	## 这里横向有几百像素，能把「【仁德】出牌阶段…」一次摆平。
-	## 一局里只在换将时改一次，不会跟着悬停抖，留在布局里。
+	## 技能正文归右列：跟着按钮走，横向宽度也够摆一句「出牌阶段…」。
 	_skill_info_label = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	_skill_info_label.name = "SkillInfo"
-	_skill_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	## 单行 + 省略号：这段说明只是提醒，铺成两行会把整条手牌区顶高、牌被挤出窗口。
+	_skill_info_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_skill_info_label.clip_text = true
+	_skill_info_label.custom_minimum_size = Vector2(420, 0)
+	_skill_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_skill_info_label.visible = false
-	box.add_child(_skill_info_label)
+	right.add_child(_skill_info_label)
 
 	_response_box = VBoxContainer.new()
 	_response_box.add_theme_constant_override("separation", 6)
@@ -1511,9 +1584,51 @@ func _layout_seat_badges() -> void:
 	var hand_h := maxf(_hand_panel.size.y, 140.0) if _hand_panel != null else 140.0
 	var own_y := area.y - hand_h - bh * 0.5 - 10.0
 	_place_badge(player_id, Vector2(center.x, own_y), bw, bh)
+	## 我方状态只看左侧大牌位：桌面那块小牌留在下沿只会和手牌挤，藏掉。
+	var mine_badge := _seat_badges.get(player_id) as SeatBadge
+	if mine_badge != null:
+		mine_badge.visible = false
 	for i in k:
 		_place_badge(others[i], spots[i], bw, bh)
+	_settle_badge_overlaps(center)
 	_layout_strips(center, bw, bh)
+
+
+## 摆完再揉一遍：两只牌哪怕只压到一个角，也把更靠边的那只往外挪开；
+## 一圈挤在一起时宁可让整圈略微散开，也不要两块牌叠着读不出字。
+func _settle_badge_overlaps(center: Vector2) -> void:
+	if _table_area == null:
+		return
+	var pid_list: Array = []
+	for key in _seat_badges.keys():
+		if str(key) == player_id:
+			continue
+		var b := _seat_badges[key] as SeatBadge
+		if b != null and b.visible and b.size.x > 1.0:
+			pid_list.append(key)
+	if pid_list.size() < 2:
+		return
+	var area := _table_area.size
+	for _pass in 4:
+		var moved := false
+		for i in pid_list.size():
+			var a := _seat_badges[pid_list[i]] as SeatBadge
+			for j in range(i + 1, pid_list.size()):
+				var b := _seat_badges[pid_list[j]] as SeatBadge
+				var ra := Rect2(a.position, a.size).grow(2.0)
+				var rb := Rect2(b.position, b.size).grow(2.0)
+				if not ra.intersects(rb):
+					continue
+				## 谁更靠边谁先让：往外推开半个牌宽 + 一点缝。
+				var dir := 1.0 if a.position.x >= center.x else -1.0
+				var dx := minf(a.size.x, b.size.x) * 0.5 + 6.0
+				a.position.x = clampf(a.position.x + dir * dx, 8.0,
+						area.x - a.size.x - 8.0)
+				b.position.x = clampf(b.position.x - dir * dx, 8.0,
+						area.x - b.size.x - 8.0)
+				moved = true
+		if not moved:
+			break
 
 
 ## 座位外侧/内侧那两条小牌带占的径向空间：环要往里收这么多，
@@ -1613,8 +1728,13 @@ func _place_badge(pid: String, at: Vector2, bw: float, bh: float) -> void:
 	## 左上那块「自己」的牌位是浮层，人数一多会和左家撞上：
 	## 先往上让，让不出去再往右挪，保证这张牌不会被整块吃掉。
 	if pid != player_id and _own_hero_box != null and _own_hero_box.is_visible_in_tree():
+		## 排版还没轮到牌位时它的 size 是 0，rect 判不出碰撞，左家就会被压住。
+		## 这时候按「牌位大概多高」估一块，宁可多让一寸，也别让状态牌被吃掉。
+		var mine_size := _own_hero_box.size
+		if mine_size.y < 60.0:
+			mine_size = Vector2(maxf(mine_size.x, 238.0), 420.0)
 		var mine := Rect2(_own_hero_box.global_position - _table_area.global_position,
-				_own_hero_box.size)
+				mine_size)
 		var rect := Rect2(pos, Vector2(bw, bh))
 		if mine.intersects(rect):
 			## 让位顺序：先往上，看到别的座位牌就再往右，两边都塞不下就维持原位。
@@ -3551,6 +3671,8 @@ func _update_skill_line() -> void:
 		out += "【%s】%s" % [String(sd.get("name", "")), String(sd.get("description", ""))]
 	_skill_info_label.text = out
 	_skill_info_label.visible = out != ""
+	## 右侧一行放不下整段技能：截断显示，悬停给全文。
+	_skill_info_label.tooltip_text = out
 
 
 ## 悬停手牌：把这一张的完整牌义铺在手牌区上方。
