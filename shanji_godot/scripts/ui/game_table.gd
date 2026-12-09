@@ -1160,6 +1160,9 @@ func _build_player_panel() -> Control:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.visible = false
 	_roster_scroll = scroll
+	## 名册是滚动的：滚动条一动，目标框画在旧位置就会「飘」出可视区。
+	## 拼滚动回调不让它自己发事件，直接重算一遍所有描框位置。
+	scroll.get_v_scroll_bar().value_changed.connect(func(_v): _sync_mark_rects())
 	box.add_child(scroll)
 
 	var list := VBoxContainer.new()
@@ -1438,6 +1441,8 @@ func _update_status_line(state: Dictionary) -> void:
 					picked, "点击目标出【肘】" if picked >= 2 else "继续点击手牌"]
 		elif _skill_aim == "反间":
 			_status_label.text = "【反间】交出的牌随机抽 · 点击一名其他角色"
+		elif _skill_aim == "肘击":
+			_status_label.text = "【肘击】点击一名攻击范围内的其他角色"
 		else:
 			_status_label.text = "【%s】已选 %d 张，点击玩家送出" % [
 					_skill_aim, pending_target_card_ids.size()]
@@ -1894,7 +1899,10 @@ func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) 
 	var max_hp := int(info.get("max_hp", 1))
 	var pname := String(info.get("name", ""))
 
-	var title := "%s %s" % [pname, ("·" + hero_name) if hero_name != "" else ""]
+	## 名册一行只有 116px 左右：带阵营前缀的「神·薛祺畅」会换行，
+	## 这里只留名字本体（神/星/友 属于图鉴分类，牌位上不必反复念）。
+	var shown_hero := hero_name.get_slice("·", 1) if hero_name.contains("·") else hero_name
+	var title := "%s %s" % [pname, ("·" + shown_hero) if shown_hero != "" else ""]
 	var title_lbl := GameTheme.label(title, GameTheme.FONT_SIZE_BODY,
 			GameTheme.GOLD if is_current else GameTheme.TEXT)
 	title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2624,6 +2632,31 @@ func _skill_aim_targets() -> Array[String]:
 	return out
 
 
+## 【肘击】能够到谁：普通距离 + 王熠修正，防具照旧要过。
+func _zhouji_targets() -> Array[String]:
+	var out: Array[String] = []
+	if engine == null:
+		return out
+	var my: GameEngine.PlayerState = engine.get_player(player_id)
+	if my == null:
+		return out
+	var card: Dictionary = _find_card(pending_target_card_ids[0]) if pending_target_card_ids.size() > 0 else {}
+	for raw in engine.seat_order:
+		var pid := str(raw)
+		if pid == player_id:
+			continue
+		var t := engine.get_player(pid)
+		if t == null or not t.is_alive or not engine.foes_of(player_id).has(pid):
+			continue
+		if my.distance_to(pid, engine.seat_order, engine.players) > engine._effective_attack_range(my, pid):
+			continue
+		if not card.is_empty() and engine._armor_blocks_attack(t, card,
+				my.has_weapon("青釭剑"), my.has_weapon(GameEngine.FIRE_FAN)) != "":
+			continue
+		out.append(pid)
+	return out
+
+
 ## 蛇矛这一肘能够到谁：距离按武器范围算，两张全黑才算黑色【肘】。
 func _zhangba_targets() -> Array[String]:
 	var out: Array[String] = []
@@ -2727,8 +2760,16 @@ func _sync_mark_rects() -> void:
 			var c := ctl as Control
 			if c == null or c.size.x <= 1.0 or not c.is_visible_in_tree():
 				continue
-			rects.append(Rect2(_fx_local(c.global_position - Vector2(2, 2)),
-					c.size + Vector2(4, 4)))
+			var r := Rect2(c.global_position, c.size)
+			## 座位行装在 ScrollContainer 里：滚出可视区的部分不能再描框，
+			## 不然框会画在名册外面的桌面上；只取和滚动窗口相交的那截。
+			if c.get_parent() != null and _roster_scroll != null 					and _roster_scroll.is_ancestor_of(c):
+				var view := _roster_scroll.get_global_rect()
+				r = r.intersection(view)
+				if r.size.x <= 1.0 or r.size.y <= 1.0:
+					continue
+			rects.append(Rect2(_fx_local(r.position - Vector2(2, 2)),
+					r.size + Vector2(4, 4)))
 	_fx.set_marks(rects)
 
 
@@ -3813,6 +3854,28 @@ func _on_skill_pressed(skill: String) -> void:
 			selected_card_id = -1
 			targeting_mode = true
 			_show_toast("再点击玩家栏中的目标")
+			_refresh()
+		"肘击":
+			var me: GameEngine.PlayerState = engine.get_player(player_id)
+			if me == null or me.hero_name != "余鑫":
+				_show_toast("只有余鑫可以发动【肘击】")
+				return
+			if me.zhouji_used:
+				_show_toast("本回合已经使用过【肘击】")
+				return
+			var first_attack := -1
+			for card in me.hand_cards:
+				if engine._can_use_as_attack(me, card):
+					first_attack = int(card.get("card_id", -1))
+					break
+			if first_attack < 0:
+				_show_toast("手里没有【肘】，发不了【肘击】")
+				return
+			_skill_aim = "肘击"
+			pending_target_card_ids = [first_attack]
+			selected_card_id = -1
+			targeting_mode = true
+			_show_toast("再点击一名攻击范围内的其他角色：以【肘】击之")
 			_refresh()
 		"反间":
 			## 反间不挑牌，那一手随机抽，所以进瞄准态前只要手里有牌就行。

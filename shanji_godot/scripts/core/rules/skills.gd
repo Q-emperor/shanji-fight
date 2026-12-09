@@ -34,6 +34,8 @@ func use_skill(pid: String, skill_name: String, params: Dictionary = {}) -> Dict
 			return e._use_rende(player, params)
 		"反间":
 			return e._use_fanjian(player, params)
+		"肘击":
+			return e._use_zhouji(player, params)
 		_:
 			return e._fail("【%s】不是可主动发动的技能" % skill_name)
 
@@ -131,3 +133,50 @@ func _use_kurou(player: PlayerState) -> Dictionary:
 		return e._ok("苦肉后进入濒死")
 	e.draw_cards(player.player_id, 2)
 	return e._ok("苦肉：摸 2 张牌")
+
+
+func _use_zhouji(player: PlayerState, params: Dictionary) -> Dictionary:
+	## 【肘击】余鑫：出牌阶段限一次，把手里至少一张【肘】当一张【肘】打出去。
+	## 多选的那几张也跟着弃——文档原话是「至少一张视作一张」，不当额外次数用。
+	if player.hero_name != "余鑫":
+		return e._fail("只有余鑫可以发动【肘击】")
+	if player.zhouji_used:
+		return e._fail("本回合已经使用过【肘击】")
+	var target_id := str(params.get("target", ""))
+	var target: PlayerState = e.players.get(target_id)
+	if target == null or not target.is_alive:
+		return e._fail("目标不存在或已阵亡")
+	if target_id == player.player_id:
+		return e._fail("不能对自己使用【肘】")
+	if not e.foes_of(player.player_id).has(target_id):
+		return e._fail("%s 是队友，不能成为目标" % target.name)
+	var picked: Array = []
+	for cid in (params.get("cards", []) as Array):
+		var card: Dictionary = e._find_hand_card(player, int(cid))
+		if not card.is_empty() and e._can_use_as_attack(player, card):
+			picked.append(card)
+	if picked.is_empty():
+		for card in player.hand_cards:
+			if e._can_use_as_attack(player, card):
+				picked.append(card)
+				break
+	if picked.is_empty():
+		return e._fail("手里没有可以当【肘】的牌")
+	if player.distance_to(target_id, e.seat_order, e.players) > e._effective_attack_range(player, target_id):
+		return e._fail("%s 距离太远" % target.name)
+	var ignore_armor := player.has_weapon("青釭剑")
+	var block: String = e._armor_blocks_attack(target, picked[0],
+			ignore_armor, player.has_weapon(e.FIRE_FAN))
+	if block != "":
+		return e._fail("%s 的%s" % [target.name, block])
+	player.zhouji_used = true
+	for card in picked:
+		e._discard_hand_card(player, card)
+	e._bypass_attack_limit = true
+	var ids: Array[String] = [target_id]
+	var result: Dictionary = e._play_attack(player, picked[0], ids, "肘击")
+	e._bypass_attack_limit = false
+	if bool(result.get("success", false)):
+		e._log("%s 发动【肘击】，以 %d 张【肘】当一张【肘】对 %s 使用" % [
+				player.name, picked.size(), target.name])
+	return result

@@ -29,6 +29,8 @@ var is_dying: bool = false
 var attack_used: int = 0
 ## 孙权【制衡】每回合限一次的标记
 var zhiheng_used: bool = false
+## 余鑫【肘击】每回合限一次
+var zhouji_used: bool = false
 ## 刘备【仁德】每回合限一次的标记
 var rende_used: bool = false
 ## 周瑜【反间】每回合限一次的标记

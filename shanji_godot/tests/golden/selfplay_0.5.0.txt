@@ -1,0 +1,13 @@
+GAME seed=1001 mode=identity seats=4 phase=2 winner= team=反贼 turns=47 steps=204 log=390 hash=47278954905998
+GAME seed=1002 mode=identity seats=5 phase=2 winner= team=反贼 turns=47 steps=192 log=359 hash=24109074965470
+GAME seed=1013 mode=identity seats=8 phase=2 winner= team=反贼 turns=43 steps=179 log=401 hash=65311591444584
+GAME seed=1004 mode=identity seats=6 phase=2 winner= team=主忠 turns=66 steps=294 log=563 hash=34433612469281
+GAME seed=1005 mode=brawl seats=5 phase=2 winner=p2 team=玩家2 获胜 turns=119 steps=422 log=834 hash=50950254004271
+GAME seed=1006 mode=brawl seats=7 phase=2 winner=p6 team=玩家6 获胜 turns=62 steps=272 log=567 hash=63837326711170
+GAME seed=1007 mode=team_open seats=4 phase=2 winner=p0 team=红队 turns=15 steps=59 log=123 hash=48188825413262
+GAME seed=1008 mode=team_hidden seats=4 phase=2 winner=p1 team=红队 turns=5 steps=20 log=55 hash=16397679065773
+GAME seed=1009 mode=identity seats=7 phase=2 winner= team=反贼 turns=31 steps=149 log=284 hash=55398580344373
+GAME seed=1010 mode=identity seats=9 phase=2 winner= team=反贼 turns=35 steps=209 log=434 hash=38591525292889
+GAME seed=1011 mode=brawl seats=4 phase=2 winner=p1 team=玩家1 获胜 turns=49 steps=206 log=378 hash=33313782264450
+GAME seed=1012 mode=identity seats=10 phase=2 winner= team=反贼 turns=90 steps=430 log=888 hash=51808273323144
+SELFPLAY_OK 12

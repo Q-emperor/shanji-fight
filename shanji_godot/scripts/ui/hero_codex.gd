@@ -50,7 +50,7 @@ func _build() -> void:
 
 ## 先按势力（蜀魏吴），同势力内按表里的顺序 —— 和选将页的阅读顺序一致。
 func _sort_key(a: String, b: String) -> bool:
-	var rank := {"蜀": 0, "魏": 1, "吴": 2}
+	var rank := {"神": 0, "星": 1, "友": 2, "蜀": 3, "魏": 4, "吴": 5}
 	var ra: int = rank.get(HeroData.kingdom(a), 9)
 	var rb: int = rank.get(HeroData.kingdom(b), 9)
 	if ra != rb:

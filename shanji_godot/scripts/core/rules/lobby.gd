@@ -90,6 +90,7 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 		p.is_dying = false
 		p.attack_used = 0
 		p.zhiheng_used = false
+		p.zhouji_used = false
 		p.rende_used = false
 		p.fanjian_used = false
 		p.role = e.Role.NONE

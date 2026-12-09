@@ -48,7 +48,7 @@ func respond_peach(pid: String, play: bool, card_id: int = -1) -> Dictionary:
 		if saver == null or not saver.is_alive:
 			return e._fail("玩家不存在")
 		var card = e._find_hand_card(saver, card_id)
-		if card.is_empty() or e.card_tag(card) != "peach":
+		if card.is_empty() or not e._is_peach_card(saver, card):
 			return e._fail("你没有【大台北】")
 		e._discard_hand_card(saver, card)
 		dying.hp += 1
@@ -76,6 +76,9 @@ func _rescue_dying(dying: PlayerState, peach_pa: Dictionary) -> void:
 	## 濒死者获救：清除濒死标记，尝试恢复被 await_peach 打断的结算链。
 	dying.is_dying = false
 	e._log("%s 脱离濒死状态" % dying.name)
+	## 【kamisama】：脱离濒死状态后摸一张牌。
+	if dying.hero_name == "神·薛祺畅":
+		e.draw_cards(dying.player_id, 1)
 	e.pending_action = {}
 	var resume: Dictionary = peach_pa.get("resume", {})
 	match str(resume.get("type", "")):
@@ -119,8 +122,22 @@ func _deal_damage(source: PlayerState, target: PlayerState, amount: int, cause_c
 	if target.has_armor("白银狮子") and amount > 1:
 		amount = 1
 		e._log("%s 的【白银狮子】使本次伤害减为 1 点" % target.name)
+	## 【kamisama】锁定技：神·薛祺畅受到的伤害视为 1 点。
+	if target.hero_name == "神·薛祺畅" and amount > 1:
+		amount = 1
+		e._log("%s 的【kamisama】将本次伤害视为 1 点" % target.name)
+	## 【意志力】：体力为 1 的王熠用【肘】造成伤害 +1。
+	if source != null and source.hero_name == "王熠" and source.hp == 1 \
+			and e.card_tag(cause_card) == "attack":
+		amount += 1
+		e._log("%s 的【意志力】使本次伤害 +1" % source.name)
 	target.hp -= amount
 	e._log("%s 受到 %d 点伤害（%d/%d）" % [target.name, amount, target.hp, target.max_hp])
+	## 【意志力】：王熠没满血时每造成 1 点伤害摸 1 张牌。
+	if source != null and source.is_alive and source.hero_name == "王熠" \
+			and source.hp < source.max_hp:
+		e.draw_cards(source.player_id, amount)
+		e._log("%s 的【意志力】摸 %d 张牌" % [source.name, amount])
 	if e.phase != e.GamePhase.PLAYING:
 		e._check_win()
 		return
@@ -185,7 +202,7 @@ func _holds_peach(pid: String) -> bool:
 	if p == null:
 		return false
 	for card in p.hand_cards:
-		if e.card_tag(card) == "peach":
+		if e._is_peach_card(p, card):
 			return true
 	return false
 
@@ -211,6 +228,10 @@ func _handle_dying(player: PlayerState, source: PlayerState, resume: Dictionary 
 		return
 	player.is_dying = true
 	e._log("💀 %s 进入濒死状态！" % player.name)
+	## 【kamisama】：进入濒死状态时摸一张牌。
+	if player.hero_name == "神·薛祺畅":
+		e.draw_cards(player.player_id, 1)
+		e._log("%s 的【kamisama】摸一张牌" % player.name)
 	var queue = e._peach_ask_order(player.player_id)
 	var snap: Dictionary = resume
 	if snap.is_empty() and not e.pending_action.is_empty() and e._pending_type() != "await_peach":

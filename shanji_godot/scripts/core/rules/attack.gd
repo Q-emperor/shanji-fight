@@ -13,6 +13,46 @@ func _init(engine) -> void:
 	e = engine
 
 
+func _bingwang_tuck(player: PlayerState, target_pid: String) -> void:
+	## 【兵王】MVP 版：使用【肘】指定目标后，自动扣置「最不值钱」的牌到目标武器上，
+	## 张数取目标当前体力值（不超过手牌数）。选哪几张的交互弹窗以后再做。
+	if player.hero_name != "王熠":
+		return
+	var target: PlayerState = e.players.get(target_pid)
+	if target == null:
+		return
+	var weapon: Dictionary = target.equipment.get("weapon", {})
+	if weapon.is_empty():
+		return
+	var want: int = mini(maxi(0, target.hp), player.hand_cards.size())
+	if want <= 0:
+		return
+	var pool: Array = player.hand_cards.duplicate()
+	pool.sort_custom(func(a, b): return _tuck_value(a) < _tuck_value(b))
+	var picked: Array = []
+	for i in want:
+		picked.append(pool[i])
+		player.hand_cards.erase(pool[i])
+	var rec: Dictionary = e._bingwang.get(target_pid, {"owner": player.player_id, "cards": []})
+	rec["cards"].append_array(picked)
+	e._bingwang[target_pid] = rec
+	e._log("%s 用【兵王】把 %d 张牌扣在 %s 的【%s】上" % [player.name, picked.size(), target.name,
+			str(weapon.get("name", "武器"))])
+
+
+func _tuck_value(card: Dictionary) -> int:
+	## 越小越先被扣：先扔进攻/锦囊/装备，闪和无懈最后动，大台北钉死在手里。
+	match e.card_tag(card):
+		"peach":
+			return 9
+		"dodge", "nullification":
+			return 6
+		"attack":
+			return 4
+		_:
+			return 1
+
+
 func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String], convert_skill: String = "") -> Dictionary:
 	## 使用【肘】：校验距离/武器范围/防具，然后挂起 await_dodge。
 	## 【八卦阵】的判定挪到了响应那一步（见 respond_dodge）：
@@ -38,8 +78,9 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 		if not e.foes_of(player.player_id).has(tid):
 			return e._fail("%s 是队友，不能成为目标" % target.name)
 		var dist = player.distance_to(tid, e.seat_order, e.players)
-		if dist > player.attack_range():
-			return e._fail("%s 距离太远（距离 %d，攻击范围 %d）" % [target.name, dist, player.attack_range()])
+		var reach: int = e._effective_attack_range(player, tid)
+		if dist > reach:
+			return e._fail("%s 距离太远（距离 %d，攻击范围 %d）" % [target.name, dist, reach])
 		var block = e._armor_blocks_attack(target, card, ignore_armor, is_fire)
 		if block != "":
 			return e._fail("%s 的%s" % [target.name, block])
@@ -47,7 +88,8 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 			e._log("%s 的【青釭剑】无视 %s 的防具" % [player.name, target.name])
 		chosen.append(tid)
 
-	player.attack_used += 1
+	if not e._bypass_attack_limit:
+		player.attack_used += 1
 	var names = ""
 	for tid in chosen:
 		names += ("、" if names != "" else "") + (e.players.get(tid) as PlayerState).name
@@ -130,8 +172,9 @@ func use_zhangba(pid: String, card_ids: Array, targets: Array[String] = []) -> D
 	if not e.foes_of(player.player_id).has(target.player_id):
 		return e._fail("%s 是队友，不能成为目标" % target.name)
 	var dist = player.distance_to(target.player_id, e.seat_order, e.players)
-	if dist > player.attack_range():
-		return e._fail("目标距离太远（距离 %d，攻击范围 %d）" % [dist, player.attack_range()])
+	var reach: int = e._effective_attack_range(player, target.player_id)
+	if dist > reach:
+		return e._fail("目标距离太远（距离 %d，攻击范围 %d）" % [dist, reach])
 	## 两张牌都是黑色才凑成一张黑色【肘】，仁王盾挡得住；一红一黑没有颜色，谁都挡不住。
 	var both_black = e.card_color(cards[0]) == "black" and e.card_color(cards[1]) == "black"
 	if target.has_armor("藤甲"):

@@ -84,10 +84,19 @@ func _is_bot(pid: String) -> bool:
 
 
 func _pending_signature(pa: Dictionary) -> String:
-	return "%s|%s|%s|%s|%s|%s|%s|%s|%s" % [
+	## 濒死求桃要带上「濒死者的体力/手牌」：同一个人连吃两张桃还没救回来时，
+	## ask_queue 原样不变，只看队列会误判成「机器人推不动」，自对弈就此卡死。
+	var dying_state := ""
+	var dying_id := str(pa.get("dying", ""))
+	if dying_id != "":
+		var d = engine.get_player(dying_id)
+		if d != null:
+			dying_state = "%d/%d" % [d.hp, d.hand_cards.size()]
+	return "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [
 		str(pa.get("type", "")), str(pa.get("player", "")), str(pa.get("target", "")),
 		str(pa.get("current", "")), str(pa.get("other", "")), str(pa.get("effective", "")),
 		str(pa.get("ask_queue", [])), str(pa.get("queue", [])), str(pa.get("weapon", "")),
+		dying_id, dying_state,
 	]
 
 

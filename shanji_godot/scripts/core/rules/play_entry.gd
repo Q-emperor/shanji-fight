@@ -49,6 +49,10 @@ func play_card(pid: String, card_id: int, targets: Array[String] = []) -> Dictio
 	elif trick_convert != "" and not targets.is_empty():
 		# 甘宁【奇袭】：黑色牌当【小测】使用（需指定目标）
 		result = e._play_stratagem(player, card, trick_convert, targets, "奇袭")
+	elif e._peach_convert_tag(player, card, tag) != "":
+		## 神·薛祺畅【全能的神】：红桃牌当【大台北】——受伤时才会走这条，
+		## 否则红桃牌按它自己的牌面结算。
+		result = e._play_basic(player, card, "peach", targets)
 	elif tag == "attack" or tag == "dodge" or tag == "peach":
 		result = e._play_basic(player, card, tag, targets)
 	elif tag == "weapon" or tag == "armor" or tag == "horse_plus" or tag == "horse_minus":
@@ -90,6 +94,9 @@ func _can_use_as_attack(player: PlayerState, card: Dictionary) -> bool:
 		return true
 	if player.hero_name == "关羽" and e.card_color(card) == "red":
 		return true
+	## 神·薛祺畅【全能的神】：梅花牌均能当【肘】。
+	if player.hero_name == "神·薛祺畅" and int(card.get("suit", -1)) == CardData.Suit.CLUBS:
+		return true
 	return false
 
 
@@ -106,12 +113,29 @@ func trick_convert_tag(player: PlayerState, card: Dictionary, tag: String) -> St
 	return ""
 
 
+func _peach_convert_tag(player: PlayerState, card: Dictionary, tag: String) -> String:
+	## 这张牌能不能当【大台北】用（目前只有神·薛祺畅的红桃牌）。
+	## 本身就是大台北、或者场上有真大台北时按原牌结算，不抢牌面。
+	if tag == "peach" or tag == "attack" or tag == "dodge":
+		return ""
+	if player.hero_name != "神·薛祺畅":
+		return ""
+	if player.hp >= player.max_hp:
+		return ""
+	if int(card.get("suit", -1)) == CardData.Suit.HEARTS:
+		return "全能的神"
+	return ""
+
+
 func _can_use_as_dodge(player: PlayerState, card: Dictionary) -> bool:
 	## 常规【闪】；赵云可用【肘】当闪。
 	var tag = e.card_tag(card)
 	if tag == "dodge":
 		return true
 	if tag == "attack" and player.hero_name == "赵云":
+		return true
+	## 神·薛祺畅【全能的神】：方片牌均能当【闪】。
+	if player.hero_name == "神·薛祺畅" and int(card.get("suit", -1)) == CardData.Suit.DIAMONDS:
 		return true
 	return false
 
@@ -201,10 +225,14 @@ func _open_borrow(pa: Dictionary, wait_msg: String) -> Dictionary:
 
 
 func _attack_limit_reached(player: PlayerState) -> bool:
-	## 每回合限一次【肘】；张飞【咆哮】与诸葛连弩不限次数。
+	## 每回合限一次【肘】；张飞【咆哮】与诸葛连弩不限次数；
+	## 余鑫【肘宗师】多给一次；【肘击】走技能名额（_bypass_attack_limit）不占普通次数。
+	if e._bypass_attack_limit:
+		return false
 	if player.hero_name == "张飞" or player.has_weapon("诸葛连弩"):
 		return false
-	return player.attack_used >= 1
+	var limit := 2 if player.hero_name == "余鑫" else 1
+	return player.attack_used >= limit
 
 
 func _armor_blocks_attack(target: PlayerState, card: Dictionary,
@@ -249,6 +277,8 @@ func attack_convert_skill(player: PlayerState, card: Dictionary, tag: String) ->
 		return "武圣"
 	if player.hero_name == "赵云":
 		return "龙胆"
+	if player.hero_name == "神·薛祺畅":
+		return "全能的神"
 	return ""
 
 

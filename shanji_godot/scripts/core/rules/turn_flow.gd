@@ -20,6 +20,7 @@ func _start_turn() -> void:
 		return
 	player.attack_used = 0
 	player.zhiheng_used = false
+	player.zhouji_used = false
 	player.rende_used = false
 	player.fanjian_used = false
 	player.indulged = false
@@ -263,6 +264,16 @@ func discard_to_limit(pid: String, card_ids: Array) -> Dictionary:
 func _finish_turn() -> void:
 	## END 阶段：触发回合结束效果（当前无）并轮转。
 	e.turn_phase = e.TurnPhase.END
+	## 【兵王】：出牌阶段结束时把扣在别人武器上的牌收回所有者手里。
+	for target_pid in e._bingwang.keys():
+		var rec: Dictionary = e._bingwang[target_pid]
+		var owner: PlayerState = e.players.get(str(rec.get("owner", "")))
+		if owner != null:
+			for card in rec.get("cards", []):
+				owner.hand_cards.append(card)
+			e._log("%s 收回了扣在 %s 武器上的牌" % [owner.name,
+					(e.players.get(str(target_pid)) as PlayerState).name if e.players.has(str(target_pid)) else "？"])
+	e._bingwang.clear()
 	e._advance_turn()
 
 
@@ -286,6 +297,13 @@ func _advance_turn() -> void:
 			e.current_player_id = pid
 			break
 	e.turn_number += 1
+	## 【般一】锁定技：回合外神·薛祺畅的手牌少于 3 张时补到 3 张。
+	for pid in e._alive_ids():
+		if str(pid) == e.current_player_id:
+			continue
+		var p: PlayerState = e.players[pid]
+		if p != null and p.hero_name == "神·薛祺畅" and p.hand_cards.size() < 3:
+			e.draw_cards(str(pid), 3 - p.hand_cards.size())
 	e._check_win()
 	if e.phase == e.GamePhase.PLAYING:
 		e._start_turn()

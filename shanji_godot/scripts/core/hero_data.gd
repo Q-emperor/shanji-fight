@@ -13,9 +13,93 @@ class_name HeroData
 
 const KINGDOM_SHU := "蜀"
 const KINGDOM_WEI := "魏"
+## 自创角色不分魏蜀吴：神、星两档先占位，其余归「友」。
+const KINGDOM_GOD := "神"
+const KINGDOM_STAR := "星"
+const KINGDOM_FRIEND := "友"
 const KINGDOM_WU := "吴"
 
 const HEROES := {
+	"神·薛祺畅": {
+		"name": "神·薛祺畅",
+		"hp": 1,
+		"max_hp": 1,
+		## 自创武将，暂时没有阵营：图鉴里排在最后，选将池与三国武将一起随机。
+		"kingdom": KINGDOM_GOD,
+		"gender": "男",
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "kamisama",
+				"description": "锁定技：你受到的伤害视为1点；进入濒死状态时摸一张牌；脱离濒死状态后摸一张牌",
+				"is_passive": true,
+			},
+			{
+				"name": "全能的神",
+				"description": "你的红桃牌均能当【大台北】使用；方片牌均能当【闪】使用；梅花牌均能当【肘】使用",
+				"is_passive": true,
+			},
+			{
+				"name": "般一",
+				"description": "锁定技：回合外，当你的手牌数小于3张时，你将手牌摸至3张",
+				"is_passive": true,
+			},
+		],
+	},
+	"王熠": {
+		"name": "王熠",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": KINGDOM_FRIEND,
+		"gender": "男",
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "爆发力",
+				"description": "出牌阶段，你计算与其距离-1；回合结束后，其他角色计算与你的距离+1",
+				"is_passive": true,
+			},
+			{
+				"name": "意志力",
+				"description": "当你对一名角色造成伤害后，你摸等同于此次伤害点数的牌；当你的体力值为1时，你的【肘】无距离限制且伤害+1",
+				"is_passive": true,
+			},
+			{
+				"name": "兵王",
+				"description": "觉醒技·MVP：当你使用【肘】指定目标后，可扣置等同于其体力值张牌于其武器上；出牌阶段结束后，这些牌由该角色收回",
+				"is_passive": true,
+			},
+		],
+	},
+	"余鑫": {
+		"name": "余鑫",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": KINGDOM_FRIEND,
+		"gender": "男",
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "肘击",
+				"description": "出牌阶段限一次：你可以将自己至少一张【肘】视作一张【肘】使用",
+				"is_passive": false,
+			},
+			{
+				"name": "肘宗师",
+				"description": "锁定技，回合内或回合外，你的攻击次数+1",
+				"is_passive": true,
+			},
+		],
+	},
 	"刘备": {
 		"name": "刘备",
 		"hp": 4,

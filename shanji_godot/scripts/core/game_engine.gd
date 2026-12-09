@@ -148,6 +148,11 @@ var winner_id: String = ""
 
 ## play_card 正在使用的那张牌：代答链要在它进弃牌堆之后才开跑，见 _settle_cause_card()
 var _casting_card: Dictionary = {}
+## 【肘击】用的是技能名额，不占本回合那次出肘
+var _bypass_attack_limit := false
+## 【兵王】扣在别人武器上的牌：目标 pid -> {"owner": 王熠 pid, "cards": [...]}。
+## 出牌阶段结束时由 _finish_turn 原样退回。
+var _bingwang: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
 
@@ -518,6 +523,10 @@ func attack_convert_skill(player: PlayerState, card: Dictionary, tag: String) ->
 	return _play.attack_convert_skill(player, card, tag)
 
 
+func _peach_convert_tag(player: PlayerState, card: Dictionary, tag: String) -> String:
+	return _play._peach_convert_tag(player, card, tag)
+
+
 func _attack_max_targets(player: PlayerState) -> int:
 	return _play._attack_max_targets(player)
 
@@ -525,6 +534,25 @@ func _attack_max_targets(player: PlayerState) -> int:
 ## 规则实现见 rules/attack.gd
 func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String], convert_skill: String = "") -> Dictionary:
 	return _attack._play_attack(player, card, targets, convert_skill)
+
+
+func _effective_attack_range(player: PlayerState, target_pid: String) -> int:
+	## 【爆发力】王熠：自己回合距离 -1（等价攻击范围 +1）；
+	## 回合结束后别人算他的距离 +1（等价别人打他时范围 -1，最低 1）。
+	## 【意志力】：体力 1 时【肘】无距离限制。
+	if player == null:
+		return 0
+	var reach := player.attack_range()
+	if player.hero_name == "王熠" and player.hp == 1:
+		return 99
+	if player.hero_name == "王熠" and current_player_id == player.player_id \
+			and turn_phase == TurnPhase.PLAY:
+		reach += 1
+	if target_pid != "":
+		var t := get_player(target_pid)
+		if t != null and t.hero_name == "王熠" and current_player_id != t.player_id:
+			reach -= 1
+	return maxi(1, reach)
 
 
 # ---------------------------------------------------------------------------
@@ -759,6 +787,15 @@ func _holds_peach(pid: String) -> bool:
 	return _damage._holds_peach(pid)
 
 
+func _is_peach_card(player: PlayerState, card: Dictionary) -> bool:
+	## 手里这张牌能不能当【大台北】用：真大台北，或神·薛祺畅的红桃。
+	## 求桃队列和 respond_peach 都走这一处，别让两边的判定互相对不上。
+	if card_tag(card) == "peach":
+		return true
+	return player != null and player.hero_name == "神·薛祺畅" \
+			and int(card.get("suit", -1)) == CardData.Suit.HEARTS
+
+
 func _peach_ask_order(dying_pid: String) -> Array[String]:
 	return _damage._peach_ask_order(dying_pid)
 
@@ -783,7 +820,7 @@ func _check_win() -> void:
 ## 桌面按这张表决定技能排摆不摆按钮：表外的技要么根本没做（张辽【突袭】、
 ## 大乔【国色】），要么是自动触发的（奸雄/刚烈/反馈/连营）或走打牌那条路
 ## （甘宁【奇袭】）。给它们摆一颗点下去只换来一句驳回的哑按钮，比不摆更糟。
-const CAST_SKILLS: Array[String] = ["制衡", "苦肉", "仁德", "反间"]
+const CAST_SKILLS: Array[String] = ["制衡", "苦肉", "仁德", "反间", "肘击"]
 
 
 ## 规则实现见 rules/skills.gd
@@ -805,6 +842,10 @@ func _use_fanjian(player: PlayerState, params: Dictionary) -> Dictionary:
 
 func _use_kurou(player: PlayerState) -> Dictionary:
 	return _skills._use_kurou(player)
+
+
+func _use_zhouji(player: PlayerState, params: Dictionary) -> Dictionary:
+	return _skills._use_zhouji(player, params)
 
 
 # ---------------------------------------------------------------------------
