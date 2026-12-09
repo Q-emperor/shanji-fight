@@ -2442,7 +2442,7 @@ func _update_hand(state: Dictionary) -> void:
 		## 送牌模式下已经点进去的那几张也要保持「选中」的样子：
 		## 【仁德】【丈八蛇矛】都要攒两三张，弃牌和贯石斧又能一次点好几张，
 		## 只有头顶一句「已选 2 张」的话，玩家回头就得自己数牌。
-		var chosen := cid == selected_card_id or cid in pending_target_card_ids \
+		var chosen := cid == selected_card_id or cid == _response_pick or cid in pending_target_card_ids \
 				or cid in _hand_pick_ids
 		var view := CardView.new()
 		view.setup(card, chosen, can)
@@ -2949,6 +2949,8 @@ func _my_hand_card_id(tag: String) -> int:
 				usable = engine._can_use_as_dodge(my, card)
 			"nullification":
 				usable = engine._can_use_as_nullification(my, card)
+			"peach":
+				usable = engine._is_peach_card(my, card)
 			_:
 				usable = GameEngine.card_tag(card) == tag
 		if usable:
@@ -2956,10 +2958,77 @@ func _my_hand_card_id(tag: String) -> int:
 	return -1
 
 
+## 当前问句是不是「要出一张牌来响应」，以及这张牌能不能顶上。
+func _response_card_ok(card_id: int) -> bool:
+	if engine == null or engine.pending_action.is_empty():
+		return false
+	var my = engine.players.get(player_id)
+	if my == null:
+		return false
+	var card := _find_card(card_id)
+	if card.is_empty():
+		return false
+	var pa: Dictionary = engine.pending_action
+	match String(pa.get("type", "")):
+		"await_dodge":
+			return engine._can_use_as_dodge(my, card)
+		"await_duel":
+			return engine._can_use_as_attack(my, card)
+		"await_aoe":
+			if String(pa.get("trick_tag", "")) == "barbarian":
+				return engine._can_use_as_attack(my, card)
+			return engine._can_use_as_dodge(my, card)
+		"await_nullify":
+			return engine._can_use_as_nullification(my, card)
+		"await_peach":
+			return engine._is_peach_card(my, card)
+		"await_borrow_sword":
+			return engine._can_use_as_attack(my, card)
+	return false
+
+
+## 手里能满足这类响应的牌有几张：>1 时提示「可点手牌挑一张」。
+func _response_candidate_count(kind: String) -> int:
+	var my = engine.players.get(player_id)
+	if my == null:
+		return 0
+	var n := 0
+	for card in my.hand_cards:
+		var ok := false
+		match kind:
+			"attack":
+				ok = engine._can_use_as_attack(my, card)
+			"dodge":
+				ok = engine._can_use_as_dodge(my, card)
+			"nullification":
+				ok = engine._can_use_as_nullification(my, card)
+			"peach":
+				ok = engine._is_peach_card(my, card)
+			_:
+				ok = GameEngine.card_tag(card) == kind
+		if ok:
+			n += 1
+	return n
+
+
+func _pick_hint(kind: String) -> String:
+	return "（先点手牌可挑一张）" if _response_candidate_count(kind) > 1 else ""
+
+
+## 响应按钮该用哪张：玩家点过就用点的那张，否则按种类取第一张。
+func _response_id(kind: String) -> int:
+	if _response_pick >= 0 and _response_card_ok(_response_pick):
+		return _response_pick
+	return _my_hand_card_id(kind)
+
+
 ## 双击出牌：连着点同一张牌两下。计时只能挂在桌面这里——手牌控件每次刷新都被
 ## 重建，牌自己记不住上一拍。挑牌（弃牌/贯石斧）和送牌模式下不认双击：
 ## 那两种模式里再点一下这张牌的意思是「取消勾选」。
 const DOUBLE_TAP_MS := 320
+## 响应问句（出闪/出肘/无懈/大台北）里玩家点选手牌的那一张：-1 = 用默认第一张。
+var _response_pick := -1
+
 var _tap_card_id := -1
 var _tap_msec := -1
 
@@ -2968,12 +3037,18 @@ func _on_card_clicked(card_id: int) -> void:
 	Sfx.play("click")
 	var quick := _tap_card_id == card_id and _tap_msec >= 0 \
 			and Time.get_ticks_msec() - _tap_msec <= DOUBLE_TAP_MS
-	if quick and _hand_pick_need == 0 and _skill_aim == "":
+	if quick and _hand_pick_need == 0 and _skill_aim == "" and not _response_card_ok(card_id):
 		_tap_msec = -1
 		_on_card_double_clicked(card_id)
 		return
 	_tap_card_id = card_id
 	_tap_msec = Time.get_ticks_msec()
+	## 响应问句（是否出闪之类）：点一张能顶上的牌就是「用这张」，再点一次取消。
+	if _hand_pick_need == 0 and _skill_aim == "" and _response_card_ok(card_id):
+		_response_pick = -1 if _response_pick == card_id else card_id
+		selected_card_id = -1
+		_refresh()
+		return
 	## 挑牌模式（贯石斧 / 弃牌阶段）下，点手牌是在勾选要弃的那几张。
 	if _hand_pick_need > 0:
 		_toggle_hand_pick(card_id)
@@ -3374,7 +3449,12 @@ func _play_selected(targets: Array[String]) -> void:
 	var as_tag := _shen_as
 	_shen_as = ""
 	if as_tag == "attack":
-		_do_play(card_id, targets, "attack")
+		if my != null and not engine._attack_limit_reached(my):
+			_do_play(card_id, targets, "attack")
+			return
+		## 本回合已经出过【肘】：这张梅花牌按原样打（装备照装、锦囊照放），
+		## 不然一开神模式，梅花装备就全变成「不能出的牌」。
+		_do_play(card_id, targets if _needs_target(card) else ([] as Array[String]), "")
 		return
 	if as_tag == "peach" and my != null and my.hp < my.max_hp:
 		_do_play(card_id, targets, "peach")
@@ -3565,6 +3645,8 @@ func _update_response_panel(state: Dictionary) -> void:
 	## 每次重建都重新认一遍「超时该点谁」，别拿上一轮的闭包替玩家按按钮。
 	_prompt_auto = Callable()
 	_prompt_note = "放弃"
+	if not _response_card_ok(_response_pick):
+		_response_pick = -1
 
 	var pa: Dictionary = state.get("pending_action", {})
 	if String(pa.get("type", "")) != "await_nullify":
@@ -3584,32 +3666,32 @@ func _update_response_panel(state: Dictionary) -> void:
 	var t := String(pa.get("type", ""))
 	match t:
 		"await_dodge":
-			_build_response("需要打出【闪】", [
-					["出【闪】", func(): _do_respond(engine.respond_dodge(player_id, _my_hand_card_id("dodge")))],
+			_build_response("需要打出【闪】" + _pick_hint("dodge"), [
+					["出【闪】", func(): _do_respond(engine.respond_dodge(player_id, _response_id("dodge")))],
 					["放弃", func(): _do_respond(engine.respond_dodge(player_id, -1))],
 			])
 		"await_duel":
-			_build_response("【垫脚】轮到你出【肘】", [
-					["出【肘】", func(): _do_respond(engine.respond_duel(player_id, _my_hand_card_id("attack")))],
+			_build_response("【垫脚】轮到你出【肘】" + _pick_hint("attack"), [
+					["出【肘】", func(): _do_respond(engine.respond_duel(player_id, _response_id("attack")))],
 					["不出", func(): _do_respond(engine.respond_duel(player_id, -1))],
 			])
 		"await_aoe":
 			var trick := String(pa.get("trick_name", "锦囊"))
 			var need := "肘" if String(pa.get("trick_tag", "")) == "barbarian" else "闪"
 			var need_tag := "attack" if need == "肘" else "dodge"
-			_build_response("【%s】：请打出【%s】" % [trick, need], [
-					["出【%s】" % need, func(): _do_respond(engine.respond_aoe(player_id, _my_hand_card_id(need_tag)))],
+			_build_response("【%s】：请打出【%s】%s" % [trick, need, _pick_hint(need_tag)], [
+					["出【%s】" % need, func(): _do_respond(engine.respond_aoe(player_id, _response_id(need_tag)))],
 					["承受伤害", func(): _do_respond(engine.respond_aoe(player_id, -1))],
 			])
 		"await_nullify":
 			var trick2 := String(pa.get("trick_name", "锦囊"))
-			var nid := _my_hand_card_id("nullification")
+			var nid := _response_id("nullification")
 			if nid < 0:
 				## 手里一张【无懈可击】都没有，这一轮就没有第二种结果：
 				## 摆个灰按钮让全桌等玩家点一下「不出」纯属排队，直接替他跳过。
 				_auto_skip_nullify(state)
 				return
-			var label := "是否对【%s】使用【无懈可击】" % trick2
+			var label := "是否对【%s】使用【无懈可击】%s" % [trick2, _pick_hint("nullification")]
 			if not bool(pa.get("effective", true)):
 				label = "【%s】已被抵消，是否再无懈？" % trick2
 			_build_response(label, [
@@ -3623,15 +3705,15 @@ func _update_response_panel(state: Dictionary) -> void:
 			_prompt_note = "结束回合"
 		"await_peach":
 			var dying_name := _name_of(state, String(pa.get("dying", "")))
-			var pid2 := _my_hand_card_id("peach")
-			_build_response("%s 濒死，是否使用【大台北】？" % dying_name, [
+			var pid2 := _response_id("peach")
+			_build_response("%s 濒死，是否使用【大台北】？%s" % [dying_name, _pick_hint("peach")], [
 					["出【大台北】", func(): _do_respond(engine.respond_peach(player_id, true, pid2)), pid2 < 0],
 					["不出", func(): _do_respond(engine.respond_peach(player_id, false, -1))],
 			])
 		"await_borrow_sword":
 			var victim := _name_of(state, String(pa.get("victim", "")))
-			var bid := _my_hand_card_id("attack")
-			_build_response("【借刀杀人】：对 %s 出【肘】或交出武器" % victim, [
+			var bid := _response_id("attack")
+			_build_response("【借刀杀人】：对 %s 出【肘】或交出武器%s" % [victim, _pick_hint("attack")], [
 					["出【肘】", func(): _do_respond(engine.respond_borrow_sword(player_id, bid)), bid < 0],
 					["拒绝", func(): _do_respond(engine.respond_borrow_sword(player_id, -1))],
 			])

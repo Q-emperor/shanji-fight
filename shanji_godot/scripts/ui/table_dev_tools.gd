@@ -52,6 +52,20 @@ func screenshot() -> void:
 		t._toggle_roster()
 	if OS.get_cmdline_user_args().has("--menu"):
 		t._open_main_menu()
+	## --respond：伪造一个「需要出闪」的询问 + 三张闪，验证「点手牌挑一张」的界面。
+	if OS.get_cmdline_user_args().has("--respond"):
+		var me2 = t.engine.players[t.player_id]
+		me2.hand_cards = [
+			{"card_id": 81, "suit": CardData.Suit.HEARTS, "number": 4, "card_type": 0, "kind": 1, "name": "闪"},
+			{"card_id": 82, "suit": CardData.Suit.DIAMONDS, "number": 6, "card_type": 0, "kind": 1, "name": "闪"},
+			{"card_id": 83, "suit": CardData.Suit.SPADES, "number": 9, "card_type": 0, "kind": 1, "name": "闪"},
+		]
+		t.engine.pending_action = {
+			"type": "await_dodge", "target": t.player_id,
+			"attacker": "p1", "amount": 1, "source_card": {"name": "肘"},
+		}
+		t._response_pick = 82
+		t._refresh()
 	## --shenhand：塞一手「红桃装备/梅花装备/方片锦囊/黑桃」的牌，专门看神模式贴图换没换。
 	if OS.get_cmdline_user_args().has("--shenhand"):
 		var me = t.engine.players[t.player_id]
