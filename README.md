@@ -37,6 +37,9 @@ python tools/build.py
 
 # 4. 版本号（VERSION 是唯一真相，其余由脚本同步）
 python tools/bump.py patch|minor|major
+
+# 5. 发 Release（可选，需要 GH_TOKEN，只在本地用）
+python tools/github_release.py 0.5.1 ..\历史版本\0.5.1\山鸡杀0.5.1朋友版.zip
 ```
 
 ## 目录
