@@ -295,12 +295,10 @@ func _bot_respond_borrow_sword(bot_id: String) -> void:
 ## 唯独【贯石斧】要拿两张手牌换一刀，得先看手里的牌舍不舍得。
 ## 判据与服务器机器人（server.py:_bot_respond_weapon_choice）保持一致。
 func _bot_respond_weapon_choice(bot_id: String) -> void:
-	var pa: Dictionary = engine.pending_action
+	## 追加效果一律不发动：这些问句链条长（青龙再闪、贯石斧弃两张），
+	## 机器人答错或反复重开都会让整局停在同一个问句上——先保守放弃，宁可少打一点。
 	var player := engine.get_player(bot_id)
-	var accept := player != null and player.is_alive
-	if accept and str(pa.get("weapon", "")) == "贯石斧":
-		var target := engine.get_player(str(pa.get("target", "")))
-		accept = player.hand_cards.size() >= 3 or (target != null and target.hp <= 1)
+	var accept := false
 	engine.respond_weapon_choice(bot_id, accept)
 
 

@@ -14,6 +14,7 @@ func _init() -> void:
 	_test_bingwang()
 	_test_conversion()
 	_test_yuxin()
+	_test_quanneng_optional()
 	if _fails == 0:
 		print("==== custom heroes: 0 failures ====")
 		quit(0)
@@ -136,3 +137,43 @@ func _test_yuxin() -> void:
 	eng.pending_action = {}
 	_check(not bool(eng.use_skill("p0", "肘击", {"target": "p1"}).get("success", true)),
 			"同一回合第二次肘击被拒")
+
+
+func _test_quanneng_optional() -> void:
+	## 全能的神是可选技：不传 use_as 时，红桃装备/锦囊必须按原牌生效。
+	var eng = _make(["神·薛祺畅", "刘备"])
+	var xue = eng.players["p0"]
+	xue.max_hp = 2
+	xue.hp = 1
+	eng.phase = ENGINE.GamePhase.PLAYING
+	eng.current_player_id = "p0"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	eng.pending_action = {}
+	xue.hand_cards = [
+		{"card_id": 31, "suit": CARD.Suit.HEARTS, "number": 5,
+				"card_type": CARD.CardType.EQUIPMENT, "kind": 0, "name": "青龙偃月刀"},
+	]
+	var r: Dictionary = eng.play_card("p0", 31, [] as Array[String])
+	_check(bool(r.get("success", false)), "受伤时红桃装备按原牌使用（%s）" % r.get("message", ""))
+	_check(String(xue.equipment["weapon"].get("name", "")) == "青龙偃月刀", "武器装上而不是被吃成桃")
+	_check(xue.hp == 1, "原牌使用不回血")
+
+	## 明确选「当大台北」才回血、才弃牌。
+	var eng2 = _make(["神·薛祺畅", "刘备"])
+	var xue2 = eng2.players["p0"]
+	xue2.max_hp = 2
+	xue2.hp = 1
+	eng2.phase = ENGINE.GamePhase.PLAYING
+	eng2.current_player_id = "p0"
+	eng2.turn_phase = ENGINE.TurnPhase.PLAY
+	eng2.pending_action = {}
+	xue2.hand_cards = [
+		{"card_id": 41, "suit": CARD.Suit.HEARTS, "number": 9,
+				"card_type": CARD.CardType.STRATAGEM, "kind": 0, "name": "无懈可击"},
+	]
+	_check(eng2._peach_convert_tag(xue2, xue2.hand_cards[0], "nullification") == "全能的神",
+			"红桃锦囊可当大台北")
+	xue2.hp = 1
+	var r2: Dictionary = eng2.play_card("p0", 41, [] as Array[String], "peach")
+	_check(bool(r2.get("success", false)), "选了当大台北才结算（%s）" % r2.get("message", ""))
+	_check(xue2.hp == 2, "当大台北使用回 1 点血")

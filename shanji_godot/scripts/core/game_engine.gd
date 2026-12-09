@@ -450,8 +450,9 @@ func _advance_turn() -> void:
 # ---------------------------------------------------------------------------
 
 ## 规则实现见 rules/play_entry.gd
-func play_card(pid: String, card_id: int, targets: Array[String] = []) -> Dictionary:
-	return _play.play_card(pid, card_id, targets)
+func play_card(pid: String, card_id: int, targets: Array[String] = [],
+		use_as: String = "") -> Dictionary:
+	return _play.play_card(pid, card_id, targets, use_as)
 
 
 # ---------------------------------------------------------------------------

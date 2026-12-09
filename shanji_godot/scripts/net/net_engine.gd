@@ -330,8 +330,13 @@ func _winner_from_log() -> Array[String]:
 # 动作发送（服务器权威，本地只发包）
 # ---------------------------------------------------------------------------
 
-func play_card(_pid: String, card_id: int, targets: Array[String] = []) -> Dictionary:
-	_send({"type": "play_card", "card_id": card_id, "targets": targets})
+func play_card(_pid: String, card_id: int, targets: Array[String] = [],
+		use_as: String = "") -> Dictionary:
+	## 可选转化（如全能的神「当大台北」）要随包发给服务器，否则权威端按原牌结算。
+	var msg := {"type": "play_card", "card_id": card_id, "targets": targets}
+	if use_as != "":
+		msg["use_as"] = use_as
+	_send(msg)
 	return _sent()
 
 

@@ -7,6 +7,8 @@ class_name SeatBadge
 ## 点击等于点同名座位行：选目标、确认自用锦囊都走那条通路。
 
 signal pressed_seat(pid: String, event: InputEvent)
+## 右下角那颗「?」：弹出这张牌位对应武将的介绍（和图鉴同一份数据）。
+signal info_pressed(pid: String)
 
 const BG := Color(0.055, 0.075, 0.13, 0.90)
 const EDGE := Color(0.34, 0.37, 0.50)
@@ -91,6 +93,25 @@ func _init() -> void:
 	_sub.clip_text = true
 	_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	box.add_child(_sub)
+
+	## 右下角的「?」独立成按钮：点牌位是「选他当目标」，点这里只是看介绍，
+	## 两个动作不能挤同一次点击，所以按钮自己吃掉鼠标事件。
+	var info := Button.new()
+	info.name = "InfoBtn"
+	info.text = "?"
+	info.flat = true
+	info.tooltip_text = "查看武将介绍"
+	info.focus_mode = Control.FOCUS_NONE
+	info.add_theme_font_size_override("font_size", 10)
+	info.add_theme_color_override("font_color", GameTheme.TEXT_DIM)
+	info.add_theme_color_override("font_hover_color", GameTheme.GOLD)
+	info.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	info.offset_left = -17
+	info.offset_top = -17
+	info.offset_right = -2
+	info.offset_bottom = -2
+	info.pressed.connect(func(): info_pressed.emit(pid))
+	add_child(info)
 
 
 ## 内容一次写完：桌面每动一下都会刷新，牌面上只留最需要秒读的四件事。

@@ -1540,6 +1540,7 @@ func _update_seat_badges(state: Dictionary) -> void:
 			badge = SeatBadge.new()
 			badge.name = "Seat_" + pid
 			badge.pressed_seat.connect(_on_seat_badge_pressed)
+			badge.info_pressed.connect(_on_seat_info)
 			_seat_badges[pid] = badge
 			_table_area.add_child(badge)
 		badge.setup(info, _seat_relation(pid), _distance_text(state, pid))
@@ -1593,6 +1594,77 @@ func _equipped_cards(info: Dictionary) -> Array:
 
 func _on_seat_badge_pressed(pid: String, event: InputEvent) -> void:
 	_on_player_row_clicked(event, pid)
+
+
+func _on_seat_info(pid: String) -> void:
+	var p = engine.players.get(pid) if engine != null else null
+	if p == null:
+		return
+	_show_hero_intro(String(p.hero_name))
+
+
+## 武将介绍浮层：和「设置 → 角色图鉴」同一份数据，牌桌上看当前谁是什么技能。
+func _show_hero_intro(hero: String) -> void:
+	if hero == "":
+		return
+	var overlay := ColorRect.new()
+	overlay.name = "HeroIntroOverlay"
+	overlay.color = Color(0.02, 0.02, 0.05, 0.74)
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+
+	var panel := GameTheme.make_panel(GameTheme.CARD_BG, 10)
+	panel.custom_minimum_size = Vector2(460, 0)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	center.add_child(panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+	box.add_child(GameTheme.label("武将介绍", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD))
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	box.add_child(top)
+	var portrait := HeroPortrait.try_make(hero, 96, 120, 0.35)
+	if portrait != null:
+		top.add_child(portrait)
+	var meta := VBoxContainer.new()
+	meta.add_theme_constant_override("separation", 4)
+	meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(meta)
+	meta.add_child(GameTheme.label(hero, GameTheme.FONT_SIZE_BODY, GameTheme.GOLD))
+	var hp := int(HeroData.get_hero(hero).get("hp", 4))
+	var kingdom := String(HeroData.get_hero(hero).get("kingdom", ""))
+	var hp_text := "体力 %d" % hp
+	if hp_text != "":
+		pass
+	meta.add_child(GameTheme.label("%s · 体力 %d" % [kingdom, hp],
+			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM))
+
+	for s in HeroData.skills(hero):
+		var skill: Dictionary = s
+		var row := VBoxContainer.new()
+		row.add_theme_constant_override("separation", 2)
+		var kind := "锁定技" if bool(skill.get("is_passive", false)) else "主动技"
+		row.add_child(GameTheme.label("【%s】%s" % [String(skill.get("name", "")), kind],
+				GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD))
+		var desc := GameTheme.label(String(skill.get("description", "")),
+				GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(desc)
+		box.add_child(row)
+
+	var close := GameTheme.make_button("关闭", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close.pressed.connect(func(): overlay.queue_free())
+	box.add_child(close)
 
 
 ## 方位称呼按回合顺序算：下家、上家，隔了别人的统称对家。
@@ -2247,6 +2319,12 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 	btn.tooltip_text = "切换立绘皮肤（选择记在 user://hero_skins.cfg）"
 	btn.pressed.connect(_on_cycle_skin)
 	skin_row.add_child(btn)
+
+	var info_btn := GameTheme.make_button("?", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
+	info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info_btn.tooltip_text = "查看武将介绍"
+	info_btn.pressed.connect(func(): _show_hero_intro(hero))
+	skin_row.add_child(info_btn)
 
 	## 牌位上只摆技能名，说明正文铺在下方手牌区那一整行——这里宽度不够，
 	## 硬塞两行说明会把最后一个座位挤出可视区。
@@ -3173,10 +3251,67 @@ func _display_name(pid: String) -> String:
 
 func _play_selected(targets: Array[String]) -> void:
 	var card_id := selected_card_id
-	var result: Dictionary = engine.play_card(player_id, card_id, targets)
+	var card := _find_card(card_id)
+	var tag := GameEngine.card_tag(card)
 	selected_card_id = -1
 	targeting_mode = false
 	_borrow_holder = ""
+	## 【全能的神】是可选技：受伤时红桃牌能当大台北，但默认按原牌打。
+	## 这里先问一句，玩家点「当大台北」才传 use_as，否则红桃装备、锦囊照原样生效。
+	var my = engine.get_player(player_id) if engine != null else null
+	if my != null and engine._peach_convert_tag(my, card, tag) != "":
+		_ask_peach_convert(card_id, card, targets)
+		return
+	_do_play(card_id, targets, "")
+
+
+## 红桃牌可当【大台北】时的小选择框：两个按钮之外也给「取消」，免得误点。
+func _ask_peach_convert(card_id: int, card: Dictionary, targets: Array[String]) -> void:
+	var overlay := Control.new()
+	overlay.name = "PeachChoice"
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.01, 0.03, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel := GameTheme.make_panel(GameTheme.CARD_BG, 8)
+	panel.custom_minimum_size = Vector2(400, 0)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	box.add_child(GameTheme.label("【全能的神】可以把这张【%s】当【大台北】使用" % str(card.get("name", "")),
+			GameTheme.FONT_SIZE_BODY, GameTheme.TEXT))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	var use_peach := GameTheme.make_button("当大台北", GameTheme.ACCENT, GameTheme.FONT_SIZE_BODY)
+	use_peach.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	use_peach.pressed.connect(func():
+		overlay.queue_free()
+		_do_play(card_id, targets, "peach"))
+	row.add_child(use_peach)
+	var keep := GameTheme.make_button("按原牌使用", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
+	keep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	keep.pressed.connect(func():
+		overlay.queue_free()
+		_do_play(card_id, targets, ""))
+	row.add_child(keep)
+	var cancel := GameTheme.make_button("取消", GameTheme.PANEL, GameTheme.FONT_SIZE_SMALL)
+	cancel.pressed.connect(func():
+		overlay.queue_free()
+		_refresh())
+	box.add_child(cancel)
+
+
+func _do_play(card_id: int, targets: Array[String], use_as: String) -> void:
+	var result: Dictionary = engine.play_card(player_id, card_id, targets, use_as)
 	if not bool(result.get("success", false)):
 		_show_toast(String(result.get("message", "无法使用")))
 		_refresh()

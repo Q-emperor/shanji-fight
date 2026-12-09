@@ -172,7 +172,7 @@ GAME_ACTION_TYPES = {
 ## 以前一条条写开，收尾的托管与代打调用就在某一条里被漏掉，长出「只有结束回合
 ## 会叫机器人」这类怪病——收成一张表，谁都漏不掉。
 ACT_ROUTES = {
-    "play_card": ("play_card", (("card_id", None), ("targets", ()))),
+    "play_card": ("play_card", (("card_id", None), ("targets", ()), ("use_as", ""))),
     "use_zhangba": ("use_zhangba", (("card_ids", ()), ("targets", ()))),
     "respond_dodge": ("respond_dodge", (("card_id", None),)),
     "respond_borrow_sword": ("respond_borrow_sword", (("card_id", None),)),

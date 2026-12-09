@@ -13,7 +13,8 @@ func _init(engine) -> void:
 	e = engine
 
 
-func play_card(pid: String, card_id: int, targets: Array[String] = []) -> Dictionary:
+func play_card(pid: String, card_id: int, targets: Array[String] = [],
+		use_as: String = "") -> Dictionary:
 	## 在当前出牌阶段使用一张手牌。targets 为目标玩家 id 列表。
 	if e.phase != e.GamePhase.PLAYING:
 		return e._fail("游戏未在进行中")
@@ -49,9 +50,9 @@ func play_card(pid: String, card_id: int, targets: Array[String] = []) -> Dictio
 	elif trick_convert != "" and not targets.is_empty():
 		# 甘宁【奇袭】：黑色牌当【小测】使用（需指定目标）
 		result = e._play_stratagem(player, card, trick_convert, targets, "奇袭")
-	elif e._peach_convert_tag(player, card, tag) != "":
-		## 神·薛祺畅【全能的神】：红桃牌当【大台北】——受伤时才会走这条，
-		## 否则红桃牌按它自己的牌面结算。
+	elif use_as == "peach" and e._peach_convert_tag(player, card, tag) != "":
+		## 神·薛祺畅【全能的神】：红桃牌当【大台北】。
+		## 这是可选技能——不传 use_as 就按牌面本身打，免得红桃装备/锦囊全被吃成桃。
 		result = e._play_basic(player, card, "peach", targets)
 	elif tag == "attack" or tag == "dodge" or tag == "peach":
 		result = e._play_basic(player, card, tag, targets)

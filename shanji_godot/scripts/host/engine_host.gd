@@ -310,7 +310,9 @@ func _apply_act(r: Dictionary, fn: String, pid: String, args: Array) -> Dictiona
 	var eng = r["eng"]
 	match fn:
 		"play_card":
-			return eng.play_card(pid, _card(args[0]), _str_array(args[1]))
+			## 第三个参数是可选的「当作什么牌用」（当前只有全能的神「当大台北」）。
+			var use_as := str(args[2]) if args.size() > 2 else ""
+			return eng.play_card(pid, _card(args[0]), _str_array(args[1]), use_as)
 		"end_turn":
 			return eng.end_turn(pid)
 		"discard_to_limit":

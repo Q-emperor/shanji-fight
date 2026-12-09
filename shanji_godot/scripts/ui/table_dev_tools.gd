@@ -52,6 +52,9 @@ func screenshot() -> void:
 		t._toggle_roster()
 	if OS.get_cmdline_user_args().has("--menu"):
 		t._open_main_menu()
+	## --intro：把武将介绍浮层直接摊开，用来截这张图。
+	if OS.get_cmdline_user_args().has("--intro"):
+		t._show_hero_intro(str(t.engine.players[t.player_id].hero_name))
 	await t.get_tree().create_timer(1.8).timeout
 	## 提示按钮的浮字与亮牌要一帧才铺得开，自检截图先点一下再看。
 	if OS.get_cmdline_user_args().has("--hint"):
