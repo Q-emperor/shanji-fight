@@ -31,3 +31,8 @@ _DRAFT_*
 _spectate_host.log
 _reconnect_host.log
 .balance_raw.txt
+
+# ---- 临时构建日志 / 调试脚本 ----
+_tmp_*.log
+_tmp_*.ps1
+_b85_dump.txt

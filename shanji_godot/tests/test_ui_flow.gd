@@ -855,6 +855,16 @@ func _check_halberd_ui() -> void:
 	_untap(solo)
 	solo.call("_on_card_clicked", 940)
 
+	## 目标手里/身上的防具都清掉：八卦阵会随机判定出【闪】，一刀落空就不再是
+	## 「三刀都命中」的用例本意，跟抽到谁有关，属于测试自己没控好变量。
+	for pid in picked:
+		var tp = eng.get_player(str(pid))
+		tp.equipment["armor"] = {}
+		tp.equipment["horse_plus"] = {}
+		tp.equipment["horse_minus"] = {}
+		tp.hand_cards.clear()
+	eng.pending_action = {"type": "await_play", "player": HUMAN}
+
 	var hp_before := {}
 	for pid in eng.seat_order:
 		hp_before[str(pid)] = int(eng.get_player(str(pid)).hp)
