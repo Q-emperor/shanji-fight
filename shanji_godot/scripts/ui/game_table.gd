@@ -86,6 +86,7 @@ var _end_turn_btn: Button
 var _hint_btn: Button
 ## 神·薛祺畅的「神模式」：开着一律按花色自动转换，不用每张牌再问一句。
 var _shen_btn: Button
+var _qin_chip: Label
 var _shen_mode := false
 var _shen_as := ""
 ## 观战条：只在观战时出现，含「观战中」说明 + 每个托管位子的接管按钮。
@@ -714,6 +715,12 @@ func _build_action_buttons() -> HBoxContainer:
 	_shen_btn.tooltip_text = "神·薛祺畅：开启后红桃自动当大台北、梅花自动当肘；再点一次恢复普通出牌"
 	_shen_btn.visible = false
 	_shen_btn.pressed.connect(_toggle_shen_mode)
+	## 「秦」计数贴在技能排最前面：没有秦时整颗隐藏，不占眼睛。
+	_qin_chip = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, Color(0.86, 0.62, 1.0))
+	_qin_chip.name = "QinChip"
+	_qin_chip.tooltip_text = "陈子谦的「秦」：被【肘】指定时可弃 1 个令其失效或反手【月考】"
+	_qin_chip.visible = false
+	box.add_child(_qin_chip)
 	box.add_child(_shen_btn)
 
 	_hint_btn = GameTheme.make_button("提示", GameTheme.ACCENT2,
@@ -833,6 +840,16 @@ func _flash_row(pid: String) -> void:
 	tw.tween_property(row, "modulate", Color.WHITE, 1.1)
 
 
+## 「秦」计数跟着每一帧状态走：陈子谦以外或没有秦时整颗隐藏。
+func _update_qin_chip() -> void:
+	if _qin_chip == null or engine == null:
+		return
+	var me_qin: GameEngine.PlayerState = engine.players.get(player_id)
+	var qin_n: int = int(me_qin.qin_marks) if me_qin != null else 0
+	_qin_chip.visible = qin_n > 0
+	_qin_chip.text = "秦 ×%d" % qin_n
+
+
 ## 观战 / 上桌两套界面之间切换：坐着的走操作按钮，观战的走观战条。
 ## 只在开局和接管成功两个时刻调用一次，具体接管按钮由 _refresh_takeover 现挂。
 func _apply_mode_ui() -> void:
@@ -848,6 +865,7 @@ func _apply_mode_ui() -> void:
 		_hint_btn.visible = actions and not online_mode
 	if _shen_btn != null:
 		_shen_btn.visible = actions and _my_hero_name() == "神·薛祺畅"
+	_update_qin_chip()
 	for s in _skill_buttons:
 		var b := _skill_buttons[s] as Button
 		if b != null:
@@ -1354,6 +1372,7 @@ func _refresh() -> void:
 	_update_players(state)
 	_update_own_hero(state)
 	_update_skill_line()
+	_update_qin_chip()
 	## 座位牌要在日志特效之前排好：飞牌、脉冲这些锚点现在就指着桌上的牌子。
 	_update_seat_badges(state)
 	_refresh_takeover(state)
@@ -3819,6 +3838,7 @@ func _update_response_panel(state: Dictionary) -> void:
 			_build_response(ask, [
 					["弃秦·令其失效", func(): _do_respond(engine.respond_qin(player_id, "cancel"))],
 					["弃秦·吃伤害发月考", func(): _do_respond(engine.respond_qin(player_id, "accept"))],
+					["不使用秦", func(): _do_respond(engine.respond_qin(player_id, "none"))],
 			])
 		"await_play":
 			## 出牌轮到自己也要有时间限制：整桌都在等这一手，挂机不该白占。

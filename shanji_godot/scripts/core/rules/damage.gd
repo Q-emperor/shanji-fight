@@ -138,6 +138,7 @@ func _deal_damage(source: PlayerState, target: PlayerState, amount: int, cause_c
 	if target.hero_name == "陈子谦" and target.qin_marks > 0 \
 			and e.card_tag(cause_card) == "attack" \
 			and not bool(resume.get("qin_accept", false)) \
+			and not bool(resume.get("qin_none", false)) \
 			and (e.pending_action.is_empty() \
 					or String(e.pending_action.get("type", "")) == "await_dodge"):
 		e.pending_action = {
@@ -434,8 +435,16 @@ func respond_qin(pid: String, choice: String) -> Dictionary:
 	var qin: PlayerState = e.players.get(pid)
 	if qin == null or not qin.is_alive or qin.qin_marks <= 0:
 		return e._fail("没有「秦」标记")
-	if choice != "cancel" and choice != "accept":
+	if choice != "cancel" and choice != "accept" and choice != "none":
 		return e._fail("无效的选择")
+	if choice == "none":
+		## 不弃秦：正常吃这一刀，也不发月考。
+		e.pending_action = {}
+		var src: PlayerState = e.players.get(str(pa.get("source", "")))
+		e._log("%s 选择不弃「秦」，正常承受这张【肘】" % qin.name)
+		e._deal_damage(src, qin, int(pa.get("amount", 1)),
+				pa.get("card", {}), false, false, {"qin_none": true})
+		return e._ok("已承受伤害")
 	qin.qin_marks -= 1
 	e.pending_action = {}
 	var source: PlayerState = e.players.get(str(pa.get("source", "")))

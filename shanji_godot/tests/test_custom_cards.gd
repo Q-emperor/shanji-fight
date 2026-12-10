@@ -13,6 +13,7 @@ func _init() -> void:
 	_test_void()
 	_test_dice()
 	_test_number_life()
+	_test_qin_none()
 	_test_yoxi()
 	_test_qin()
 	_test_jiuzu()
@@ -197,6 +198,9 @@ func _test_jiuzu() -> void:
 		{"card_id": 31, "suit": 0, "number": 1, "card_type": 0, "kind": 0, "name": "肘"},
 		{"card_id": 32, "suit": 1, "number": 2, "card_type": 0, "kind": 0, "name": "肘"},
 	]
+	## 随机发牌可能自带【白银狮子】把伤害封成 1，先把两家护甲清掉再比数值。
+	for pid in ["p1", "p2"]:
+		eng.players[pid].equipment["armor"] = {}
 	var before1: int = eng.players["p1"].hp
 	var before2: int = eng.players["p2"].hp
 	chen.jiuzu_ready = true
@@ -205,3 +209,36 @@ func _test_jiuzu() -> void:
 	_check(eng.players["p1"].hp == before1 - (2 + 2), "全场伤害 = 体力 2 + 花色 2")
 	_check(eng.players["p2"].hp == before2 - (2 + 2), "第二名也吃到同样伤害")
 	_check(eng.use_skill("p0", "诛九族", {}).get("success") == false, "限定技只能用一次")
+
+
+func _test_qin_none() -> void:
+	## 座位是随机的：挑一个离陈子谦 ≥2 的座位当攻击者，才不会被【Big胆】拦下。
+	var eng = _make(["陈子谦", "刘备", "周瑜", "黄盖"])
+	var chen = eng.players["p0"]
+	var attacker := ""
+	for pid in eng.seat_order:
+		if str(pid) != "p0" and chen.distance_to(str(pid), eng.seat_order, eng.players) >= 2:
+			attacker = str(pid)
+			break
+	_check(attacker != "", "找一个射程外的攻击者")
+	if attacker == "":
+		return
+	var who = eng.players[attacker]
+	chen.qin_marks = 1
+	chen.hand_cards.clear()
+	eng.current_player_id = attacker
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	## 攻击者得有一把够得着距离 2 的武器，否则「距离太远」先被驳回。
+	who.equipment["weapon"] = {"card_id": 900, "suit": 0, "number": 1, "card_type": 3,
+			"kind": 0, "name": "青龙偃月刀", "attack_range": 3}
+	who.hand_cards = [{"card_id": 51, "suit": 0, "number": 3, "card_type": 0,
+			"kind": 0, "name": "肘"}]
+	var hp_before: int = int(chen.hp)
+	eng.play_card(attacker, 51, ["p0"] as Array[String])
+	_check(String(eng.pending_action.get("type", "")) == "await_qin", "被肘挂起【冰冰冰】询问")
+	var r: Dictionary = eng.respond_qin("p0", "none")
+	_check(bool(r.get("success", false)), "选择不使用秦（%s）" % r.get("message", ""))
+	_check(chen.hp == hp_before - 1, "照常吃 1 点伤害")
+	## 不吃秦不扣标记，但挨了这一刀照常按「受到伤害」+1 秦。
+	_check(chen.qin_marks == 2, "秦不被扣、受伤后再 +1（实际 %d）" % chen.qin_marks)
+

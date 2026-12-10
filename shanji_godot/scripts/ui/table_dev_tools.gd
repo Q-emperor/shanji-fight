@@ -102,6 +102,11 @@ func screenshot() -> void:
 				"kind": 0, "name": "肘"},
 		]
 		t._refresh()
+	## --qin：给陈子谦塞两个「秦」，截图看技能排上的计数。
+	if OS.get_cmdline_user_args().has("--qin"):
+		var me_qin = t.engine.players[t.player_id]
+		me_qin.qin_marks = 2
+		t._refresh()
 	## --shen：把神模式打开，截图看按钮亮起来的样子。
 	if OS.get_cmdline_user_args().has("--shen"):
 		t._toggle_shen_mode()
