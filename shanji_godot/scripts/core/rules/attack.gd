@@ -108,7 +108,7 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 		## 出牌那一声上一行已经响过，同一刀不该响两遍。
 		e._log("【%s】生效，此【肘】视为火【肘】" % e.FIRE_FAN)
 	var first: PlayerState = e.players.get(chosen[0])
-	return e._open_dodge({
+	var pa := {
 		"type": "await_dodge",
 		"target": chosen[0],
 		"attacker": player.player_id,
@@ -119,7 +119,21 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 		"ignore_armor": ignore_armor,
 		## 【肘击】把多张【肘】叠成一张：多出来的张数转成伤害加成。
 		"bonus": bonus,
-	}, "等待 %s 响应【闪】" % first.name)
+	}
+	## 【冰冰冰】排在【闪】前面问：手里有「秦」时，先让陈子谦决定弃不弃，
+	## 选了「不使用秦」再回到正常的闪避流程。
+	if first.hero_name == "陈子谦" and first.qin_marks > 0:
+		e.pending_action = {
+			"type": "await_qin",
+			"stage": "pre_dodge",
+			"player": first.player_id,
+			"source": player.player_id,
+			"card": card,
+			"amount": 1 + bonus,
+			"pre_dodge_pa": pa,
+		}
+		return e._ok("等待 %s 决定【冰冰冰】" % first.name)
+	return e._open_dodge(pa, "等待 %s 响应【闪】" % first.name)
 
 
 func zhangba_ready(player: PlayerState) -> bool:

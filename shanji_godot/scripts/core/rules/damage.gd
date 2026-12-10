@@ -139,6 +139,7 @@ func _deal_damage(source: PlayerState, target: PlayerState, amount: int, cause_c
 			and e.card_tag(cause_card) == "attack" \
 			and not bool(resume.get("qin_accept", false)) \
 			and not bool(resume.get("qin_none", false)) \
+			and not bool((resume.get("pa", {}) as Dictionary).get("qin_checked", false)) \
 			and (e.pending_action.is_empty() \
 					or String(e.pending_action.get("type", "")) == "await_dodge"):
 		e.pending_action = {
@@ -437,6 +438,33 @@ func respond_qin(pid: String, choice: String) -> Dictionary:
 		return e._fail("没有「秦」标记")
 	if choice != "cancel" and choice != "accept" and choice != "none":
 		return e._fail("无效的选择")
+
+	## 出牌阶段先问的这一路：见 attack.gd 的 pre_dodge 分支。
+	## 弃秦 → 这刀直接作废；不吃秦 → 回到正常的【闪】流程；
+	## 吃伤害 → 扣秦、吃伤害、反手【月考】，然后继续下一位目标。
+	if String(pa.get("stage", "")) == "pre_dodge":
+		var dodge_pa: Dictionary = pa.get("pre_dodge_pa", {})
+		e.pending_action = {}
+		var atk: PlayerState = e.players.get(str(pa.get("source", "")))
+		if choice == "cancel":
+			qin.qin_marks -= 1
+			e._log("%s 弃 1 个「秦」，令这张【肘】失效" % qin.name)
+			return e._advance_attack(dodge_pa, "%s 的【肘】被【冰冰冰】抵消" % qin.name)
+		if choice == "none":
+			dodge_pa["qin_checked"] = true
+			return e._open_dodge(dodge_pa, "等待 %s 响应【闪】" % qin.name)
+		qin.qin_marks -= 1
+		e._log("%s 弃 1 个「秦」，接受这张【肘】的伤害并视为使用【月考】" % qin.name)
+		e._deal_damage(atk, qin, int(pa.get("amount", 1)),
+				pa.get("card", {}), false, false, {"qin_accept": true})
+		if e.phase != e.GamePhase.PLAYING or not qin.is_alive:
+			return e._ok("已结算")
+		var virtual_pd := {"card_id": -1, "suit": -1, "number": 0,
+				"card_type": CardData.CardType.STRATAGEM,
+				"kind": CardData.StratagemKind.ARCHERY, "name": "月考"}
+		e._play_stratagem(qin, virtual_pd, "archery", [] as Array[String])
+		return e._advance_attack(dodge_pa, "%s 弃秦反击" % qin.name)
+
 	if choice == "none":
 		## 不弃秦：正常吃这一刀，也不发月考。
 		e.pending_action = {}

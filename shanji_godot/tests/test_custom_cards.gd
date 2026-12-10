@@ -234,10 +234,17 @@ func _test_qin_none() -> void:
 	who.hand_cards = [{"card_id": 51, "suit": 0, "number": 3, "card_type": 0,
 			"kind": 0, "name": "肘"}]
 	var hp_before: int = int(chen.hp)
+	## 手里给一张【闪】：秦的询问必须排在闪之前。
+	chen.hand_cards = [{"card_id": 52, "suit": 1, "number": 2, "card_type": 0,
+			"kind": 1, "name": "闪"}]
 	eng.play_card(attacker, 51, ["p0"] as Array[String])
-	_check(String(eng.pending_action.get("type", "")) == "await_qin", "被肘挂起【冰冰冰】询问")
+	_check(String(eng.pending_action.get("type", "")) == "await_qin",
+			"有【闪】也先问秦（实际 %s）" % eng.pending_action.get("type", ""))
 	var r: Dictionary = eng.respond_qin("p0", "none")
 	_check(bool(r.get("success", false)), "选择不使用秦（%s）" % r.get("message", ""))
+	_check(String(eng.pending_action.get("type", "")) == "await_dodge", "不使用秦后回到闪避流程")
+	r = eng.respond_dodge("p0", -1)
+	_check(bool(r.get("success", false)), "放弃闪避")
 	_check(chen.hp == hp_before - 1, "照常吃 1 点伤害")
 	## 不吃秦不扣标记，但挨了这一刀照常按「受到伤害」+1 秦。
 	_check(chen.qin_marks == 2, "秦不被扣、受伤后再 +1（实际 %d）" % chen.qin_marks)
