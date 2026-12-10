@@ -24,6 +24,7 @@ func _start_turn() -> void:
 	player.rende_used = false
 	player.fanjian_used = false
 	player.indulged = false
+	e._lin_snapshot(player)
 	## 【延时锦囊】：挂上去后每回合开始 -1，归零那回合摸三张。
 	if player.delayed_draw > 0:
 		player.delayed_draw -= 1
@@ -231,6 +232,12 @@ func end_turn(pid: String) -> Dictionary:
 		return e._fail("当前阶段不能结束回合")
 
 	e.pending_action = {}
+	## 【兵王】出牌阶段结束：扣在别人武器上的牌收回。
+	e._return_bingwang()
+	## 【真的在卖弱】回合结束：还回手牌、摘掉标记。
+	e._resolve_weak(player)
+	## 【古一中…】本回合结束，快照作废。
+	e._lin_clear(player)
 	# 【克己】吕蒙：本回合未使用【肘】则跳过弃牌阶段
 	if player.hero_name == "吕蒙" and player.attack_used == 0 \
 			and player.hand_cards.size() > player.hand_limit():
@@ -287,17 +294,59 @@ func discard_to_limit(pid: String, card_ids: Array) -> Dictionary:
 func _finish_turn() -> void:
 	## END 阶段：触发回合结束效果（当前无）并轮转。
 	e.turn_phase = e.TurnPhase.END
-	## 【兵王】：出牌阶段结束时把扣在别人武器上的牌收回所有者手里。
+	e._bingwang.clear()
+	e._advance_turn()
+
+
+## 【兵王】出牌阶段结束：把扣在别人武器上的牌还给原主人。
+func _return_bingwang() -> void:
 	for target_pid in e._bingwang.keys():
 		var rec: Dictionary = e._bingwang[target_pid]
 		var owner: PlayerState = e.players.get(str(rec.get("owner", "")))
 		if owner != null:
 			for card in rec.get("cards", []):
 				owner.hand_cards.append(card)
-			e._log("%s 收回了扣在 %s 武器上的牌" % [owner.name,
-					(e.players.get(str(target_pid)) as PlayerState).name if e.players.has(str(target_pid)) else "？"])
+			var tname := "？"
+			if e.players.has(str(target_pid)):
+				tname = (e.players.get(str(target_pid)) as PlayerState).name
+			e._log("%s 收回了扣在 %s 武器上的牌" % [owner.name, tname])
 	e._bingwang.clear()
-	e._advance_turn()
+
+
+## 【真的在卖弱】：带「弱」标记的人回合结束，把整手牌交给林慕远，然后摘标记。
+func _resolve_weak(player: PlayerState) -> void:
+	if player == null or player.weak_marks <= 0:
+		return
+	var lin: PlayerState = null
+	for pid in e.seat_order:
+		var p: PlayerState = e.players[pid]
+		if p.hero_name == "神·林慕远" and p.is_alive:
+			lin = p
+			break
+	if lin == null:
+		player.weak_marks = 0
+		return
+	var moved: Array = player.hand_cards.duplicate()
+	for card in moved:
+		player.hand_cards.erase(card)
+		lin.hand_cards.append(card)
+	player.weak_marks = 0
+	e._log("%s 的「弱」标记结算：%d 张手牌交给 %s" % [player.name, moved.size(), lin.name])
+
+
+## 【古一中…】：回合开始时手牌 ≤ 体力，就把「原有手牌」记下来（摸牌阶段前）。
+func _lin_snapshot(player: PlayerState) -> void:
+	player.lin_origin_ids.clear()
+	if player.hero_name != "神·林慕远":
+		return
+	if player.hand_cards.size() <= player.hp:
+		for card in player.hand_cards:
+			player.lin_origin_ids.append(int(card.get("card_id", -1)))
+
+
+## 回合结束清空快照。
+func _lin_clear(player: PlayerState) -> void:
+	player.lin_origin_ids.clear()
 
 
 func _advance_turn() -> void:

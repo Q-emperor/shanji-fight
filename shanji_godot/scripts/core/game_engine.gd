@@ -461,6 +461,28 @@ func _advance_turn() -> void:
 	_turn._advance_turn()
 
 
+## 【卷死各位】开局钩子：规则实现在 rules/lobby.gd
+func _lin_opening() -> void:
+	_lobby._lin_opening()
+
+
+## 【真的在卖弱】/ 【兵王】/ 【古一中…】的回合钩子：规则实现在 rules/turn_flow.gd
+func _return_bingwang() -> void:
+	_turn._return_bingwang()
+
+
+func _resolve_weak(player: PlayerState) -> void:
+	_turn._resolve_weak(player)
+
+
+func _lin_snapshot(player: PlayerState) -> void:
+	_turn._lin_snapshot(player)
+
+
+func _lin_clear(player: PlayerState) -> void:
+	_turn._lin_clear(player)
+
+
 # ---------------------------------------------------------------------------
 # 出牌入口
 # ---------------------------------------------------------------------------

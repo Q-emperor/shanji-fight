@@ -30,6 +30,8 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 			"hand_count": p.hand_cards.size(),
 			"hand_limit": p.hand_limit(),
 			"equipment": p.equipment.duplicate(true),
+			"disabled_slots": p.disabled_slots.duplicate(),
+			"weak_marks": p.weak_marks,
 			"judge_area": p.judge_area.duplicate(true),
 			"attack_range": p.attack_range(),
 			"is_alive": p.is_alive,

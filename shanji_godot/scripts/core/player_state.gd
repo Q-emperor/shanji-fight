@@ -9,6 +9,12 @@ var name: String = ""
 var hero_name: String = ""
 var hp: int = 0
 var max_hp: int = 4
+## 【真的在卖弱】挂在伤害来源身上的「弱」标记数
+var weak_marks: int = 0
+## 【古一中…】：本回合开始时快照的「原有手牌」id
+var lin_origin_ids: Array[int] = []
+## 被【卷死各位】废除的装备栏
+var disabled_slots: Array[String] = []
 ## 手牌。equipment 各槽位存卡牌字典，空槽为 {}。
 ## 注：这里刻意不写 Array[Dictionary]——规则块（rules/）通过 e 从外部赋值/清空，
 ## 带类型的 Array 属性不接受跨脚本传来的无类型数组（会报 Invalid assignment）。

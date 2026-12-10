@@ -153,6 +153,7 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 		e.draw_cards(pid, 4)
 
 	# --- 首个回合：身份局主公先手，2V2 明牌是排好序的那位主公，其余从洗过的座位头上开始 ---
+	e._lin_opening()
 	e.current_player_id = str(e.lord_player_id) if (not e.team_mode and e.lord_player_id != "") \
 			else e.seat_order[0]
 	e._start_turn()
@@ -341,3 +342,35 @@ func _build_role_list(n: int) -> Array[int]:
 		for _i in counts[r]:
 			roles.append(r)
 	return roles
+
+## 【卷死各位】开局：扣自己 1 点体力上限，随机废除其他每人 1 个装备栏。
+func _lin_opening() -> void:
+	for pid in e.seat_order:
+		var lin: PlayerState = e.players[pid]
+		if lin.hero_name != "神·林慕远":
+			continue
+		lin.max_hp = maxi(1, lin.max_hp - 1)
+		lin.hp = mini(lin.hp, lin.max_hp)
+		e._log("%s 发动【卷死各位】：体力上限 -1" % lin.name)
+		for other_pid in e.seat_order:
+			if other_pid == pid:
+				continue
+			var p2: PlayerState = e.players[other_pid]
+			var open_slots: Array[String] = []
+			for slot in ["weapon", "armor", "horse_plus", "horse_minus"]:
+				if not p2.disabled_slots.has(slot):
+					open_slots.append(slot)
+			if open_slots.is_empty():
+				continue
+			var pick: String = open_slots[e._rng.randi_range(0, open_slots.size() - 1)]
+			p2.disabled_slots.append(pick)
+			e._log("%s 废除了 %s 的%s栏" % [lin.name, p2.name, _slot_cn(pick)])
+
+
+func _slot_cn(slot: String) -> String:
+	match slot:
+		"weapon": return "武器"
+		"armor": return "防具"
+		"horse_plus": return "+1马"
+		"horse_minus": return "-1马"
+	return slot

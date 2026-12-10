@@ -17,6 +17,7 @@ func _init() -> void:
 	_test_yoxi()
 	_test_qin()
 	_test_jiuzu()
+	_test_lin_muyuan()
 	if _fails == 0:
 		print("==== custom cards: 0 failures ====")
 		quit(0)
@@ -249,3 +250,40 @@ func _test_qin_none() -> void:
 	## 不吃秦不扣标记，但挨了这一刀照常按「受到伤害」+1 秦。
 	_check(chen.qin_marks == 2, "秦不被扣、受伤后再 +1（实际 %d）" % chen.qin_marks)
 
+
+
+## 神·林慕远：卷死各位 / 真的在卖弱 / 古一中当底盘。
+func _test_lin_muyuan() -> void:
+	var eng = _make(["神·林慕远", "刘备", "周瑜"])
+	var lin = eng.players["p0"]
+	_check(lin.max_hp == 2 and lin.hp == 2, "卷死各位：体力上限 -1（实际 %d）" % lin.max_hp)
+	_check(eng.players["p1"].disabled_slots.size() == 1, "卷死各位：其他角色各废 1 个装备栏")
+	## 真的在卖弱：挨打的人是谁不重要，来源吃一个「弱」。
+	var liu = eng.players["p1"]
+	eng._deal_damage(liu, lin, 1)
+	_check(liu.weak_marks == 1, "卖弱：伤害来源贴 1 个标记")
+	## 来源回合结束：手牌交给林慕远，标记摘掉。
+	liu.hand_cards = [_card(900, 0, "肘"), _card(901, 0, "闪")]
+	eng.current_player_id = "p1"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	eng.pending_action = {}
+	var r: Dictionary = eng.end_turn("p1")
+	print("  end_turn> ", r)
+	_check(liu.hand_cards.is_empty(), "弱结算：来源手牌清空（剩 %d）" % liu.hand_cards.size())
+	_check(liu.weak_marks == 0, "弱结算：标记摘掉")
+	## 古一中：回合开始快照原有手牌（摸牌前）。
+	eng.current_player_id = "p0"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	eng.pending_action = {}
+	lin.hp = 2
+	lin.max_hp = 2
+	lin.hand_cards = [_card(910, 0, "肘"), _card(911, 0, "闪")]
+	eng._start_turn()
+	_check(lin.lin_origin_ids.size() == 2, "古一中：原有手牌快照 2 张（实际 %d）" % lin.lin_origin_ids.size())
+	eng.pending_action = {}
+	eng.current_player_id = "p0"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	var before: int = lin.hand_cards.size()
+	r = eng.play_card("p0", 910, [] as Array[String], "dizhi")
+	_check(bool(r.get("success", false)), "古一中：原有手牌当底盘（%s）" % r.get("message", ""))
+	_check(lin.hand_cards.size() == before + 1, "底盘摸 2：手牌净 +1（%d→%d）" % [before, lin.hand_cards.size()])

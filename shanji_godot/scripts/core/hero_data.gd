@@ -20,6 +20,22 @@ const KINGDOM_FRIEND := "友"
 const KINGDOM_WU := "吴"
 
 const HEROES := {
+	"神·林慕远": {
+		"name": "神·林慕远",
+		"hp": 3,
+		"max_hp": 3,
+		"kingdom": "神",
+		"gender": "男",
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{"name": "卷死各位", "description": "游戏开始时，你可以扣除 1 点体力上限，废除场上除你以外所有人的 1 个装备栏。", "is_passive": false},
+			{"name": "真的在卖弱", "description": "当你受到伤害后，你给伤害来源一个「弱」标记；其回合结束后，移除其「弱」标记，并获得其所有手牌。", "is_passive": false},
+			{"name": "古一中在恒一掌管底盘的神", "description": "你的回合开始时，当你的手牌数不超过你的体力值时，本回合你所有原有手牌（不包括摸牌阶段获得的牌）可当作【底盘】使用。", "is_passive": false},
+		],
+	},
 	"陈子谦": {
 		"name": "陈子谦",
 		"hp": 4,

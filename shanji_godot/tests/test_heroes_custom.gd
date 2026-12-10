@@ -113,10 +113,12 @@ func _test_bingwang() -> void:
 	eng._attack._bingwang_tuck(wy, "p1")
 	_check(wy.hand_cards.size() == 2, "兵王扣了 1 张（目标 1 血）")
 	_check(eng._bingwang.has("p1"), "扣置记录挂在目标身上")
-	## 先把回合交给王熠：current 为空时 _advance_turn 会从队首重开，等于让他多摸一轮。
+	## 【兵王】的归还在「出牌阶段结束」——也就是 end_turn 里，而不是 _finish_turn 之后。
 	eng.current_player_id = "p0"
-	eng._finish_turn()
-	_check(wy.hand_cards.size() == 3, "出牌阶段结束退回扣置牌")
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	eng.pending_action = {}
+	eng.end_turn("p0")
+	_check(wy.hand_cards.size() == 3, "出牌阶段结束退回扣置牌（实际 %d）" % wy.hand_cards.size())
 
 
 func _test_conversion() -> void:

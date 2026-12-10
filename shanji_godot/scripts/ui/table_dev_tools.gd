@@ -68,6 +68,13 @@ func screenshot() -> void:
 		## 点一张「不合格」的装备牌：编辑后的逻辑应该照样能选中，按按钮才校验。
 		t._on_card_clicked(84)
 		t._refresh()
+	## --lin：把林慕远的「原有手牌」快照强行喂满，专门看古一中按钮。
+	if OS.get_cmdline_user_args().has("--lin"):
+		var lme = t.engine.players[t.player_id]
+		lme.lin_origin_ids.clear()
+		for c in lme.hand_cards:
+			lme.lin_origin_ids.append(int(c.get("card_id", -1)))
+		t._refresh()
 	## --shenhand：塞一手「红桃装备/梅花装备/方片锦囊/黑桃」的牌，专门看神模式贴图换没换。
 	if OS.get_cmdline_user_args().has("--shenhand"):
 		var me = t.engine.players[t.player_id]

@@ -86,6 +86,9 @@ var _end_turn_btn: Button
 var _hint_btn: Button
 ## 神·薛祺畅的「神模式」：开着一律按花色自动转换，不用每张牌再问一句。
 var _shen_btn: Button
+## 神·林慕远【古一中…】的一键开关：开着的回合里，原有手牌点出去按【底盘】结算。
+var _lin_btn: Button
+var _lin_mode := false
 var _qin_chip: Label
 var _shen_mode := false
 var _shen_as := ""
@@ -722,6 +725,14 @@ func _build_action_buttons() -> HBoxContainer:
 	_qin_chip.visible = false
 	box.add_child(_qin_chip)
 	box.add_child(_shen_btn)
+	_lin_btn = GameTheme.make_button("古一中", GameTheme.ACCENT2,
+			GameTheme.FONT_SIZE_SMALL, 12)
+	_lin_btn.pressed.connect(_toggle_lin_mode)
+	_lin_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_lin_btn.custom_minimum_size = Vector2(0, 34)
+	_lin_btn.tooltip_text = "神·林慕远：开启后本回合原有手牌按【底盘】结算；再点一次恢复原牌"
+	_lin_btn.visible = false
+	box.add_child(_lin_btn)
 
 	_hint_btn = GameTheme.make_button("提示", GameTheme.ACCENT2,
 			GameTheme.FONT_SIZE_SMALL, 12)
@@ -840,6 +851,20 @@ func _flash_row(pid: String) -> void:
 	tw.tween_property(row, "modulate", Color.WHITE, 1.1)
 
 
+## 【古一中…】按钮：只在林慕远的出牌阶段、且本回合快照非空时出现。
+func _update_lin_button() -> void:
+	if _lin_btn == null or engine == null:
+		return
+	var me_l := engine.players.get(player_id) as GameEngine.PlayerState
+	var mine := _my_hero_name() == "神·林慕远"
+	var snap := me_l != null and not me_l.lin_origin_ids.is_empty()
+	var act := engine.current_player_id == player_id \
+			and engine.turn_phase == GameEngine.TurnPhase.PLAY
+	_lin_btn.visible = mine and snap and act and not spectating
+	_lin_btn.text = "古一中 ON" if _lin_mode else "古一中"
+	_lin_btn.modulate = Color(1.3, 1.12, 0.62) if _lin_mode else Color(1, 1, 1)
+
+
 ## 「秦」计数跟着每一帧状态走：陈子谦以外或没有秦时整颗隐藏。
 func _update_qin_chip() -> void:
 	if _qin_chip == null or engine == null:
@@ -865,6 +890,12 @@ func _apply_mode_ui() -> void:
 		_hint_btn.visible = actions and not online_mode
 	if _shen_btn != null:
 		_shen_btn.visible = actions and _my_hero_name() == "神·薛祺畅"
+	if _lin_btn != null:
+		var lin_p := engine.get_player(player_id)
+		_lin_btn.visible = actions and _my_hero_name() == "神·林慕远" \
+				and lin_p != null and not lin_p.lin_origin_ids.is_empty()
+		_lin_btn.text = "古一中 ON" if _lin_mode else "古一中"
+		_lin_btn.modulate = Color(1.3, 1.12, 0.62) if _lin_mode else Color(1, 1, 1)
 	_update_qin_chip()
 	for s in _skill_buttons:
 		var b := _skill_buttons[s] as Button
@@ -1373,6 +1404,7 @@ func _refresh() -> void:
 	_update_own_hero(state)
 	_update_skill_line()
 	_update_qin_chip()
+	_update_lin_button()
 	## 座位牌要在日志特效之前排好：飞牌、脉冲这些锚点现在就指着桌上的牌子。
 	_update_seat_badges(state)
 	_refresh_takeover(state)
@@ -2086,7 +2118,7 @@ func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) 
 
 	var bar := EquipSlots.new()
 	bar.name = "EquipBar"
-	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)))
+	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)), info.get("disabled_slots", []))
 	box.add_child(bar)
 
 
@@ -2400,7 +2432,7 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 
 	var bar := EquipSlots.new()
 	bar.name = "EquipBar"
-	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)))
+	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)), info.get("disabled_slots", []))
 	_own_hero_box.add_child(bar)
 
 
@@ -2580,6 +2612,10 @@ func _can_play_now(card: Dictionary, my: GameEngine.PlayerState, opponents: Arra
 ## 置灰、点灰牌的提示、目标金框三处都从这里取值。写成一张表而不是散在
 ## 三个 if 里，规则才不会各说各话。
 func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents: Array[String]) -> String:
+	## 【古一中…】：本回合快照里的原有手牌一律可出（当【底盘】）。
+	if _lin_mode and my != null and my.hero_name == "神·林慕远" \
+			and my.lin_origin_ids.has(int(card.get("card_id", -1))):
+		return ""
 	var tag_now := GameEngine.card_tag(card)
 	## 神模式把牌变出来的「肘/桃」也要按肘/桃的手感判断能不能出：
 	## 梅花无懈在技能里是肘，不能因为原牌是无懈就整张灰掉。
@@ -3470,6 +3506,16 @@ func _display_name(pid: String) -> String:
 	return p.name if p != null else pid
 
 
+func _toggle_lin_mode() -> void:
+	_lin_mode = not _lin_mode
+	_show_toast("【古一中】%s：本回合原有手牌%s按【底盘】结算"
+			% ["开启" if _lin_mode else "关闭", "将" if _lin_mode else "不再"])
+	if _lin_mode:
+		_fx.pulse(_own_hero_box, GameTheme.GOLD, 0.5)
+	Sfx.play("click")
+	_refresh()
+
+
 func _toggle_shen_mode() -> void:
 	_shen_mode = not _shen_mode
 	## 规则侧也认这个开关：关掉之后红桃/梅花/方片/黑桃都不再被当成对应牌，
@@ -3574,6 +3620,11 @@ func _play_selected(targets: Array[String]) -> void:
 	var my = engine.get_player(player_id) if engine != null else null
 	var as_tag := _shen_as
 	_shen_as = ""
+	if _lin_mode and my != null and my.hero_name == "神·林慕远" \
+			and my.lin_origin_ids.has(card_id):
+		## 【古一中…】：开着的回合里，快照里的原有手牌点出去按【底盘】结算。
+		_do_play(card_id, [] as Array[String], "dizhi")
+		return
 	if as_tag == "attack":
 		if my != null and not engine._attack_limit_reached(my):
 			_do_play(card_id, targets, "attack")

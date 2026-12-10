@@ -153,6 +153,10 @@ func _deal_damage(source: PlayerState, target: PlayerState, amount: int, cause_c
 		return
 	target.hp -= amount
 	e._log("%s 受到 %d 点伤害（%d/%d）" % [target.name, amount, target.hp, target.max_hp])
+	## 【真的在卖弱】：林慕远受伤后给伤害来源一个「弱」标记。
+	if target.hero_name == "神·林慕远" and source != null and source.is_alive:
+		source.weak_marks += 1
+		e._log("%s 的【真的在卖弱】给 %s 贴了一个「弱」标记" % [target.name, source.name])
 	## 【把你做成冰冰冰】：造成 1 点 -> 1 个「秦」；受到 1 点 -> 1 个「秦」。
 	if source != null and source.hero_name == "陈子谦":
 		source.qin_marks += amount

@@ -23,6 +23,7 @@ const SLOT_TAG := {
 
 var _equip := {}
 var _attack_range := 1
+var _disabled: Array = []
 var _slot_tips: Array[Control] = []
 
 
@@ -47,9 +48,10 @@ func _build_slot_tips() -> void:
 		_slot_tips.append(tip)
 
 
-func setup(equip: Dictionary, attack_range: int) -> void:
+func setup(equip: Dictionary, attack_range: int, disabled: Array = []) -> void:
 	_equip = equip
 	_attack_range = attack_range
+	_disabled = disabled
 	tooltip_text = _summary()
 	for i in SLOT_KEYS.size():
 		var card: Dictionary = _equip.get(SLOT_KEYS[i], {})
@@ -96,10 +98,20 @@ func _draw() -> void:
 	for i in SLOT_KEYS.size():
 		var rect := Rect2(float(i) * (TILE_W + GAP), 0.0, TILE_W, TILE_H)
 		var card: Dictionary = _equip.get(SLOT_KEYS[i], {})
+		if _disabled.has(SLOT_KEYS[i]):
+			_draw_disabled(rect)
+			continue
 		if card.is_empty():
 			_draw_empty(rect, String(SLOT_TAG[SLOT_KEYS[i]]))
 		else:
 			_draw_card(rect, card)
+
+
+## 被【卷死各位】废掉的栏：灰底、红「废」，一眼看出这格不能再装。
+func _draw_disabled(rect: Rect2) -> void:
+	GameTheme.fill_round_rect(self, rect, RADIUS, Color(0.10, 0.07, 0.07, 0.95), 4)
+	GameTheme.stroke_round_rect(self, rect.grow(-0.5), RADIUS, Color(0.55, 0.22, 0.22), 1.0, 4)
+	_centered("废", rect, 12, Color(0.85, 0.42, 0.40))
 
 
 func _draw_empty(rect: Rect2, tag: String) -> void:

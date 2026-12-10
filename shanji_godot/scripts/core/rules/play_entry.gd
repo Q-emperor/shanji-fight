@@ -57,6 +57,10 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 		## 神·薛祺畅【全能的神】：红桃牌当【大台北】。
 		## 这是可选技能——不传 use_as 就按牌面本身打，免得红桃装备/锦囊全被吃成桃。
 		result = e._play_basic(player, card, "peach", targets)
+	elif use_as == "dizhi" and player.hero_name == "神·林慕远" \
+			and player.lin_origin_ids.has(card_id):
+		## 神·林慕远【古一中在恒一掌管底盘的神】：本回合原有手牌当【底盘】用
+		result = e._play_stratagem(player, card, "draw2", targets)
 	elif tag == "yoxi":
 		result = e._play_yoxi(player)
 	elif tag == "attack" or tag == "dodge" or tag == "peach":
@@ -314,6 +318,8 @@ func _attack_max_targets(player: PlayerState) -> int:
 func _play_equipment(player: PlayerState, card: Dictionary) -> Dictionary:
 	## 将装备放入对应栏位，替换旧装备（旧装备进弃牌堆）。
 	var tag = e.card_tag(card)
+	if player.disabled_slots.has(tag):
+		return e._fail("这个装备栏已经被【卷死各位】废除")
 	if player.hand_cards.find(card) == -1:
 		return e._fail("手牌中没有该装备")
 	player.hand_cards.erase(card)
