@@ -1,0 +1,25 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+ERROR: Failed to read the root certificate store.
+   at: get_system_ca_certificates (platform/windows/os_windows.cpp:2582)
+WARNING: Nodes with non-equal opposite anchors will have their size overridden after _ready(). 
+If you want to set size, change the anchors or consider using set_deferred().
+   at: _set_size (scene/gui/control.cpp:1519)
+   GDScript backtrace (most recent call first):
+       [0] _check_seat_strips (res://tests/test_ui_flow.gd:1462)
+       [1] _init (res://tests/test_ui_flow.gd:55)
+       [2] _check_two_skill_layout (res://tests/test_ui_flow.gd:344)
+WARNING: Nodes with non-equal opposite anchors will have their size overridden after _ready(). 
+If you want to set size, change the anchors or consider using set_deferred().
+   at: _set_size (scene/gui/control.cpp:1519)
+   GDScript backtrace (most recent call first):
+       [0] _check_seat_arc (res://tests/test_ui_flow.gd:1665)
+       [1] _init (res://tests/test_ui_flow.gd:58)
+       [2] _check_two_skill_layout (res://tests/test_ui_flow.gd:344)
+WARNING: Nodes with non-equal opposite anchors will have their size overridden after _ready(). 
+If you want to set size, change the anchors or consider using set_deferred().
+   at: _set_size (scene/gui/control.cpp:1519)
+   GDScript backtrace (most recent call first):
+       [0] _check_turn_focus (res://tests/test_ui_flow.gd:1795)
+       [1] _init (res://tests/test_ui_flow.gd:60)
+       [2] _check_two_skill_layout (res://tests/test_ui_flow.gd:344)

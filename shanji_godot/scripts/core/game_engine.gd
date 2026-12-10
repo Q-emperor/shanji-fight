@@ -12,7 +12,7 @@
 ##   引擎在同一时刻最多存在一个 pending_action（Dictionary），其 "type" 为：
 ##     await_play          轮到你出牌（非阻塞标记）
 ##     await_dodge         等待目标打出【闪】      -> respond_dodge()
-##     await_nullify       等待【无懈可击】询问链  -> respond_nullify()
+##     await_nullify       等待【烦死了】询问链  -> respond_nullify()
 ##     await_aoe           等待逐人响应群体锦囊    -> respond_aoe()
 ##     await_duel          垫脚轮流出【肘】        -> respond_duel()
 ##     await_pick_card     拆/牵选择一张牌         -> respond_pick_card()
@@ -621,7 +621,7 @@ func _unequip(player: PlayerState, slot: String) -> Dictionary:
 
 
 # ---------------------------------------------------------------------------
-# 无懈可击询问链
+# 烦死了询问链
 # ---------------------------------------------------------------------------
 
 func _open_nullify(user: PlayerState, card: Dictionary, stage: Dictionary) -> void:
@@ -638,6 +638,16 @@ func _holds_nullification(pid: String) -> bool:
 
 func _nullify_ask_order(exclude_pid: String) -> Array[String]:
 	return _trick._nullify_ask_order(exclude_pid)
+
+
+func _open_judge_nullify(player: PlayerState, card: Dictionary, judged: Dictionary,
+		tag: String) -> void:
+	_trick.open_judge_nullify(player, card, judged, tag)
+
+
+func _apply_judge_effect(player: PlayerState, card: Dictionary, judged: Dictionary,
+		tag: String) -> void:
+	_turn._apply_judge_effect(player, card, judged, tag)
 
 
 func _close_nullify() -> void:
@@ -814,7 +824,7 @@ func set_shen_mode(on: bool) -> void:
 	shen_mode = on
 
 
-## 【全能的神】黑桃牌当【无懈可击】：无懈询问链与 respond_nullify 都走这一道门。
+## 【全能的神】黑桃牌当【烦死了】：无懈询问链与 respond_nullify 都走这一道门。
 func _number_life(player: PlayerState, tag: String) -> void:
 	## 陈子谦【数字人生】：打出「无 / 延时锦囊 / 骰子」后掷 1–3，
 	## 1 摸一张、2 攒一个数字标记、3 重新判定一次（第二下是 3 就收手，避免死循环）。

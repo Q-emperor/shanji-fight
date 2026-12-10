@@ -72,7 +72,7 @@ func screenshot() -> void:
 	if OS.get_cmdline_user_args().has("--shenhand"):
 		var me = t.engine.players[t.player_id]
 		me.hand_cards = [
-			{"card_id": 91, "suit": CardData.Suit.CLUBS, "number": 13, "card_type": 2, "kind": 0, "name": "无懈可击"},
+			{"card_id": 91, "suit": CardData.Suit.CLUBS, "number": 13, "card_type": 2, "kind": 0, "name": "烦死了"},
 			{"card_id": 92, "suit": CardData.Suit.DIAMONDS, "number": 6, "card_type": 3, "kind": 0, "name": "仁王盾"},
 			{"card_id": 93, "suit": CardData.Suit.SPADES, "number": 9, "card_type": 3, "kind": 0, "name": "八卦阵"},
 			{"card_id": 94, "suit": CardData.Suit.HEARTS, "number": 4, "card_type": 3, "kind": 0, "name": "藤甲"},

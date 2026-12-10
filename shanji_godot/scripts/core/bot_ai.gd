@@ -92,10 +92,13 @@ func _pending_signature(pa: Dictionary) -> String:
 		var d = engine.get_player(dying_id)
 		if d != null:
 			dying_state = "%d/%d" % [d.hp, d.hand_cards.size()]
-	return "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [
+	## stage / 牌 id 也要算进去：判定窗口换了一张牌、或换成另一个 stage，
+	## 类型和队列可能长得一模一样，只比那几个字段会误判成「没变化」而卡死。
+	return "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [
 		str(pa.get("type", "")), str(pa.get("player", "")), str(pa.get("target", "")),
 		str(pa.get("current", "")), str(pa.get("other", "")), str(pa.get("effective", "")),
 		str(pa.get("ask_queue", [])), str(pa.get("queue", [])), str(pa.get("weapon", "")),
+		str(pa.get("stage", "")), str((pa.get("card", {}) as Dictionary).get("card_id", "")),
 		dying_id, dying_state,
 	]
 
@@ -308,7 +311,7 @@ func _bot_respond_weapon_choice(bot_id: String) -> void:
 
 
 ## 【贯石斧】要弃两张：先挑救不了命也拦不住牌的，
-## 【大台北】和【无懈可击】压箱底，实在不够数才动它们。
+## 【大台北】和【烦死了】压箱底，实在不够数才动它们。
 func _bot_respond_axe_discard(bot_id: String) -> void:
 	var player := engine.get_player(bot_id)
 	if player == null:
@@ -482,7 +485,7 @@ func _bot_respond_harvest(bot_id: String) -> void:
 	var pool: Array = engine.pending_action.get("pool", [])
 	if pool.is_empty():
 		return
-	var value := {"大台北": 5, "肘": 4, "闪": 3, "无懈可击": 4, "底盘": 4, "垫脚": 3,
+	var value := {"大台北": 5, "肘": 4, "闪": 3, "烦死了": 4, "底盘": 4, "垫脚": 3,
 			"跑操": 3, "月考": 3, "小测": 3, "融侨楼废墟": 3, "借刀杀人": 2,
 			"桃园结义": 2, "家委会": 2, "音游": 3, "直升机": 1}
 	var best: Dictionary = pool[0]
@@ -1110,7 +1113,7 @@ func _suggest_response(pid: String, pa: Dictionary) -> Dictionary:
 			return {"text": "暗牌，随便挑一张", "card_id": -1, "targets": []}
 		"await_harvest":
 			var pool: Array = pa.get("pool", [])
-			var value := {"大台北": 5, "肘": 4, "闪": 3, "无懈可击": 4, "底盘": 4, "垫脚": 3,
+			var value := {"大台北": 5, "肘": 4, "闪": 3, "烦死了": 4, "底盘": 4, "垫脚": 3,
 				"跑操": 3, "月考": 3, "小测": 3, "融侨楼废墟": 3, "借刀杀人": 2,
 				"桃园结义": 2, "家委会": 2, "音游": 3, "直升机": 1}
 			var top: Dictionary = {}

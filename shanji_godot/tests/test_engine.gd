@@ -495,13 +495,13 @@ func test_duel_and_nullify() -> void:
 	## 被问到的就固定是 tgt（开局手牌随机，不然这条链可能压根不开）。
 	for pid in eng.seat_order:
 		clear_hand(eng, pid)
-	give_card(eng, tgt, mk_card(961, 1, 8, "无懈可击", 0, 10))
+	give_card(eng, tgt, mk_card(961, 1, 8, "烦死了", 0, 10))
 	give_card(eng, cur, mk_card(960, 1, 0, "垫脚", 0, 7))
 	check(bool(eng.play_card(cur, 960, [tgt])["success"]), "使用垫脚")
 	check(eng._pending_type() == "await_nullify", "垫脚触发无懈询问")
 	var savior := head_pid(eng)
 	check(savior == tgt, "无懈询问只问到手里有无懈的人")
-	check(bool(eng.respond_nullify(savior, true, 961)["success"]), "打出无懈可击")
+	check(bool(eng.respond_nullify(savior, true, 961)["success"]), "打出烦死了")
 	clear_nullify(eng)
 	check(eng.players[tgt].hp == tgt_hp and eng.players[cur].hp == cur_hp, "垫脚被抵消无人受伤")
 	check(eng._pending_type() == "await_play", "抵消后回到出牌")
@@ -725,9 +725,9 @@ func test_steal_discard_equip() -> void:
 	var er: Dictionary = eng.play_card(cur, 1003, [])
 	check(bool(er["success"]), "装备武器")
 	check(str((eng.players[cur]).equipment["weapon"].get("name", "")) == "诸葛连弩", "武器进入装备栏")
-	# 无懈可击不能主动使用 / 闪不能主动使用 / 满血大台北失败
+	# 烦死了不能主动使用 / 闪不能主动使用 / 满血大台北失败
 	set_turn(eng, cur)
-	give_card(eng, cur, mk_card(1004, 1, 8, "无懈可击", 0, 10))
+	give_card(eng, cur, mk_card(1004, 1, 8, "烦死了", 0, 10))
 	check(not bool(eng.play_card(cur, 1004, [cur])["success"]), "无懈不能主动使用")
 	give_card(eng, cur, mk_card(1006, 0, 1, "闪", 1, 2))
 	check(not bool(eng.play_card(cur, 1006, [cur])["success"]), "闪不能主动使用")

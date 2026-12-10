@@ -208,7 +208,7 @@ func _seat_lords_first() -> void:
 
 func foes_of(pid: String) -> Array[String]:
 	## 可被指定为目标的座位：存活的其他玩家。2V2 下排除己方队友。
-	## 群体锦囊与【无懈可击】询问链仍走 _alive_ids_without()，误伤队友是规则允许的。
+	## 群体锦囊与【烦死了】询问链仍走 _alive_ids_without()，误伤队友是规则允许的。
 	var ids: Array[String] = []
 	var my_team = int(e.teams.get(pid, -1))
 	for other in e._alive_ids_without(pid):

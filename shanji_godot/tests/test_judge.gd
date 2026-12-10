@@ -22,6 +22,7 @@ func _init() -> void:
 	test_indulgence_can_be_nullified()
 	test_lightning_hits_and_transfers()
 	test_lightning_kills_current_player()
+	test_judge_nullify_window()
 	test_harvest()
 	test_judge_area_dumped_on_death()
 	print("\n==== %d failures ====" % _fails.size())
@@ -55,7 +56,20 @@ func engine_with(n: int) -> GameEngine:
 		if i > 3:
 			roles["p%d" % i] = ENGINE.Role.REBEL
 	check(eng.start_game(choices, false, roles), "start_game n=%d" % n)
+	## 判定类用例默认假设桌上没人能出【烦死了】：现在判定生效前会开无懈窗口，
+	## 随机手牌里带着的那几张会把断言全带偏。需要测窗口的用例自己再塞回去。
+	strip_nullify(eng)
 	return eng
+
+
+func strip_nullify(eng: GameEngine) -> void:
+	for pid in eng.seat_order:
+		var p = eng.players[pid]
+		var keep: Array = []
+		for c in p.hand_cards:
+			if GameEngine.card_tag(c) != "nullification":
+				keep.append(c)
+		p.hand_cards = keep
 
 
 func top_up_deck(eng: GameEngine, judged: Dictionary) -> void:
@@ -213,15 +227,15 @@ func test_indulgence_can_be_nullified() -> void:
 	for pid in eng.seat_order:
 		clear_hand(eng, pid)
 	give_card(eng, "p0", mk_card(502, 1, 10, "音游", 2, 6))
-	give_card(eng, "p1", mk_card(503, 1, 8, "无懈可击", 0, 10))
+	give_card(eng, "p1", mk_card(503, 1, 8, "烦死了", 0, 10))
 	set_turn(eng, "p0")
 	var r := eng.play_card("p0", 502, ["p1"])
 	check(bool(r.get("success", false)), "使用【音乐】（可被无懈）")
-	check(eng._pending_type() == "await_nullify", "开启【无懈可击】询问")
+	check(eng._pending_type() == "await_nullify", "开启【烦死了】询问")
 	var q: Array = eng.pending_action.get("ask_queue", [])
 	check(q.size() == 1 and str(q[0]) == "p1", "询问链里只有手里有无懈的 p1")
 	var nr := eng.respond_nullify("p1", true, 503)
-	check(bool(nr.get("success", false)), "p1 打出【无懈可击】")
+	check(bool(nr.get("success", false)), "p1 打出【烦死了】")
 	clear_nullify(eng)
 	check(ps(eng, "p1").judge_area.is_empty(), "被抵消：判定区没有【音乐】")
 	check(in_discard(eng, 502), "被抵消：【音乐】进弃牌堆")
@@ -322,3 +336,32 @@ func test_judge_area_dumped_on_death() -> void:
 	check(not p2.is_alive, "p2 阵亡")
 	check(p2.judge_area.is_empty(), "阵亡清空判定区")
 	check(in_discard(eng, 540), "判定区的【音乐】进弃牌堆")
+
+
+func test_judge_nullify_window() -> void:
+	## 音游判定翻开后、生效前，任何人可以出一张【烦死了】把这次判定效果抵消。
+	var eng := engine_with(4)
+	play_indulgence(eng)
+	var p2 := ps(eng, "p2")
+	p2.judge_area = [mk_card(550, 1, 10, "音游", 0, 7)]
+	var snort := mk_card(551, CardData.CardType.STRATAGEM,
+			CardData.StratagemKind.NULLIFICATION, "烦死了", 0, 3)
+	p2.hand_cards.append(snort)
+	## 判定不为梅花：本来要跳过出牌阶段。
+	top_up_deck(eng, mk_card(630, 0, 0, "肘", 1, 7))
+	eng.current_player_id = "p2"
+	eng._start_turn()
+	check(String(eng.pending_action.get("type", "")) == "await_nullify",
+			"判定生效前挂起【烦死了】询问")
+	var queue: Array = eng.pending_action.get("ask_queue", [])
+	check(queue.has("p2"), "本人也在询问队列里")
+	var who := String(queue[0])
+	var hand_card := -1
+	for c in eng.players[who].hand_cards:
+		if GameEngine.card_tag(c) == "nullification":
+			hand_card = int(c.get("card_id", -1))
+			break
+	var rr: Dictionary = eng.respond_nullify(who, true, hand_card)
+	check(bool(rr.get("success", false)), "打出【烦死了】（%s）" % rr.get("message", ""))
+	## 抵消后不进入流放状态。
+	check(not bool(ps(eng, "p2").indulged), "判定被抵消，不跳过出牌阶段")

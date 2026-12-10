@@ -38,7 +38,7 @@ enum StratagemKind {
 	STEAL = 5, ## 融侨楼废墟
 	PEACH_GARDEN = 6, ## 桃园结义
 	BORROW_SWORD = 7, ## 借刀杀人
-	NULLIFICATION = 8, ## 无懈可击
+	NULLIFICATION = 8, ## 烦死了
 	HARVEST = 9, ## 家委会（五谷丰登）
 	INDULGENCE = 10, ## 音乐（乐不思蜀）
 	LIGHTNING = 11, ## 直升机（闪电）
@@ -161,8 +161,8 @@ static func _append_stratagems(deck: Array[Dictionary]) -> void:
 	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.BORROW_SWORD, "借刀杀人", [
 		[Suit.DIAMONDS, 8], [Suit.CLUBS, 9]
 	])
-	# 无懈可击 x4
-	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.NULLIFICATION, "无懈可击", [
+	# 烦死了 x4
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.NULLIFICATION, "烦死了", [
 		[Suit.SPADES, 10], [Suit.CLUBS, 11], [Suit.SPADES, 12], [Suit.CLUBS, 13]
 	])
 	# 家委会 x2（五谷丰登）
@@ -289,7 +289,7 @@ const CARD_DESC := {
 	"融侨楼废墟": "出牌阶段，对距离 1 以内的一名其他角色使用。获得其区域里的一张牌。",
 	"桃园结义": "出牌阶段使用。所有角色各回复 1 点体力（已满者无效）。",
 	"借刀杀人": "出牌阶段，对装备区里有武器的一名其他角色使用。令其对指定目标出【肘】，否则将武器交给你。",
-	"无懈可击": "当一张锦囊牌对一名角色生效前，任何人可打出，抵消该锦囊的效果。",
+	"烦死了": "当一张锦囊牌对一名角色生效前，任何人可打出，抵消该锦囊的效果。",
 	"家委会": "出牌阶段，对所有角色使用。亮出等同存活人数的牌，按行动顺序各选一张。",
 	"音游": "出牌阶段，对一名其他角色使用，放入其判定区。判定不为梅花则该角色跳过出牌阶段。",
 	"直升机": "出牌阶段，对自己使用，放入判定区。判定为黑桃 2~9 时受 3 点雷电伤害，否则传给下家判定区。",

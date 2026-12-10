@@ -68,6 +68,23 @@ func _judge_next(player: PlayerState) -> void:
 	var tag = e.card_tag(card)
 	e._log("%s 的【%s】判定：%s" % [player.name, str(card.get("name", "")), e.card_label(judged)])
 
+	## 音游/直升机在判定生效前给一次【烦死了】的机会：只要桌上有一个人攥着，
+	## 就把结果挂起来问一圈；问完再回到 _apply_judge_effect 收尾。
+	if (tag == "indulgence" or tag == "lightning") \
+			and not e._nullify_ask_order("").is_empty():
+		e._open_judge_nullify(player, card, judged, tag)
+		return
+	e._apply_judge_effect(player, card, judged, tag)
+
+
+func _apply_judge_effect(player: PlayerState, card: Dictionary, judged: Dictionary, tag: String) -> void:
+	## 判定结果落地：音游决定跳不跳出牌阶段，直升机决定打不打 3 点。
+	if e.phase != e.GamePhase.PLAYING:
+		return
+	if player == null or not player.is_alive:
+		e._to_discard(card)
+		e._judge_next(player)
+		return
 	if tag == "indulgence":
 		e._to_discard(card)
 		if int(judged.get("suit", -1)) == CardData.Suit.CLUBS:

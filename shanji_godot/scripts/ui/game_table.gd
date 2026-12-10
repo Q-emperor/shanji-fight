@@ -3115,7 +3115,7 @@ func _kind_label(kind: String) -> String:
 		"dodge":
 			return "闪"
 		"nullification":
-			return "无懈可击"
+			return "烦死了"
 		"peach":
 			return "大台北"
 	return kind
@@ -3341,7 +3341,7 @@ func _on_player_row_clicked(event: InputEvent, pid: String) -> void:
 		_show_toast("%s 是你的队友，不能成为目标" % _display_name(pid))
 		return
 	if tag == "nullification":
-		_show_toast("【无懈可击】只能在他人使用锦囊时响应")
+		_show_toast("【烦死了】只能在他人使用锦囊时响应")
 		return
 	if tag == "borrow_sword":
 		_pick_borrow_target(pid)
@@ -3821,15 +3821,15 @@ func _update_response_panel(state: Dictionary) -> void:
 			var trick2 := String(pa.get("trick_name", "锦囊"))
 			var nid := _response_id("nullification")
 			if nid < 0:
-				## 手里一张【无懈可击】都没有，这一轮就没有第二种结果：
+				## 手里一张【烦死了】都没有，这一轮就没有第二种结果：
 				## 摆个灰按钮让全桌等玩家点一下「不出」纯属排队，直接替他跳过。
 				_auto_skip_nullify(state)
 				return
-			var label := "是否对【%s】使用【无懈可击】%s" % [trick2, _pick_hint("nullification")]
+			var label := "是否对【%s】使用【烦死了】%s" % [trick2, _pick_hint("nullification")]
 			if not bool(pa.get("effective", true)):
 				label = "【%s】已被抵消，是否再无懈？" % trick2
 			_build_response(label, [
-					["出【无懈可击】", func(): _respond_with("nullification", func(cid): return engine.respond_nullify(player_id, true, cid))],
+					["出【烦死了】", func(): _respond_with("nullification", func(cid): return engine.respond_nullify(player_id, true, cid))],
 					["不出", func(): _do_respond(engine.respond_nullify(player_id, false, -1))],
 			])
 		"await_qin":
@@ -3893,7 +3893,7 @@ func _update_response_panel(state: Dictionary) -> void:
 var _nullify_skip_key := ""
 
 
-## 替手里没有【无懈可击】的人直接答「不出」。
+## 替手里没有【烦死了】的人直接答「不出」。
 ## 引擎开链时按持牌情况排队，问不到不该问的人，但队列是开链那一刻算的：
 ## 中途牌被顺走、或服务器与本地手牌镜像差一拍，就会出现「问一个交不出牌的人」。
 ## 同一轮只发一次：状态包回来之前面板还会被反复重建，

@@ -192,7 +192,7 @@ func _test_quanneng_optional() -> void:
 	eng2.pending_action = {}
 	xue2.hand_cards = [
 		{"card_id": 41, "suit": CARD.Suit.HEARTS, "number": 9,
-				"card_type": CARD.CardType.STRATAGEM, "kind": 0, "name": "无懈可击"},
+				"card_type": CARD.CardType.STRATAGEM, "kind": 0, "name": "烦死了"},
 	]
 	_check(eng2._peach_convert_tag(xue2, xue2.hand_cards[0], "nullification") == "全能的神",
 			"红桃锦囊可当大台北")
@@ -228,7 +228,7 @@ func _test_spade_nullify() -> void:
 	var xue = eng.players["p0"]
 	var spade: Dictionary = _card(41, CARD.Suit.SPADES, 7, 2, 0, "音游")
 	xue.hand_cards = [spade]
-	_check(eng._can_use_as_nullification(xue, spade), "黑桃可以当【无懈可击】")
+	_check(eng._can_use_as_nullification(xue, spade), "黑桃可以当【烦死了】")
 	_check(eng._holds_nullification("p0"), "握黑桃的薛祺畅会进无懈询问名单")
 	var other: Dictionary = _card(42, CARD.Suit.SPADES, 8, 2, 0, "跑操")
 	_check(not eng._can_use_as_nullification(eng.players["p1"], other),

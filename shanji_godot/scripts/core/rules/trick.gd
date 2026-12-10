@@ -16,7 +16,7 @@ func _init(engine) -> void:
 func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets: Array[String],
 		convert_skill: String = "") -> Dictionary:
 	if tag == "nullification":
-		return e._fail("【无懈可击】需在锦囊结算前作为响应打出")
+		return e._fail("【烦死了】需在锦囊结算前作为响应打出")
 
 	if tag == "delay":
 		## 延时锦囊：给自己挂一个倒计时，三回合后摸三张。
@@ -77,13 +77,13 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 			return e._fail("%s 的【Big胆】让他无法成为你【垫脚】的目标" % target.name)
 		e._log("%s 对 %s 使用【垫脚】" % [player.name, target.name])
 		e._open_nullify(player, card, {"stage": "duel", "initiator": player.player_id, "target": target.player_id})
-		return e._ok("等待【无懈可击】响应")
+		return e._ok("等待【烦死了】响应")
 
 	if tag == "barbarian" or tag == "archery":
 		# 群体锦囊：其余存活者逐人响应（跑操出肘 / 月考出闪）
 		e._log("%s 使用【%s】" % [player.name, str(card.get("name", ""))])
 		e._open_nullify(player, card, {"stage": "aoe", "source": player.player_id})
-		return e._ok("等待【无懈可击】响应")
+		return e._ok("等待【烦死了】响应")
 
 	if tag == "draw2":
 		# 底盘：立即摸 2（无响应窗口，简化处理）
@@ -116,13 +116,13 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 			"stage": "pick", "mode": tag,
 			"user": player.player_id, "target": target.player_id,
 		})
-		return e._ok("等待【无懈可击】响应")
+		return e._ok("等待【烦死了】响应")
 
 	if tag == "harvest":
 		# 家委会（五谷丰登）：亮出等同存活人数的牌，从使用者起按座位各选一张
 		e._log("%s 使用【家委会】" % player.name)
 		e._open_nullify(player, card, {"stage": "harvest", "user": player.player_id})
-		return e._ok("等待【无懈可击】响应")
+		return e._ok("等待【烦死了】响应")
 
 	if tag == "indulgence":
 		# 音游（乐不思蜀）：无距离限制，进目标判定区，判定不为梅花则跳过其出牌阶段
@@ -137,7 +137,7 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 			return e._fail("%s 的【Big胆】让他无法成为你【音游】的目标" % target.name)
 		e._log("%s 对 %s 使用【音游】" % [player.name, target.name])
 		e._open_nullify(player, card, {"stage": "judge", "target": target.player_id})
-		return e._ok("等待【无懈可击】响应")
+		return e._ok("等待【烦死了】响应")
 
 	if tag == "lightning":
 		# 直升机（闪电）：放进自己的判定区，判定为黑桃 2~9 受 3 点雷电伤害
@@ -145,7 +145,7 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 			return e._fail("你的判定区已有【直升机】")
 		e._log("%s 使用【直升机】，放入自己的判定区" % player.name)
 		e._open_nullify(player, card, {"stage": "judge", "target": player.player_id})
-		return e._ok("等待【无懈可击】响应")
+		return e._ok("等待【烦死了】响应")
 
 	if tag == "peach_garden":
 		# 桃园结义：所有存活者各回 1 点体力（无响应窗口，简化处理）
@@ -181,13 +181,13 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 			"stage": "borrow", "borrower": player.player_id,
 			"weapon_holder": holder.player_id, "victim": victim.player_id,
 		})
-		return e._ok("等待【无懈可击】响应")
+		return e._ok("等待【烦死了】响应")
 
 	return e._fail("无法使用该牌")
 
 
 func _open_nullify(user: PlayerState, card: Dictionary, stage: Dictionary) -> void:
-	## 启动锦囊结算前的【无懈可击】询问：轮询手里有无懈的存活者，
+	## 启动锦囊结算前的【烦死了】询问：轮询手里有无懈的存活者，
 	## 任意时刻可出无懈翻转生效状态（奇数次生效/偶数次抵消）。
 	var pa = stage.duplicate(true)
 	pa["type"] = "await_nullify"
@@ -197,6 +197,26 @@ func _open_nullify(user: PlayerState, card: Dictionary, stage: Dictionary) -> vo
 	pa["effective"] = true
 	pa["card"] = card
 	pa["ask_queue"] = e._nullify_ask_order(user.player_id)
+	e.pending_action = pa
+	if pa["ask_queue"].is_empty():
+		e._close_nullify()
+
+
+## 判定生效前的无懈窗口：音游/直升机翻开判定牌后，任何人（含本人）可出一张【烦死了】。
+func open_judge_nullify(player: PlayerState, card: Dictionary, judged: Dictionary, tag: String) -> void:
+	var pa := {
+		"type": "await_nullify",
+		"user": "",
+		"trick_name": str(card.get("name", "")),
+		"trick_tag": tag,
+		"effective": true,
+		"card": card,
+		"stage": "judge_effect",
+		"target": player.player_id,
+		"judged": judged,
+		"judge_tag": tag,
+		"ask_queue": e._nullify_ask_order(""),
+	}
 	e.pending_action = pa
 	if pa["ask_queue"].is_empty():
 		e._close_nullify()
@@ -235,7 +255,7 @@ func _close_nullify() -> void:
 	var pa = e.pending_action
 	e.pending_action = {}
 	if not bool(pa.get("effective", true)):
-		e._log("【%s】被【无懈可击】抵消" % str(pa.get("trick_name", "")))
+		e._log("【%s】被【烦死了】抵消" % str(pa.get("trick_name", "")))
 		# 延时锦囊从手牌直接进判定区，被抵消时要自己收进弃牌堆
 		if str(pa.get("stage", "")) == "judge":
 			e._to_discard(pa.get("card", {}))
@@ -288,6 +308,18 @@ func _close_nullify() -> void:
 			target.judge_area.append(trick)
 			e._log("%s 的判定区多了【%s】" % [target.name, str(trick.get("name", ""))])
 			e._back_to_play()
+		"judge_effect":
+			var who: PlayerState = e.players.get(str(pa.get("target", "")))
+			if who == null or not who.is_alive:
+				e._back_to_play()
+				return
+			if bool(pa.get("effective", true)):
+				e._apply_judge_effect(who, pa.get("card", {}), pa.get("judged", {}),
+						str(pa.get("judge_tag", "")))
+			else:
+				e._log("【%s】的判定被【烦死了】抵消" % str(pa.get("trick_name", "")))
+				e._to_discard(pa.get("card", {}))
+				e._judge_next(who)
 		"harvest":
 			e._open_harvest(str(pa.get("user", "")))
 		_:
@@ -474,9 +506,9 @@ func respond_fanjian(pid: String, suit: String) -> Dictionary:
 
 
 func respond_nullify(pid: String, play: bool, card_id: int = -1) -> Dictionary:
-	## await_nullify 链响应：轮到队列首位玩家决定是否打出【无懈可击】。
+	## await_nullify 链响应：轮到队列首位玩家决定是否打出【烦死了】。
 	if e._pending_type() != "await_nullify":
-		return e._fail("当前不需要响应【无懈可击】")
+		return e._fail("当前不需要响应【烦死了】")
 	var pa = e.pending_action
 	var queue: Array = pa.get("ask_queue", [])
 	if queue.is_empty() or pid != str(queue[0]):
@@ -488,10 +520,10 @@ func respond_nullify(pid: String, play: bool, card_id: int = -1) -> Dictionary:
 			return e._fail("玩家不存在")
 		var card = e._find_hand_card(player, card_id)
 		if card.is_empty() or not e._can_use_as_nullification(player, card):
-			return e._fail("你没有【无懈可击】")
+			return e._fail("你没有【烦死了】")
 		e._discard_hand_card(player, card)
 		pa["effective"] = not bool(pa.get("effective", true))
-		e._log("%s 打出【无懈可击】" % player.name)
+		e._log("%s 打出【烦死了】" % player.name)
 		# 出牌者之外，手里还有无懈的人重新轮询一遍
 		pa["ask_queue"] = e._nullify_ask_order(pid)
 		if pa["ask_queue"].is_empty():

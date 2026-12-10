@@ -20,7 +20,7 @@ const STRAT_BY_NAME := {"垫脚": CardData.StratagemKind.DUEL, "跑操": CardDat
 		"月考": CardData.StratagemKind.ARCHERY, "底盘": CardData.StratagemKind.DRAW2,
 		"小测": CardData.StratagemKind.DISCARD, "融侨楼废墟": CardData.StratagemKind.STEAL,
 		"桃园结义": CardData.StratagemKind.PEACH_GARDEN, "借刀杀人": CardData.StratagemKind.BORROW_SWORD,
-		"无懈可击": CardData.StratagemKind.NULLIFICATION,
+		"烦死了": CardData.StratagemKind.NULLIFICATION,
 		"家委会": CardData.StratagemKind.HARVEST, "音游": CardData.StratagemKind.INDULGENCE,
 		"直升机": CardData.StratagemKind.LIGHTNING,
 		"无": CardData.StratagemKind.VOID, "延时锦囊": CardData.StratagemKind.DELAY,

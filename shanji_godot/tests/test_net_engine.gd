@@ -180,7 +180,7 @@ func _check_actions(eng: NetEngine) -> void:
 	_eq("discard", String(_sent[2].get("type", "")), "discard")
 	_eq("弃牌 id", (_sent[2].get("card_ids") as Array).size(), 2)
 	_eq("无牌响应发 null", _sent[3].get("card_id") == null, true)
-	_eq("无懈可击带牌", int(_sent[4].get("card_id", -1)), 44)
+	_eq("烦死了带牌", int(_sent[4].get("card_id", -1)), 44)
 	_eq("家委会发包", String(_sent[5].get("type", "")), "harvest_pick")
 	_eq("家委会牌号", int(_sent[5].get("card_id", -1)), 5)
 	_eq("技能字段", String(_sent[6].get("skill_name", "")), "仁德")

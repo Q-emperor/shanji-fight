@@ -915,7 +915,7 @@ func _check_borrow_sword_ui() -> void:
 		solo.queue_free()
 		return
 	## 全桌清空手牌与装备，只留：我一张【借刀杀人】、一位对手一把武器外加一张【肘】。
-	## 清空有两个用处——【无懈可击】没人能响应（两下点完当场就问到达人），
+	## 清空有两个用处——【烦死了】没人能响应（两下点完当场就问到达人），
 	## 以及除「那位有武器的」之外别的人都不该被框住，免得用例数错框。
 	for raw in eng.seat_order:
 		var p := eng.get_player(str(raw))
@@ -1356,6 +1356,14 @@ func _check_indulgence_discard_click() -> void:
 	me.hand_cards = []
 	for i in me.hand_limit() + 3:
 		me.hand_cards.append(_dodge_card(1330 + i))
+	## 判定翻开后新增了「烦死了」窗口：别的玩家手里要是正好有，就会先挂在响应上，
+	## 这个用例只关心「跳过出牌→弃牌」，所以先把全桌的【烦死了】摘掉。
+	for p in eng.players.values():
+		var kept: Array = []
+		for c in p.hand_cards:
+			if eng.card_tag(c) != "nullification":
+				kept.append(c)
+		p.hand_cards = kept
 	## 由上一家交棒：判定、摸牌、跳过出牌、进弃牌，一整拍走下来
 	var n := eng.seat_order.size()
 	var idx := eng.seat_order.find(HUMAN)
@@ -2749,7 +2757,7 @@ func _response_text(table: Control) -> String:
 	return out
 
 
-## 手里没有【无懈可击】时别把问句摆上桌。
+## 手里没有【烦死了】时别把问句摆上桌。
 ## 询问链是开链那一刻排的队，中途牌被顺走、或本地手牌镜像与服务器差一拍，
 ## 就会问到一个交不出牌的人——那条「不出」除了让整桌干等，什么也不改变。
 func _check_nullify_auto_skip(table: Control) -> void:
@@ -2760,8 +2768,8 @@ func _check_nullify_auto_skip(table: Control) -> void:
 			"trick_name": "音游", "effective": true, "card": {},
 			"ask_queue": [HUMAN, "bot_1"]}
 	table.call("_refresh")
-	if _response_text(table).contains("无懈可击"):
-		_fails.append("手里一张无懈都没有，却还是摆出了【无懈可击】问句")
+	if _response_text(table).contains("烦死了"):
+		_fails.append("手里一张无懈都没有，却还是摆出了【烦死了】问句")
 	var queue: Array = (eng.pending_action as Dictionary).get("ask_queue", [])
 	if queue.is_empty() or String(queue[0]) != "bot_1":
 		_fails.append("没替玩家跳过这一问，队首还是 %s" % str(queue))
@@ -2773,16 +2781,16 @@ func _check_nullify_auto_skip(table: Control) -> void:
 	if queue.size() != 1 or String(queue[0]) != "bot_1":
 		_fails.append("重复刷新把跳过发了好几轮，队首现在是 %s" % str(queue))
 
-	## 手里真有一张时才问，而且要把「出【无懈可击】」点亮摆出来。
+	## 手里真有一张时才问，而且要把「出【烦死了】」点亮摆出来。
 	eng.pending_action = {"type": "await_nullify", "user": "bot_0",
 			"trick_name": "音游", "effective": true, "card": {},
 			"ask_queue": [HUMAN]}
-	me.hand_cards.append({"card_id": 971, "suit": 1, "number": 8, "name": "无懈可击",
+	me.hand_cards.append({"card_id": 971, "suit": 1, "number": 8, "name": "烦死了",
 			"card_type": CardData.CardType.STRATAGEM,
 			"kind": CardData.StratagemKind.NULLIFICATION})
 	table.call("_refresh")
-	if not _response_text(table).contains("无懈可击"):
-		_fails.append("手里有【无懈可击】却没有被问")
+	if not _response_text(table).contains("烦死了"):
+		_fails.append("手里有【烦死了】却没有被问")
 	if String((eng.pending_action as Dictionary).get("type", "")) != "await_nullify":
 		_fails.append("手里有牌时也被自动跳过了")
 	me.hand_cards.clear()

@@ -91,7 +91,7 @@ func _check_lightning_self_cast(table: Control) -> void:
 	if not 902 in playable:
 		_fails.append("【直升机】没有被标成可打出：%s" % playable)
 	table.call("_on_player_row_clicked", _click_event(), HUMAN)
-	## 打出【直升机】后引擎开了一段【无懈可击】响应窗口，牌桌靠节拍器逐拍推进；
+	## 打出【直升机】后引擎开了一段【烦死了】响应窗口，牌桌靠节拍器逐拍推进；
 	## 这里一口气让机器人答完，再断言牌最终落进判定区。
 	var bots = table.get("bots")
 	if bots != null:
