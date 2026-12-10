@@ -189,6 +189,11 @@ func _respond_one() -> bool:
 			if not _is_bot(pidj):
 				return false
 			_bot_respond_fanjian(pidj)
+		"await_qin":
+			var pidq := str(pa.get("player", ""))
+			if not _is_bot(pidq):
+				return false
+			_bot_respond_qin(pidq)
 		"await_nullify":
 			var q: Array = pa.get("ask_queue", [])
 			var pid3 := str(q[0]) if not q.is_empty() else ""
@@ -479,7 +484,7 @@ func _bot_respond_harvest(bot_id: String) -> void:
 		return
 	var value := {"大台北": 5, "肘": 4, "闪": 3, "无懈可击": 4, "底盘": 4, "垫脚": 3,
 			"跑操": 3, "月考": 3, "小测": 3, "融侨楼废墟": 3, "借刀杀人": 2,
-			"桃园结义": 2, "家委会": 2, "音乐": 3, "直升机": 1}
+			"桃园结义": 2, "家委会": 2, "音游": 3, "直升机": 1}
 	var best: Dictionary = pool[0]
 	var best_score := -1
 	for card in pool:
@@ -795,6 +800,10 @@ func _step_play(bot_id: String, player: GameEngine.PlayerState) -> bool:
 		return true
 
 	if player.hp < player.max_hp:
+		var yoxi := _find_tag(player, "yoxi", true)
+		if not yoxi.is_empty():
+			_play_step(bot_id, yoxi, [] as Array[String])
+			return true
 		var peach := _find_tag(player, "peach", true)
 		if not peach.is_empty():
 			_play_step(bot_id, peach, [] as Array[String])
@@ -1025,6 +1034,8 @@ func _asked_player(pa: Dictionary) -> String:
 			return str(pa.get("player", ""))
 		"await_fanjian", "await_duel":
 			return str(pa.get("target", "")) if str(pa.get("type", "")) == "await_fanjian" else str(pa.get("current", ""))
+		"await_qin":
+			return str(pa.get("player", ""))
 		"await_nullify", "await_peach":
 			var q: Array = pa.get("ask_queue", [])
 			return str(q[0]) if not q.is_empty() else ""
@@ -1101,7 +1112,7 @@ func _suggest_response(pid: String, pa: Dictionary) -> Dictionary:
 			var pool: Array = pa.get("pool", [])
 			var value := {"大台北": 5, "肘": 4, "闪": 3, "无懈可击": 4, "底盘": 4, "垫脚": 3,
 				"跑操": 3, "月考": 3, "小测": 3, "融侨楼废墟": 3, "借刀杀人": 2,
-				"桃园结义": 2, "家委会": 2, "音乐": 3, "直升机": 1}
+				"桃园结义": 2, "家委会": 2, "音游": 3, "直升机": 1}
 			var top: Dictionary = {}
 			var top_score := -1
 			for c in pool:
@@ -1142,3 +1153,11 @@ func _join(names: Array) -> String:
 		parts.append(str(n))
 	return "、".join(parts)
 
+
+func _bot_respond_qin(bot_id: String) -> void:
+	## 陈子谦自己选：血少时先保命（失效），血够就吃伤害+月考反打。
+	var me := engine.get_player(bot_id)
+	var choice := "cancel"
+	if me != null and me.hp >= 3:
+		choice = "accept"
+	engine.respond_qin(bot_id, choice)

@@ -2598,7 +2598,7 @@ func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents:
 			return ""
 		## 延时锦囊进判定区：同一区域不许有两张同名牌。
 		"indulgence":
-			return "" if not _indulgence_targets(opponents).is_empty() else "他们的判定区都有【音乐】"
+			return "" if not _indulgence_targets(opponents).is_empty() else "他们的判定区都有【音游】"
 		"lightning":
 			return "" if not engine._judge_area_has(my, "lightning") else "自己的判定区已经有【直升机】"
 		"weapon", "armor", "horse_plus", "horse_minus":
@@ -2636,7 +2636,7 @@ func _lose_targets(opponents: Array[String]) -> Array[String]:
 	return out
 
 
-## 【音乐】目标：判定区里还没有【音乐】的人。
+## 【音游】目标：判定区里还没有【音游】的人。
 func _indulgence_targets(opponents: Array[String]) -> Array[String]:
 	var out: Array[String] = []
 	for pid in opponents:
@@ -3266,7 +3266,7 @@ func _hint_self_cast(card: Dictionary) -> void:
 		"lightning":
 			_show_toast("【直升机】放进自己的判定区：点击自己的玩家栏确认")
 		"indulgence":
-			_show_toast("【音乐】：点击要压住的角色")
+			_show_toast("【音游】：点击要压住的角色")
 		"dodge", "peach", "nullification":
 			pass
 		_:
@@ -3813,6 +3813,13 @@ func _update_response_panel(state: Dictionary) -> void:
 					["出【无懈可击】", func(): _respond_with("nullification", func(cid): return engine.respond_nullify(player_id, true, cid))],
 					["不出", func(): _do_respond(engine.respond_nullify(player_id, false, -1))],
 			])
+		"await_qin":
+			var src2 := _name_of(state, String(pa.get("source", "")))
+			var ask := "【%s】打在你身上：弃 1 个「秦」——令其失效，还是吃伤害并用【月考】反击？" % src2
+			_build_response(ask, [
+					["弃秦·令其失效", func(): _do_respond(engine.respond_qin(player_id, "cancel"))],
+					["弃秦·吃伤害发月考", func(): _do_respond(engine.respond_qin(player_id, "accept"))],
+			])
 		"await_play":
 			## 出牌轮到自己也要有时间限制：整桌都在等这一手，挂机不该白占。
 			## 到点结束回合，和服务器托管同一条路（它会顺手把超上限的牌弃掉）。
@@ -4350,6 +4357,8 @@ func _on_skill_pressed(skill: String) -> void:
 			targeting_mode = true
 			_show_toast("再点击玩家栏中的目标")
 			_refresh()
+		"诛九族":
+			_do_respond(engine.use_skill(player_id, "诛九族", {}))
 		"肘击":
 			var me: GameEngine.PlayerState = engine.get_player(player_id)
 			if me == null or me.hero_name != "余鑫":

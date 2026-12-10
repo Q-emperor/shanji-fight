@@ -71,7 +71,7 @@ func _judge_next(player: PlayerState) -> void:
 	if tag == "indulgence":
 		e._to_discard(card)
 		if int(judged.get("suit", -1)) == CardData.Suit.CLUBS:
-			e._log("判定为梅花，【音乐】失效")
+			e._log("判定为梅花，【音游】失效")
 		else:
 			player.indulged = true
 			e._log("%s 判定不为梅花，本回合跳过出牌阶段" % player.name)
@@ -141,12 +141,12 @@ func _draw_phase() -> void:
 
 
 func _enter_play() -> void:
-	## 进入出牌阶段；被【音乐】判中的玩家直接跳过出牌，走结束回合流程。
+	## 进入出牌阶段；被【音游】判中的玩家直接跳过出牌，走结束回合流程。
 	e.turn_phase = e.TurnPhase.PLAY
 	var player = e.current_player()
 	if player != null and player.indulged:
 		player.indulged = false
-		e._log("%s 受【音乐】影响，跳过出牌阶段" % player.name)
+		e._log("%s 受【音游】影响，跳过出牌阶段" % player.name)
 		e.end_turn(player.player_id)
 		return
 	e._back_to_play()

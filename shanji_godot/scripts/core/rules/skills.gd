@@ -36,6 +36,8 @@ func use_skill(pid: String, skill_name: String, params: Dictionary = {}) -> Dict
 			return e._use_fanjian(player, params)
 		"肘击":
 			return e._use_zhouji(player, params)
+		"诛九族":
+			return e._use_jiuzu(player)
 		_:
 			return e._fail("【%s】不是可主动发动的技能" % skill_name)
 
@@ -180,3 +182,29 @@ func _use_zhouji(player: PlayerState, params: Dictionary) -> Dictionary:
 		e._log("%s 发动【肘击】，以 %d 张【肘】当一张【肘】对 %s 使用" % [
 				player.name, picked.size(), target.name])
 	return result
+
+
+func _use_jiuzu(player: PlayerState) -> Dictionary:
+	## 限定技：脱离濒死后才能发动，对全场其他角色造成 a+b 点伤害。
+	if player.hero_name != "陈子谦":
+		return e._fail("只有陈子谦能发动【朕要诛你九族】")
+	if not player.jiuzu_ready:
+		return e._fail("你还没有脱离过濒死状态")
+	if player.jiuzu_used:
+		return e._fail("【朕要诛你九族】是限定技，已经用过了")
+	if player.hp <= 0:
+		return e._fail("你现在的体力不足以发动")
+	player.jiuzu_used = true
+	var suits := {}
+	for card in player.hand_cards:
+		suits[int(card.get("suit", -1))] = true
+	var dmg: int = player.hp + suits.size()
+	e._log("%s 发动【朕要诛你九族】：体力 %d + 花色 %d，对全场造成 %d 点伤害"
+			% [player.name, player.hp, suits.size(), dmg])
+	for pid in e._alive_ids():
+		if str(pid) == player.player_id:
+			continue
+		var target: PlayerState = e.players.get(str(pid))
+		if target != null and target.is_alive:
+			e._deal_damage(player, target, dmg)
+	return e._ok("【朕要诛你九族】已结算")

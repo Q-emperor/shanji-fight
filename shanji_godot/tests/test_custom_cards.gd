@@ -13,6 +13,9 @@ func _init() -> void:
 	_test_void()
 	_test_dice()
 	_test_number_life()
+	_test_yoxi()
+	_test_qin()
+	_test_jiuzu()
 	if _fails == 0:
 		print("==== custom cards: 0 failures ====")
 		quit(0)
@@ -54,7 +57,8 @@ func _test_deck_has_cards() -> void:
 	_check(names.count("无") == 1, "牌堆里有 1 张【无】")
 	_check(names.count("延时锦囊") == 1, "牌堆里有 1 张【延时锦囊】")
 	_check(names.count("骰子") == 1, "牌堆里有 1 张【骰子】")
-	_check(deck.size() == 118, "牌堆总数 118（实际 %d）" % deck.size())
+	_check(names.count("哟西") == 1, "牌堆里有 1 张【哟西】")
+	_check(deck.size() == 119, "牌堆总数 119（实际 %d）" % deck.size())
 
 
 func _test_delay() -> void:
@@ -74,7 +78,7 @@ func _test_void() -> void:
 	var chen = eng.players["p1"]
 	eng.current_player_id = "p1"
 	eng.turn_phase = ENGINE.TurnPhase.PLAY
-	chen.judge_area = [_card(9, CARD.StratagemKind.INDULGENCE, "音乐")]
+	chen.judge_area = [_card(9, CARD.StratagemKind.INDULGENCE, "音游")]
 	chen.hand_cards = [_card(2, CARD.StratagemKind.VOID, "无")]
 	chen.hp = chen.max_hp
 	var r: Dictionary = eng.play_card("p1", 2, ["p0"] as Array[String])
@@ -87,13 +91,13 @@ func _test_void() -> void:
 	_check(liu.judge_area.is_empty(), "判定区被清空")
 	## 受伤转化：自己的判定区不动，改成摸两张。
 	chen.hp = chen.max_hp - 1
-	chen.judge_area = [_card(11, CARD.StratagemKind.INDULGENCE, "音乐")]
+	chen.judge_area = [_card(11, CARD.StratagemKind.INDULGENCE, "音游")]
 	chen.hand_cards = [_card(3, CARD.StratagemKind.VOID, "无")]
 	var before: int = chen.hand_cards.size()
 	r = eng.play_card("p1", 3, ["p0"] as Array[String])
 	_check(bool(r.get("success", false)), "受伤时【无】走摸牌分支")
-	## 打出去的那张先从手里摘掉，再摸两张：净增 1。
-	_check(chen.hand_cards.size() == before - 1 + 2, "受伤时摸 2 张（%d → %d）"
+	## 打出去的那张先从手里摘掉，再摸两张；陈子谦的【数字人生】可能额外再摸 1。
+	_check(chen.hand_cards.size() >= before - 1 + 2, "受伤时至少摸 2 张（%d → %d）"
 			% [before, chen.hand_cards.size()])
 
 
@@ -124,3 +128,80 @@ func _test_number_life() -> void:
 	eng.play_card("p0", 5, [] as Array[String])
 	## 掷 1 摸 1 / 掷 2 加标记，必有一种结果落在这两个字段上（掷 3 会重判一次）。
 	_check(chen.number_marks >= 0, "【数字人生】跑过一轮不报错")
+
+
+func _test_yoxi() -> void:
+	var eng = _make(["刘备", "陈子谦"])
+	var liu = eng.players["p0"]
+	liu.hp = liu.max_hp - 2
+	liu.hand_cards = [{"card_id": 7, "suit": CARD.Suit.HEARTS, "number": 2,
+			"card_type": CARD.CardType.BASIC, "kind": CARD.BasicKind.YOXI, "name": "哟西"}]
+	var hp_before: int = liu.hp
+	var r: Dictionary = eng.play_card("p0", 7, [] as Array[String])
+	_check(bool(r.get("success", false)), "打出【哟西】（%s）" % r.get("message", ""))
+	_check(liu.hp == mini(liu.max_hp, hp_before + 2), "哟西回复 2 点（%d → %d）"
+			% [hp_before, liu.hp])
+
+
+func _test_qin() -> void:
+	## 四人局：陈子谦射程 1，刘备拿距离 2 的武器从射程外打他，不会被【Big胆】挡；
+	## 第一刀命中攒出第一个「秦」，第二刀命中就该弹出二选一。
+	var eng = ENGINE.new()
+	for i in 4:
+		eng.add_player("p%d" % i, "玩家%d" % i)
+	eng.start_game({"p0": "刘备", "p2": "陈子谦"}, false, {}, false, false)
+	eng.phase = ENGINE.GamePhase.PLAYING
+	eng.current_player_id = "p0"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	var liu = eng.players["p0"]
+	var chen = eng.players["p2"]
+	liu.equipment["weapon"] = {"card_id": 900, "suit": 0, "number": 1,
+			"card_type": CARD.CardType.EQUIPMENT, "kind": 0, "name": "青龙偃月刀",
+			"attack_range": 3}
+	chen.hand_cards.clear()
+	eng.pending_action = {}
+	liu.hand_cards = [_card(11, 0, "肘"), _card(12, 0, "肘")]
+	liu.hand_cards[0]["card_type"] = CARD.CardType.BASIC
+	liu.hand_cards[0]["kind"] = CARD.BasicKind.ATTACK
+	liu.hand_cards[1]["card_type"] = CARD.CardType.BASIC
+	liu.hand_cards[1]["kind"] = CARD.BasicKind.ATTACK
+	var ok := bool(eng._play_attack(liu, liu.hand_cards[0], ["p2"] as Array[String]).get("success", false))
+	_check(ok, "射程外可以肘到陈子谦（Big胆 只挡射程内的）")
+	_check(chen.hp == chen.max_hp - 1, "第一刀命中（%d/%d）" % [chen.hp, chen.max_hp])
+	_check(chen.qin_marks == 1, "受伤攒到 1 个「秦」")
+	eng.pending_action = {}
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	liu.attack_used = 0
+	var ok2 := bool(eng._play_attack(liu, liu.hand_cards[1], ["p2"] as Array[String]).get("success", false))
+	_check(ok2, "第二刀照常打出")
+	_check(String(eng.pending_action.get("type", "")) == "await_qin", "挂出【冰冰冰】二选一")
+	_check(chen.qin_marks == 1, "先扣 1 个「秦」再问")
+	var hp_mid: int = chen.hp
+	var r: Dictionary = eng.respond_qin("p2", "cancel")
+	_check(bool(r.get("success", false)), "选择令其失效（%s）" % r.get("message", ""))
+	_check(chen.hp == hp_mid, "失效后不掉血")
+	_check(chen.qin_marks == 0, "「秦」被消耗")
+
+
+func _test_jiuzu() -> void:
+	var eng = ENGINE.new()
+	for i in 3:
+		eng.add_player("p%d" % i, "玩家%d" % i)
+	eng.start_game({"p0": "陈子谦"}, true, {}, false, false)
+	eng.phase = ENGINE.GamePhase.PLAYING
+	eng.current_player_id = "p0"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	var chen = eng.players["p0"]
+	chen.hp = 2
+	chen.hand_cards = [
+		{"card_id": 31, "suit": 0, "number": 1, "card_type": 0, "kind": 0, "name": "肘"},
+		{"card_id": 32, "suit": 1, "number": 2, "card_type": 0, "kind": 0, "name": "肘"},
+	]
+	var before1: int = eng.players["p1"].hp
+	var before2: int = eng.players["p2"].hp
+	chen.jiuzu_ready = true
+	var r: Dictionary = eng.use_skill("p0", "诛九族", {})
+	_check(bool(r.get("success", false)), "发动【朕要诛你九族】（%s）" % r.get("message", ""))
+	_check(eng.players["p1"].hp == before1 - (2 + 2), "全场伤害 = 体力 2 + 花色 2")
+	_check(eng.players["p2"].hp == before2 - (2 + 2), "第二名也吃到同样伤害")
+	_check(eng.use_skill("p0", "诛九族", {}).get("success") == false, "限定技只能用一次")

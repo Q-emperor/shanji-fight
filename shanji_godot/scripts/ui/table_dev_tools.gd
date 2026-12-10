@@ -81,7 +81,7 @@ func screenshot() -> void:
 	## --harvest：摊开一张「家委会」选牌界面（4 张），看居中的排版。
 	if OS.get_cmdline_user_args().has("--harvest"):
 		var pool: Array = []
-		var names := ["肘", "大台北", "闪", "音乐"]
+		var names := ["肘", "大台北", "闪", "音游"]
 		for i in names.size():
 			pool.append({"card_id": 90 + i, "suit": i % 4, "number": 3 + i,
 					"card_type": 0, "kind": i % 3, "name": names[i]})
@@ -137,7 +137,7 @@ func info_float() -> void:
 	t._on_hand_card_hovered(me.hand_cards[me.hand_cards.size() - 1])
 
 
-## --aim 把回合挪到自己手上、塞两张牌并选中【音乐】，
+## --aim 把回合挪到自己手上、塞两张牌并选中【音游】，
 ## 用来看牌堆摞和目标金框在真实布局里的位置关系。
 func aim() -> void:
 	if t.engine == null:
@@ -150,7 +150,7 @@ func aim() -> void:
 	me.hand_cards.append(dev_card(910, CardData.Suit.SPADES, 7,
 			CardData.CardType.BASIC, "肘", 0))
 	me.hand_cards.append(dev_card(911, CardData.Suit.HEARTS, 3,
-			CardData.CardType.STRATAGEM, "音乐", 0, CardData.StratagemKind.INDULGENCE))
+			CardData.CardType.STRATAGEM, "音游", 0, CardData.StratagemKind.INDULGENCE))
 	t.selected_card_id = 911
 	t.targeting_mode = true
 	t._refresh()
@@ -190,7 +190,7 @@ func gear() -> void:
 		p.equipment["horse_minus"] = dev_card(905, CardData.Suit.SPADES, 7,
 				CardData.CardType.EQUIPMENT, "赤兔", 0)
 		p.judge_area.append(dev_card(904, CardData.Suit.SPADES, 9,
-				CardData.CardType.STRATAGEM, "音乐", 0, CardData.StratagemKind.INDULGENCE))
+				CardData.CardType.STRATAGEM, "音游", 0, CardData.StratagemKind.INDULGENCE))
 	t._refresh()
 
 

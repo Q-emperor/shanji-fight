@@ -73,6 +73,8 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 		var target: PlayerState = e.players.get(targets[0])
 		if target == null or not target.is_alive or target.player_id == player.player_id:
 			return e._fail("无效的目标")
+		if e._big_dan_blocks(player, target, "duel"):
+			return e._fail("%s 的【Big胆】让他无法成为你【垫脚】的目标" % target.name)
 		e._log("%s 对 %s 使用【垫脚】" % [player.name, target.name])
 		e._open_nullify(player, card, {"stage": "duel", "initiator": player.player_id, "target": target.player_id})
 		return e._ok("等待【无懈可击】响应")
@@ -123,15 +125,17 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 		return e._ok("等待【无懈可击】响应")
 
 	if tag == "indulgence":
-		# 音乐（乐不思蜀）：无距离限制，进目标判定区，判定不为梅花则跳过其出牌阶段
+		# 音游（乐不思蜀）：无距离限制，进目标判定区，判定不为梅花则跳过其出牌阶段
 		if targets.is_empty():
 			return e._fail("请选择目标")
 		var target: PlayerState = e.players.get(targets[0])
 		if target == null or not target.is_alive or target.player_id == player.player_id:
 			return e._fail("无效的目标")
 		if e._judge_area_has(target, "indulgence"):
-			return e._fail("%s 的判定区已有【音乐】" % target.name)
-		e._log("%s 对 %s 使用【音乐】" % [player.name, target.name])
+			return e._fail("%s 的判定区已有【音游】" % target.name)
+		if e._big_dan_blocks(player, target, "indulgence"):
+			return e._fail("%s 的【Big胆】让他无法成为你【音游】的目标" % target.name)
+		e._log("%s 对 %s 使用【音游】" % [player.name, target.name])
 		e._open_nullify(player, card, {"stage": "judge", "target": target.player_id})
 		return e._ok("等待【无懈可击】响应")
 

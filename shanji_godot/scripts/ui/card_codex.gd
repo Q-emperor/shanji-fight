@@ -155,7 +155,7 @@ func _entry_row(entry: Dictionary) -> Control:
 func _footer() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	var hint := GameTheme.label("延时锦囊（音乐、直升机）会在判定阶段翻开判定，判定结果写在日志里。",
+	var hint := GameTheme.label("延时锦囊（音游、直升机）会在判定阶段翻开判定，判定结果写在日志里。",
 			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

@@ -274,7 +274,7 @@ func _check_codex(table: Control) -> void:
 		_fails.append("牌义面板数量不对：%d" % panels.size())
 		return
 	var body := _all_text(panels[0] as Node)
-	for want in ["直升机", "闪电", "音乐", "乐不思蜀", "大台北", "桃"]:
+	for want in ["直升机", "闪电", "音游", "乐不思蜀", "大台北", "桃"]:
 		if not body.contains(want):
 			_fails.append("牌义一览缺「%s」" % want)
 

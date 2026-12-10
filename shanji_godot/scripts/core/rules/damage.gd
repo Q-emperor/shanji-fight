@@ -76,6 +76,9 @@ func _rescue_dying(dying: PlayerState, peach_pa: Dictionary) -> void:
 	## 濒死者获救：清除濒死标记，尝试恢复被 await_peach 打断的结算链。
 	dying.is_dying = false
 	e._log("%s 脱离濒死状态" % dying.name)
+	if dying.hero_name == "陈子谦" and not dying.jiuzu_used:
+		dying.jiuzu_ready = true
+		e._log("%s 的【朕要诛你九族】已就绪" % dying.name)
 	## 【kamisama】：脱离濒死状态后摸一张牌。
 	if dying.hero_name == "神·薛祺畅":
 		e.draw_cards(dying.player_id, 1)
@@ -131,8 +134,32 @@ func _deal_damage(source: PlayerState, target: PlayerState, amount: int, cause_c
 			and e.card_tag(cause_card) == "attack":
 		amount += 1
 		e._log("%s 的【意志力】使本次伤害 +1" % source.name)
+	## 【把你做成冰冰冰】：陈子谦手里有「秦」时，【肘】打中他可以弃 1 个「秦」二选一。
+	if target.hero_name == "陈子谦" and target.qin_marks > 0 \
+			and e.card_tag(cause_card) == "attack" \
+			and not bool(resume.get("qin_accept", false)) \
+			and (e.pending_action.is_empty() \
+					or String(e.pending_action.get("type", "")) == "await_dodge"):
+		e.pending_action = {
+			"type": "await_qin",
+			"player": target.player_id,
+			"source": source.player_id if source != null else "",
+			"card": cause_card,
+			"amount": amount,
+			"resume": resume,
+		}
+		return
 	target.hp -= amount
 	e._log("%s 受到 %d 点伤害（%d/%d）" % [target.name, amount, target.hp, target.max_hp])
+	## 【把你做成冰冰冰】：造成 1 点 -> 1 个「秦」；受到 1 点 -> 1 个「秦」。
+	if source != null and source.hero_name == "陈子谦":
+		source.qin_marks += amount
+		e._log("%s 获得 %d 个「秦」标记（共 %d 个）"
+				% [source.name, amount, source.qin_marks])
+	if target.hero_name == "陈子谦":
+		target.qin_marks += amount
+		e._log("%s 获得 %d 个「秦」标记（共 %d 个）"
+				% [target.name, amount, target.qin_marks])
 	## 【意志力】：王熠没满血时每造成 1 点伤害摸 1 张牌。
 	if source != null and source.is_alive and source.hero_name == "王熠" \
 			and source.hp < source.max_hp:
@@ -397,3 +424,32 @@ func _check_win() -> void:
 		e.pending_action = {}
 		e.winner_team = "主忠"
 		e._log("=== 主公与忠臣获胜！ ===")
+
+
+func respond_qin(pid: String, choice: String) -> Dictionary:
+	## 【冰冰冰】询问的应答：cancel = 弃 1 秦让这刀失效；accept = 吃伤害并视为使用【月考】。
+	var pa: Dictionary = e.pending_action
+	if str(pa.get("type", "")) != "await_qin" or str(pa.get("player", "")) != pid:
+		return e._fail("当前没有等待你处理的【冰冰冰】")
+	var qin: PlayerState = e.players.get(pid)
+	if qin == null or not qin.is_alive or qin.qin_marks <= 0:
+		return e._fail("没有「秦」标记")
+	if choice != "cancel" and choice != "accept":
+		return e._fail("无效的选择")
+	qin.qin_marks -= 1
+	e.pending_action = {}
+	var source: PlayerState = e.players.get(str(pa.get("source", "")))
+	if choice == "cancel":
+		e._log("%s 弃 1 个「秦」，令这张【肘】失效（剩 %d 个）"
+				% [qin.name, qin.qin_marks])
+		return e._ok("【肘】已失效")
+	e._log("%s 弃 1 个「秦」，接受这张【肘】的伤害并视为使用【月考】" % qin.name)
+	e._deal_damage(source, qin, int(pa.get("amount", 1)),
+			pa.get("card", {}), false, false, {"qin_accept": true})
+	if e.phase != e.GamePhase.PLAYING or not qin.is_alive:
+		return e._ok("已结算")
+	var virtual := {"card_id": -1, "suit": -1, "number": 0,
+			"card_type": CardData.CardType.STRATAGEM,
+			"kind": CardData.StratagemKind.ARCHERY, "name": "月考"}
+	e._play_stratagem(qin, virtual, "archery", [] as Array[String])
+	return e._ok("【月考】已生效")

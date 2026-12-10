@@ -57,6 +57,8 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 		## 神·薛祺畅【全能的神】：红桃牌当【大台北】。
 		## 这是可选技能——不传 use_as 就按牌面本身打，免得红桃装备/锦囊全被吃成桃。
 		result = e._play_basic(player, card, "peach", targets)
+	elif tag == "yoxi":
+		result = e._play_yoxi(player)
 	elif tag == "attack" or tag == "dodge" or tag == "peach":
 		result = e._play_basic(player, card, tag, targets)
 	elif tag == "weapon" or tag == "armor" or tag == "horse_plus" or tag == "horse_minus":
@@ -89,6 +91,17 @@ func _play_basic(player: PlayerState, card: Dictionary, tag: String, targets: Ar
 	player.hp += 1
 	e._log("%s 使用【大台北】，回复 1 点体力（%d/%d）" % [player.name, player.hp, player.max_hp])
 	return e._ok("回复 1 点体力")
+
+
+func _play_yoxi(player: PlayerState) -> Dictionary:
+	## 【哟西】：自己回复 2 点体力，上限封顶。
+	if player.hp >= player.max_hp:
+		return e._fail("体力已满，不能使用【哟西】")
+	var heal := mini(2, player.max_hp - player.hp)
+	player.hp += heal
+	e._log("%s 使用【哟西】，回复 %d 点体力（%d/%d）"
+			% [player.name, heal, player.hp, player.max_hp])
+	return e._ok("回复 %d 点体力" % heal)
 
 
 func _can_use_as_attack(player: PlayerState, card: Dictionary) -> bool:

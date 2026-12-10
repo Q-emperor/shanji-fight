@@ -1352,7 +1352,7 @@ func _check_indulgence_discard_click() -> void:
 	eng.deck.clear()
 	for i in 12:
 		eng.deck.append(_dodge_card(1300 + i))
-	me.judge_area = [_mk_stratagem(1320, "音乐", CardData.StratagemKind.INDULGENCE)]
+	me.judge_area = [_mk_stratagem(1320, "音游", CardData.StratagemKind.INDULGENCE)]
 	me.hand_cards = []
 	for i in me.hand_limit() + 3:
 		me.hand_cards.append(_dodge_card(1330 + i))
@@ -1444,7 +1444,7 @@ func _check_seat_strips() -> void:
 	p.judge_area = [{"card_id": 1002, "suit": CardData.Suit.HEARTS, "number": 6,
 			"card_type": CardData.CardType.STRATAGEM,
 			"kind": CardData.StratagemKind.INDULGENCE,
-			"name": "音乐", "attack_range": 0}]
+			"name": "音游", "attack_range": 0}]
 	solo.call("_refresh")
 	var area := solo.get("_table_area") as Control
 	if area == null:
@@ -2757,7 +2757,7 @@ func _check_nullify_auto_skip(table: Control) -> void:
 	var me: GameEngine.PlayerState = eng.get_player(HUMAN)
 	me.hand_cards.clear()
 	eng.pending_action = {"type": "await_nullify", "user": "bot_0",
-			"trick_name": "音乐", "effective": true, "card": {},
+			"trick_name": "音游", "effective": true, "card": {},
 			"ask_queue": [HUMAN, "bot_1"]}
 	table.call("_refresh")
 	if _response_text(table).contains("无懈可击"):
@@ -2775,7 +2775,7 @@ func _check_nullify_auto_skip(table: Control) -> void:
 
 	## 手里真有一张时才问，而且要把「出【无懈可击】」点亮摆出来。
 	eng.pending_action = {"type": "await_nullify", "user": "bot_0",
-			"trick_name": "音乐", "effective": true, "card": {},
+			"trick_name": "音游", "effective": true, "card": {},
 			"ask_queue": [HUMAN]}
 	me.hand_cards.append({"card_id": 971, "suit": 1, "number": 8, "name": "无懈可击",
 			"card_type": CardData.CardType.STRATAGEM,

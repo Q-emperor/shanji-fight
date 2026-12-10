@@ -26,6 +26,7 @@ enum BasicKind {
 	ATTACK = 0, ## 肘
 	DODGE = 1, ## 闪
 	PEACH = 2, ## 大台北
+	YOXI = 3, ## 哟西（回复 2 点体力）
 }
 
 enum StratagemKind {
@@ -53,7 +54,7 @@ enum EquipKind {
 	HORSE_MINUS = 3, ## -1 马
 }
 
-const DECK_SIZE := 118
+const DECK_SIZE := 119
 
 const SUIT_CN := ["黑桃", "红桃", "梅花", "方块"] ## 下标与 Suit 枚举一致
 const TYPE_CN := {CardType.BASIC: "基本牌", CardType.STRATAGEM: "锦囊牌",
@@ -122,6 +123,8 @@ static func _append_peaches(deck: Array[Dictionary]) -> void:
 	for i in peach_numbers.size():
 		var suit: int = Suit.HEARTS if i < 7 else Suit.DIAMONDS
 		_add_card(deck, suit, peach_numbers[i], CardType.BASIC, BasicKind.PEACH, "大台北", 0)
+	## 哟西：自创的基本牌，一次回复 2 点体力（牌堆 118 → 119）。
+	_add_card(deck, Suit.HEARTS, 2, CardType.BASIC, BasicKind.YOXI, "哟西", 0)
 
 
 ## 33 张锦囊牌。
@@ -167,7 +170,7 @@ static func _append_stratagems(deck: Array[Dictionary]) -> void:
 		[Suit.HEARTS, 3], [Suit.HEARTS, 4]
 	])
 	# 音乐 x3（乐不思蜀，延时锦囊）
-	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.INDULGENCE, "音乐", [
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.INDULGENCE, "音游", [
 		[Suit.SPADES, 6], [Suit.HEARTS, 6], [Suit.CLUBS, 6]
 	])
 	# 直升机 x2（闪电，延时锦囊）
@@ -277,6 +280,7 @@ const CARD_DESC := {
 	"肘": "出牌阶段，对攻击范围内的一名角色使用。目标需打出【闪】，否则受到 1 点伤害。",
 	"闪": "当你成为【肘】的目标时打出，抵消此【肘】。",
 	"大台北": "出牌阶段或有人濒死时使用，回复 1 点体力。",
+	"哟西": "出牌阶段，对自己使用，回复 2 点体力（不超过体力上限）。",
 	"垫脚": "出牌阶段，对一名其他角色使用。双方轮流打出【肘】，先不出者受到 1 点伤害。",
 	"跑操": "出牌阶段，对所有其他角色使用。每人需打出一张【肘】，否则受到 1 点伤害。",
 	"月考": "出牌阶段，对所有其他角色使用。每人需打出一张【闪】，否则受到 1 点伤害。",
@@ -287,7 +291,7 @@ const CARD_DESC := {
 	"借刀杀人": "出牌阶段，对装备区里有武器的一名其他角色使用。令其对指定目标出【肘】，否则将武器交给你。",
 	"无懈可击": "当一张锦囊牌对一名角色生效前，任何人可打出，抵消该锦囊的效果。",
 	"家委会": "出牌阶段，对所有角色使用。亮出等同存活人数的牌，按行动顺序各选一张。",
-	"音乐": "出牌阶段，对一名其他角色使用，放入其判定区。判定不为梅花则该角色跳过出牌阶段。",
+	"音游": "出牌阶段，对一名其他角色使用，放入其判定区。判定不为梅花则该角色跳过出牌阶段。",
 	"直升机": "出牌阶段，对自己使用，放入判定区。判定为黑桃 2~9 时受 3 点雷电伤害，否则传给下家判定区。",
 	"青龙偃月刀": "攻击范围 3。当你使用的【肘】被【闪】抵消时，你可以立即对该目标再使用一张【肘】。",
 	"雌雄双股剑": "（本版还没做这条特效）攻击范围 2。你使用【肘】指定异性角色为目标后，可令其弃一张牌或让你摸一张牌。",
@@ -324,7 +328,7 @@ const CARD_ORIGIN := {
 	"跑操": "南蛮入侵",
 	"月考": "万箭齐发",
 	"家委会": "五谷丰登",
-	"音乐": "乐不思蜀",
+	"音游": "乐不思蜀",
 	"直升机": "闪电",
 }
 

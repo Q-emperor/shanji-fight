@@ -37,6 +37,9 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 			"is_current": pid == e.current_player_id,
 			"attack_used": p.attack_used,
 			"number_marks": p.number_marks,
+			"qin_marks": p.qin_marks,
+			"jiuzu_ready": p.jiuzu_ready,
+			"jiuzu_used": p.jiuzu_used,
 			"delayed_draw": p.delayed_draw,
 			"team": int(e.teams.get(pid, -1)),
 		}

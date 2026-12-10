@@ -18,7 +18,7 @@ var equipment: Dictionary = {
 }
 ## 判定区：延时锦囊（音乐 / 直升机）按使用顺序排队，回合开始时依次判定。
 var judge_area: Array = []
-## 本回合被【音乐】判定命中，跳过出牌阶段
+## 本回合被【音游】判定命中，跳过出牌阶段
 var indulged: bool = false
 ## Role 数值（-1 表示无身份）
 var role: int = -1
@@ -37,6 +37,11 @@ var rende_used: bool = false
 var fanjian_used: bool = false
 ## 陈子谦【数字人生】攒下的「数字」标记，目前只做展示与计数。
 var number_marks: int = 0
+## 陈子谦【把你做成冰冰冰】的「秦」标记。
+var qin_marks: int = 0
+## 陈子谦【朕要诛你九族】：脱离濒死后就绪，限定技只能用一次。
+var jiuzu_ready: bool = false
+var jiuzu_used: bool = false
 ## 【延时锦囊】剩余回合数：每回合开始 -1，归零时摸 3 张并清空。
 var delayed_draw: int = 0
 

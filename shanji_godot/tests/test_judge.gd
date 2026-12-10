@@ -134,7 +134,7 @@ func in_discard(eng: GameEngine, card_id: int) -> bool:
 
 func play_indulgence(eng: GameEngine) -> void:
 	clear_hand(eng, "p0")
-	give_card(eng, "p0", mk_card(500, 1, 10, "音乐", 0, 6))
+	give_card(eng, "p0", mk_card(500, 1, 10, "音游", 0, 6))
 	set_turn(eng, "p0")
 	var r := eng.play_card("p0", 500, ["p1"])
 	check(bool(r.get("success", false)), "使用【音乐】")
@@ -154,12 +154,12 @@ func play_lightning(eng: GameEngine, card_id: int) -> void:
 
 func test_new_cards_in_deck() -> void:
 	var deck := CardData.create_deck()
-	check(deck.size() == 118, "牌堆共 118 张")
+	check(deck.size() == 119, "牌堆共 119 张")
 	var counts := {}
 	for card in deck:
 		var name := str(card.get("name", ""))
 		counts[name] = int(counts.get(name, 0)) + 1
-	check(int(counts.get("音乐", 0)) == 3, "【音乐】3 张")
+	check(int(counts.get("音游", 0)) == 3, "【音乐】3 张")
 	check(int(counts.get("直升机", 0)) == 2, "【直升机】2 张")
 	check(int(counts.get("家委会", 0)) == 2, "【家委会】2 张")
 	for card in deck:
@@ -201,7 +201,7 @@ func test_indulgence_club_fails() -> void:
 	top_up_deck(eng, mk_card(601, 0, 0, "肘", 2, 7))
 	eng.current_player_id = "p1"
 	eng._start_turn()
-	check(log_has(eng, "【音乐】失效"), "判定梅花：【音乐】失效")
+	check(log_has(eng, "【音游】失效"), "判定梅花：【音乐】失效")
 	check(eng.turn_phase == ENGINE.TurnPhase.PLAY, "正常进入出牌阶段")
 	check(str(eng.pending_action.get("type", "")) == "await_play", "轮到 p1 出牌")
 
@@ -212,7 +212,7 @@ func test_indulgence_can_be_nullified() -> void:
 	## 被问到的就是他（开局手牌随机，可能一张无懈都没有）。
 	for pid in eng.seat_order:
 		clear_hand(eng, pid)
-	give_card(eng, "p0", mk_card(502, 1, 10, "音乐", 2, 6))
+	give_card(eng, "p0", mk_card(502, 1, 10, "音游", 2, 6))
 	give_card(eng, "p1", mk_card(503, 1, 8, "无懈可击", 0, 10))
 	set_turn(eng, "p0")
 	var r := eng.play_card("p0", 502, ["p1"])
@@ -311,7 +311,7 @@ func test_judge_area_dumped_on_death() -> void:
 	var eng := engine_with(4)
 	play_indulgence(eng)
 	var p2 := ps(eng, "p2")
-	p2.judge_area = [mk_card(540, 1, 10, "音乐", 0, 6)]
+	p2.judge_area = [mk_card(540, 1, 10, "音游", 0, 6)]
 	p2.hp = 1
 	## 手里留一张大台北：现在桌上没人持有就不会问，那一环会被整段跳过。
 	p2.hand_cards.append(mk_card(541, 0, 2, "大台北", 1, 3))

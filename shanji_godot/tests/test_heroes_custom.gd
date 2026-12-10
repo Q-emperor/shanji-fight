@@ -226,7 +226,7 @@ func _test_spade_nullify() -> void:
 	var eng = _make(["神·薛祺畅", "刘备"])
 	eng.shen_mode = true
 	var xue = eng.players["p0"]
-	var spade: Dictionary = _card(41, CARD.Suit.SPADES, 7, 2, 0, "音乐")
+	var spade: Dictionary = _card(41, CARD.Suit.SPADES, 7, 2, 0, "音游")
 	xue.hand_cards = [spade]
 	_check(eng._can_use_as_nullification(xue, spade), "黑桃可以当【无懈可击】")
 	_check(eng._holds_nullification("p0"), "握黑桃的薛祺畅会进无懈询问名单")

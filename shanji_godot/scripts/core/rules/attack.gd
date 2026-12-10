@@ -75,6 +75,8 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 			return e._fail("目标不存在或已阵亡")
 		if tid == player.player_id:
 			return e._fail("不能对自己使用【肘】")
+		if e._big_dan_blocks(player, target, "attack"):
+			return e._fail("%s 的【Big胆】让他无法成为你【肘】的目标" % target.name)
 		## 界面已经不让点队友，这里兜的是机器人算错和改包两种情况。
 		if not e.foes_of(player.player_id).has(tid):
 			return e._fail("%s 是队友，不能成为目标" % target.name)
@@ -280,6 +282,9 @@ func _resolve_attack_hit(attacker: PlayerState, target: PlayerState, pa: Diction
 	## 打成濒死会把整条链挂起来，快照得带着「获救后接着结算」这条尾巴。
 	e._deal_damage(attacker, target, 1 + int(pa.get("bonus", 0)), card, is_fire, ignore_armor,
 			e._attack_chain_resume(pa, "%s 未闪避，受到伤害" % target.name))
+	if e._pending_type() == "await_qin":
+		## 伤害被【冰冰冰】挂起：这里停手，等陈子谦选完再继续，别把选择覆盖成下一手的询问。
+		return e._ok("%s 的【冰冰冰】等待选择" % target.name)
 	if e._pending_type() == "await_peach":
 		return e._ok("%s 进入濒死" % target.name)
 	if e._qilin_ready(attacker, target):
@@ -416,6 +421,9 @@ func respond_axe_discard(pid: String, card_ids: Array) -> Dictionary:
 	e._deal_damage(attacker, target, 1, chain.get("card", {}),
 			bool(chain.get("is_fire", false)), bool(chain.get("ignore_armor", false)),
 			e._attack_chain_resume(chain, "【贯石斧】命中", true))
+	if e._pending_type() == "await_qin":
+		## 伤害被【冰冰冰】挂起：这里停手，等陈子谦选完再继续，别把选择覆盖成下一手的询问。
+		return e._ok("%s 的【冰冰冰】等待选择" % target.name)
 	if e._pending_type() == "await_peach":
 		return e._ok("%s 进入濒死" % target.name)
 	return e._weapon_continue(chain, "【贯石斧】命中")
@@ -485,6 +493,9 @@ func _decline_pre_damage(attacker: PlayerState, target: PlayerState, pa: Diction
 	var msg = "%s 受到伤害" % target.name
 	e._deal_damage(attacker, target, 1, pa.get("card", {}), bool(pa.get("is_fire", false)),
 			bool(pa.get("ignore_armor", false)), e._attack_chain_resume(pa, msg))
+	if e._pending_type() == "await_qin":
+		## 伤害被【冰冰冰】挂起：这里停手，等陈子谦选完再继续，别把选择覆盖成下一手的询问。
+		return e._ok("%s 的【冰冰冰】等待选择" % target.name)
 	if e._pending_type() == "await_peach":
 		return e._ok("%s 进入濒死" % target.name)
 	if e._qilin_ready(attacker, target):

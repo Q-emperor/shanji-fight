@@ -50,21 +50,21 @@ func _mk_card(cid: int, suit: int, number: int, name: String, ctype: int, kind: 
 func _check_judge_area(table: Control) -> void:
 	var eng := _engine(table)
 	eng.get_player(HUMAN).judge_area = [
-			_mk_card(900, 0, 6, "音乐", CardData.CardType.STRATAGEM,
+			_mk_card(900, 0, 6, "音游", CardData.CardType.STRATAGEM,
 					CardData.StratagemKind.INDULGENCE)]
 	table.call("_refresh")
 	var rows: Dictionary = table.get("_player_rows")
 	var texts := ""
 	for pid in rows.keys():
 		texts += _all_text(rows[pid] as Node)
-	if not texts.contains("音乐"):
+	if not texts.contains("音游"):
 		_fails.append("玩家栏没有显示判定区里的【音乐】：%s" % texts)
 
 
 ## 【音乐】是目标指向的延时锦囊：选中后要进入瞄准模式。
 func _check_indulgence_needs_target(table: Control) -> void:
 	var eng := _engine(table)
-	var card := _mk_card(901, 2, 6, "音乐", CardData.CardType.STRATAGEM,
+	var card := _mk_card(901, 2, 6, "音游", CardData.CardType.STRATAGEM,
 			CardData.StratagemKind.INDULGENCE)
 	eng.get_player(HUMAN).hand_cards.append(card)
 	## 再点一次是取消选中，所以这里必须从「未选中」状态点下去。

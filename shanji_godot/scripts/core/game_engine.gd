@@ -191,6 +191,8 @@ static func card_tag(card: Dictionary) -> String:
 			return "dodge"
 		if k == CardData.BasicKind.PEACH:
 			return "peach"
+		if k == CardData.BasicKind.YOXI:
+			return "yoxi"
 	elif t == CardData.CardType.STRATAGEM:
 		if k == CardData.StratagemKind.DUEL:
 			return "duel"
@@ -876,7 +878,7 @@ func _check_win() -> void:
 ## 桌面按这张表决定技能排摆不摆按钮：表外的技要么根本没做（张辽【突袭】、
 ## 大乔【国色】），要么是自动触发的（奸雄/刚烈/反馈/连营）或走打牌那条路
 ## （甘宁【奇袭】）。给它们摆一颗点下去只换来一句驳回的哑按钮，比不摆更糟。
-const CAST_SKILLS: Array[String] = ["制衡", "苦肉", "仁德", "反间", "肘击"]
+const CAST_SKILLS: Array[String] = ["制衡", "苦肉", "仁德", "反间", "肘击", "诛九族"]
 
 
 ## 规则实现见 rules/skills.gd
@@ -902,6 +904,31 @@ func _use_kurou(player: PlayerState) -> Dictionary:
 
 func _use_zhouji(player: PlayerState, params: Dictionary) -> Dictionary:
 	return _skills._use_zhouji(player, params)
+
+
+func _use_jiuzu(player: PlayerState) -> Dictionary:
+	return _skills._use_jiuzu(player)
+
+
+func _play_yoxi(player: PlayerState) -> Dictionary:
+	return _play._play_yoxi(player)
+
+
+## 【Big胆】：在陈子谦攻击范围内的人，不能用【肘】【垫脚】【音游】点他。
+func _big_dan_blocks(source: PlayerState, target: PlayerState, tag: String) -> bool:
+	if source == null or target == null or source.player_id == target.player_id:
+		return false
+	if target.hero_name != "陈子谦":
+		return false
+	if tag != "attack" and tag != "duel" and tag != "indulgence":
+		return false
+	var dist := source.distance_to(target.player_id, seat_order, players)
+	return dist <= target.attack_range()
+
+
+## 【冰冰冰】结算：无效 / 吃伤害再视为使用【月考】。
+func respond_qin(pid: String, choice: String) -> Dictionary:
+	return _damage.respond_qin(pid, choice)
 
 
 ## 【般一】神·薛祺畅：回合外手牌少于 3 张时立即补到 3。
