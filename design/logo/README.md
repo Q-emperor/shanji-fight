@@ -58,6 +58,44 @@ python make_preview.py    # 重新生成预览图
 - 印章文字：改 `make_seal()` 里的「杀」。
 - 副标文案：在 `make_wordmark` / `make_horizontal` 里搜「身份局 · 2V2 · 大乱斗」。
 
+
+---
+
+## 版本二：极简线条抽象版（「冠 · 桃 · 刃」）
+
+![线条版预览](preview_line.png)
+
+用**等宽圆头线条**画出来的抽象符号，去掉所有卡通细节，只保留三个游戏原型：
+
+| 元素 | 含义 |
+|---|---|
+| 单线黑桃 ♠ | 卡牌 / 身份牌（牌局） |
+| 尖顶三笔小冠 | 鸡冠，也是「山」的三峰 → 山鸡 |
+| 朱红斜线 | 「杀」/ 出牌的那一刀；和金色主线条两色区分，提示这是「动作」 |
+
+字标换成**微软雅黑 Light + 宽字距**，下配 `SHAN JI SHA` 英文小标和一条细线，整体更冷静、更像现代游戏品牌；浅底用墨蓝线条，深底用鎏金线条。画布透明底，放在大厅、启动页或作为加载图标都干净。
+
+### 线条版文件
+
+| 文件 | 说明 |
+|---|---|
+| `logo_line_dark_2400.png` | 横版（深底用，鎏金线 + 朱红斜线 + 米白字，透明底） |
+| `logo_line_light_2400.png` | 横版（浅底用，墨蓝线 + 朱红斜线 + 墨蓝字，透明底） |
+| `logo_line_dark.svg` | 横版矢量稿（深底版） |
+| `mark_line_gold_1024.png` / `mark_line_gold.svg` | 独立符号，金色线（深底） |
+| `mark_line_ink_1024.png` / `mark_line_ink.svg` | 独立符号，墨蓝线（浅底） |
+| `icon_line_1024.png` / `icon_line_512.png` / `icon_line_256.png` / `icon_line_128.png` / `icon_line_64.png` / `icon_line_32.png` / `icon_line.ico` | 圆角方形应用图标（深底 + 金线 + 红斜线），16~256 多尺寸 ico |
+| `preview_line.png` | 深底/浅底横版 + 图标总览 |
+| `build_logo_line.py` | 线条版 PNG/ICO 生成脚本（改线宽/颜色/斜线角度直接改参数） |
+| `make_preview_line.py` | 生成 `preview_line.png` |
+
+### 线条版怎么改
+
+- 线宽：`draw_mark(... line_w=...)` 或 `save_icon` / `save_mark` 里的 `W * 0.020`、`W * 0.018`。
+- 颜色：脚本顶部 `INK / GOLD / CREAM / RED`。
+- 斜线角度：`draw_mark` 里 `x0,y0 = cx + size*0.40, cy - size*0.50` 到 `x1,y1 = ...`。
+- 鸡冠：`for dx, ex in ((-0.055,-0.115),(0.0,0.0),(0.055,0.115))` 三笔的位置。
+
 ## 建议用法
 
 - **主菜单标题**：直接换用 `logo_horizontal_2400.png`（宽 1280 的窗口按 940px 左右贴顶部）。
