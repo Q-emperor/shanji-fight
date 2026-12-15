@@ -114,6 +114,8 @@ var _spectate_hint: Label
 var _roster_btn: Button
 var _roster_scroll: ScrollContainer
 var _victory_panel: PanelContainer
+## 本局战绩是否已写入个人档案（防止重复记）。
+var _stats_recorded := false
 ## 结算框底下那层整窗遮罩：居中靠它，淡入也归它。
 var _victory_veil: Control
 var _fx: FxLayer
@@ -197,7 +199,7 @@ func _on_settings_changed(key: String) -> void:
 ## identity / team_open / team_hidden / brawl。
 ## 人数与模式的兼容交给引擎（不足 3 人自动转大乱斗，2V2 只认 4 人局）。
 func setup_single_player(p_name: String, hero_name: String, bot_count: int,
-		mode := "identity", difficulty := "normal") -> void:
+		mode := "identity", difficulty := "normal", bot_heroes: Array = []) -> void:
 	online_mode = false
 	_bot_difficulty = difficulty if difficulty in ["easy", "normal", "hard"] else "normal"
 	## 记住本局参数：结算页「再来一局」原样复刻，不用再走选将。
@@ -206,13 +208,19 @@ func setup_single_player(p_name: String, hero_name: String, bot_count: int,
 	_local_paused = false
 	_pause_state = {}
 	_cast_hint_shown = {}
+	_stats_recorded = false
 	engine = GameEngine.new()
 	engine.add_player(HUMAN_ID, p_name)
+	var choices := {HUMAN_ID: hero_name}
 	for i in bot_count:
-		engine.add_player("bot_%d" % i, "机器人%d" % (i + 1))
+		var pid := "bot_%d" % i
+		engine.add_player(pid, "机器人%d" % (i + 1))
+		## 自检可以点名机器人拿什么将（不点就照旧随机）。
+		if i < bot_heroes.size():
+			choices[pid] = String(bot_heroes[i])
 	## 老写法 "team" 还没分明牌/谜底，一律按明牌接：主公 +1 这条老规矩才保得住。
 	var m := "team_open" if mode == "team" else mode
-	engine.start_game({HUMAN_ID: hero_name}, m == "brawl", {},
+	engine.start_game(choices, m == "brawl", {},
 			m == "team_open" or m == "team_hidden", m == "team_open")
 	bots = _make_bots()
 
@@ -4731,6 +4739,12 @@ func _process(_delta: float) -> void:
 func _show_victory(state: Dictionary) -> void:
 	if _victory_panel != null and is_instance_valid(_victory_panel):
 		return
+	## 单机终局记一次个人档案；联机由服务器说话，这里不记。
+	if not online_mode and not spectating and not _stats_recorded \
+			and not _setup.is_empty() and engine != null \
+			and engine.phase == GameEngine.GamePhase.FINISHED:
+		_stats_recorded = true
+		_record_single_result(state)
 	## 结算要落在整扇窗口的正中：中间那一列被左右两块面板夹着，
 	## 挂在它里面算出来的「中心」其实是偏右的，所以浮层直接挂在桌面上。
 	## CenterContainer 负责居中，窗口拉大缩小都跟着走，不需要自己量尺寸。
@@ -4829,6 +4843,26 @@ func _show_victory(state: Dictionary) -> void:
 	tw.tween_property(veil, "modulate:a", 1.0, 0.16)
 	tw.tween_property(panel, "scale", Vector2.ONE, 0.32) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _record_single_result(state: Dictionary) -> void:
+	## 把这一局的模式、胜负、身份、伤害、治疗写进个人档案。
+	var mode_key := "identity"
+	if engine.brawl_mode:
+		mode_key = "brawl"
+	elif engine.team_mode:
+		mode_key = "team_open" if engine.team_open else "team_hidden"
+	var role := ""
+	for info in state.get("players", []):
+		if String(info.get("player_id", "")) == player_id:
+			role = String(info.get("role", ""))
+			if role == "??" or role == "-":
+				role = ""
+			break
+	var me = engine.players.get(player_id)
+	var dmg := int(me.damage_dealt) if me != null else 0
+	var heal := int(me.healing_done) if me != null else 0
+	Profile.record_single_game(mode_key, _i_won(state), role, dmg, heal)
 
 
 func _i_won(state: Dictionary) -> bool:

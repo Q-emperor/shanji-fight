@@ -79,13 +79,20 @@ func _init() -> void:
 	quit(0 if _fails.is_empty() else 1)
 
 
+## 机器人固定拿「没有主动技、不会中途插响应」的将，免得随机到陈子谦/林慕远之类
+## 让用例结果时好时坏（比如自保技能把画戟三刀挡掉、开场技扣主公上限）。
+const TEST_BOT_HEROES := ["张飞", "赵云", "关羽", "陆逊", "吕蒙", "王熠", "神·薛祺畅"]
+
 func _make_table(pname: String, hero: String, bot_count: int) -> Control:
 	var packed := load(TABLE_SCENE) as PackedScene
 	if packed == null:
 		_fails.append("无法加载 %s" % TABLE_SCENE)
 		return null
 	var node := packed.instantiate()
-	node.call("setup_single_player", pname, hero, bot_count)
+	var bots: Array = []
+	for i in mini(bot_count, TEST_BOT_HEROES.size()):
+		bots.append(TEST_BOT_HEROES[i])
+	node.call("setup_single_player", pname, hero, bot_count, "identity", "normal", bots)
 	root.add_child(node)   # _ready 同步触发，界面已构建
 	return node
 
@@ -876,13 +883,13 @@ func _check_halberd_ui() -> void:
 	solo.call("_on_player_row_clicked", click, HUMAN)
 
 	if not me.hand_cards.is_empty():
-		_fails.append("点自己那一下没把攒好的三名打出去")
+		_fails.append("点自己那一下没把攒好的三名打出去（目标=%s 日志尾=%s）" % [str(picked), str(eng.game_log.slice(-3))])
 	var hit := 0
 	for pid in picked:
 		if int(eng.get_player(pid).hp) == int(hp_before[pid]) - 1:
 			hit += 1
 	if hit != picked.size():
-		_fails.append("画戟三刀只落了 %d 刀" % hit)
+		_fails.append("画戟三刀只落了 %d 刀（目标=%s 日志尾=%s）" % [hit, str(picked), str(eng.game_log.slice(-4))])
 	for raw in eng.seat_order:
 		var pid := str(raw)
 		if picked.has(pid) or pid == HUMAN:
@@ -1198,7 +1205,10 @@ func _check_double_click_play() -> void:
 		return
 	if int(solo.get("selected_card_id")) != 980:
 		_fails.append("按一下装备牌没把它选中")
-	## 连着第二下才算双击：桌面自己掐表，走的是真实按下事件
+	## 连着第二下才算双击：桌面自己掐表，走的是真实按下事件。
+	## 第一下会触发整手牌的刷新，调试运行时偶尔慢过 320ms 就被当成两次单击了——
+	## 这里是测「双点逻辑」，把计时起点拨到此刻，不让机器快慢决定用例结果。
+	solo.set("_tap_msec", Time.get_ticks_msec())
 	if not _press_hand_card(solo, 980):
 		_fails.append("第一下之后手牌重建，第二下的牌控件找不到了")
 	var weapon: Dictionary = me.equipment["weapon"]
@@ -2191,6 +2201,8 @@ func _check_bot_pacing() -> void:
 		_fails.append("_kick_bots 当场打完了机器人回合，节拍器没起作用")
 		(table.get("_bot_timer") as Timer).stop()
 		return
+	## 下面用手动拍子量节拍器，真计时器先停住——不然机器忙的时候它会抢在测试前面走一步。
+	(table.get("_bot_timer") as Timer).stop()
 
 	table.call("_on_bot_step")
 	if bot.hand_cards.size() != 1 or eng.turn_number != t0:

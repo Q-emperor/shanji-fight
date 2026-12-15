@@ -93,7 +93,7 @@ func _use_rende(player: PlayerState, params: Dictionary) -> Dictionary:
 	player.rende_used = true
 	e._log("%s 发动【仁德】，交给 %s %d 张手牌" % [player.name, target.name, moved])
 	if moved >= 2 and player.hp < player.max_hp:
-		player.hp += 1
+		e._heal_player(player, 1, player)
 		e._log("%s 仁德满两张，回复 1 点体力（%d/%d）" % [player.name, player.hp, player.max_hp])
 		e._check_lianying(player)
 	return e._ok("仁德：交给 %s %d 张牌" % [target.name, moved])

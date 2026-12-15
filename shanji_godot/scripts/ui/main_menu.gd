@@ -1,71 +1,111 @@
 extends Control
 
-## 主菜单：标题 + 单人模式设置 + 联机入口。
+## 主界面（大厅）：参考《极之零境》的左侧菜单 + 右侧立绘风格，分页独立绘制。
+## 页面层级：大厅 → 大模式 → 单机/联机 → 单机小模式（或联机大厅）。
+## 其余入口：角色图鉴 / 事件（留空）/ 个人档案（单机战绩）/ 立绘欣赏。
+## 背景仍用校门白天/夜晚两张（Backdrop），左下角那枚「背景」开关保留在主页。
 
 const GAME_TABLE_SCENE := "res://scenes/ui/game_table.tscn"
 const ONLINE_LOBBY_SCENE := "res://scenes/ui/online_lobby.tscn"
 
-## 主菜单背景：同一处校门的白天 / 夜晚两张照片，上面再压一层暗色给文字让路。
-## 不压的话标题正好落在墙面射灯的光斑上，金字会糊成一片。
-## 两张怎么挑、怎么渐变，都写在 Backdrop 里（大厅用的也是它）。
 const MENU_BG_NODE := "MenuBg"
-const MENU_BG_DIM := Color(0.043, 0.063, 0.125, 0.45)
-## 白天那张整幅都亮（天空占了大半张），照夜景那档压会糊成一层灰，所以另给一档轻的；
-## 再轻下面那行小字就要开始看不清了。
-const MENU_BG_DIM_DAY := Color(0.043, 0.063, 0.125, 0.32)
+const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
+const MENU_BG_DIM_DAY := Color(0.020, 0.038, 0.060, 0.46)
 
-## 单人模式表：bots 是该模式的默认座位配置，fixed=true 时机器人数量锁死
-## （2V2 只有 4 人局成立，人数一变规则就塌了，所以不给玩家改）。
-## min_bots 是人机数量下限：这套身份至少要几张座位才发得出来（连本人一起算），
-## 不写就是 1 个起步。低于下限的人数引擎会直接转成大乱斗，所以列表里干脆不给。
+## 单人小模式表（规则与引擎一致；key 与服务器/桌面共用）。
 const MODES := [
-		{"key": "identity", "label": "身份局（5 人）", "bots": 4, "min_bots": 4, "fixed": false,
-				"hint": "主公 +1 体力上限，并由主公先动手，身份选完即公开。"
-						+ "身份局最少 4 个人才有身份可分，人机锁死在 4 个以上。"},
-		{"key": "team_open", "label": "2V2 明牌（4 人）", "bots": 3, "min_bots": 3, "fixed": true,
-				"hint": "四家身份全部翻开，每队一名主公、主公 +1 体力上限。"
-						+ "出牌顺序固定：一方主公 → 另一方主公 → 一方忠臣 → 另一方忠臣。"
-						+ "任一方主公阵亡，对局立刻结束。"},
-		{"key": "team_hidden", "label": "2V2 谜底（4 人）", "bots": 3, "min_bots": 3, "fixed": true,
-				"hint": "身份只对自己和队友翻开，对面两位谁是主公全靠自己读；"
-						+ "主公没有体力加成，从血珠上看不出来。出牌顺序随机。"
-						+ "任一方主公阵亡，对局立刻结束。"},
-		{"key": "brawl", "label": "大乱斗", "bots": 2, "fixed": false,
+		{"key": "identity", "label": "身份局", "sub": "5 人身份局", "bots": 4, "min_bots": 4, "fixed": false,
+				"hint": "主公 +1 体力上限，并由主公先动手，身份选完即公开。身份局最少 4 个人才有身份可分，人机锁死在 4 个以上。"},
+		{"key": "team_open", "label": "2V2 明牌", "sub": "四人 · 身份全开", "bots": 3, "min_bots": 3, "fixed": true,
+				"hint": "四家身份全部翻开，每队一名主公、主公 +1 体力上限。出牌顺序固定：一方主公 → 另一方主公 → 一方忠臣 → 另一方忠臣。任一方主公阵亡，对局立刻结束。"},
+		{"key": "team_hidden", "label": "2V2 谜底", "sub": "四人 · 身份暗置", "bots": 3, "min_bots": 3, "fixed": true,
+				"hint": "身份只对自己和队友翻开，对面两位谁是主公全靠自己读；主公没有体力加成，从血珠上看不出来。出牌顺序随机。任一方主公阵亡，对局立刻结束。"},
+		{"key": "brawl", "label": "大乱斗", "sub": "无身份 · 各打各的", "bots": 2, "fixed": false,
 				"hint": "没有身份，各打各的，最后活下来的那个人获胜。出牌顺序随机。"},
 ]
 
-## 人机数量上限：顶到 8 个（加本人最多 9 张座位，引擎上限 12），下限交给每个模式自己报。
+## 三个大模式：第一个就是现在的三国杀规则框架，另外两个先占位。
+const GRAND_MODES := [
+		{"key": "paper", "title": "纸上谈兵", "en": "GRAND · 01", "desc": "身份局 · 2V2 · 大乱斗，三国杀规则框架下的全部玩法。", "enabled": true},
+		{"key": "grand_2", "title": "筹备中", "en": "GRAND · 02", "desc": "第二个大模式，以后开放。", "enabled": false},
+		{"key": "grand_3", "title": "筹备中", "en": "GRAND · 03", "desc": "第三大模式，以后开放。", "enabled": false},
+]
+
 const BOT_COUNT_MAX := 8
+
+const MODE_ALIASES := {"2v2": "team_open", "2": "team_open", "team": "team_open",
+		"team_open": "team_open", "open": "team_open", "明牌": "team_open",
+		"team_hidden": "team_hidden", "hidden": "team_hidden", "谜底": "team_hidden",
+		"身份": "identity", "身份局": "identity", "identity": "identity",
+		"乱斗": "brawl", "大乱斗": "brawl", "brawl": "brawl"}
+
+const HERO_ORDER := {"神": 0, "星": 1, "友": 2, "蜀": 3, "魏": 4, "吴": 5}
+
+## 参考界面的配色
+const TEXT := Color("#e9eef5")
+const TEXT_DIM := Color("#8a99a9")
+const LINE := Color(0.62, 0.74, 0.84, 0.22)
+const PANEL_BG := Color(0.052, 0.094, 0.135, 0.86)
+const PANEL_HOVER := Color(0.085, 0.145, 0.200, 0.94)
+const GOLD := Color("#f0c040")
+const ORANGE := Color("#e07b2f")
+const CYAN := Color("#8fd3e8")
 
 var _player_name := "玩家"
 var _bot_count := 4
-## 单机人机难度：easy / normal / hard，默认 normal（老行为）。
 var _difficulty := "normal"
 var _mode := "identity"
-var _mode_dropdown: OptionButton
+var _grand_mode := "paper"
+
 var _bot_dropdown: OptionButton
 var _lobby: Node
 var _draft: HeroDraft
 var _settings: SettingsHub
 var _bg_toggle: Button
+var _enter_btn: Button
+var _top_buttons: HBoxContainer
+
+var _home: Control
+var _home_art: LobbyArt
+var _page_layer: Control
+var _page: Control
+var _page_kind := ""
+var _page_back := Callable()
+var _mode_boxes: Dictionary = {}
+var _single_mode_title: Label
+var _single_mode_desc: Label
+var _codex_buttons: Dictionary = {}
+var _codex_detail: VBoxContainer
+var _profile_box: VBoxContainer
+
+var _gallery: Array = []
+var _art_index := 0
 
 
 func _ready() -> void:
 	name = "MainMenu"
 	theme = GameTheme.tooltip_theme()
-	## 标题栏尾巴上的 " (DEBUG)" 来自调试版可执行文件本身（本机没装导出模板，
-	## 打包用的是改名后的编辑器程序），脚本里无论怎么写都盖不掉，装好模板
-	## 做一次 release 导出即可消失。
 	get_window().title = GameTheme.WINDOW_TITLE
+	_player_name = Profile.player_name
+	_gallery = _sorted_heroes()
+	if _gallery.is_empty():
+		_gallery = [""]
 	_build_background()
-	_build_ui()
+	_build_home()
+	_top_buttons = _build_top_buttons()
+	_build_enter_button()
 	_build_bg_toggle()
-	_build_settings_button()
-	## 从牌桌/大厅返回时只有可见性变化这个可靠的钩子，音乐和背景都跟着它走。
+	_page_layer = Control.new()
+	_page_layer.name = "PageLayer"
+	_page_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_page_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_page_layer.visible = false
+	add_child(_page_layer)
+
 	visibility_changed.connect(_sync_music)
 	visibility_changed.connect(func(): _sync_background())
-	## 档位只有 Settings 一个来源，背景和按钮文案都跟着它走，不在两处各写一遍。
 	Settings.settings_changed.connect(_on_settings_changed)
+	Profile.profile_changed.connect(_on_profile_changed)
 	_sync_music()
 	_sync_background(true)
 	_start_bg_clock()
@@ -73,70 +113,24 @@ func _ready() -> void:
 		_maybe_shot()
 
 
+# ---------------------------------------------------------------------------
+# 基础：背景 / 音乐 / 排序
+# ---------------------------------------------------------------------------
+
 func _sync_music() -> void:
 	if visible:
 		Music.play_track("menu")
 
 
-## 开发/自检用快捷入口：godot --path . -- --demo [--mode 2v2] [--bots 4] [--hero 刘备]
-## 跳过菜单直接开局，便于自动化验证游戏桌面；--hero 不给就随机取一张牌面。
-## 返回 true 表示已经接管界面。
-func _maybe_auto_start() -> bool:
-	var args: Array = OS.get_cmdline_user_args()
-	if not args.has("--demo"):
-		return false
-	_select_mode(_str_arg(args, "--mode", _mode))
-	_bot_count = _int_arg(args, "--bots", _bot_count)
-	## --difficulty easy|普通|hard 都认，写错的按 normal 走。
-	var diff := _str_arg(args, "--difficulty", _difficulty)
-	_difficulty = diff if diff in ["easy", "normal", "hard"] else "normal"
-	## 命令行给的数字也归模式下限管：--mode 身份局 --bots 2 不该偷偷开成一局大乱斗。
-	_sync_bot_option()
-	var hero := _str_arg(args, "--hero", "")
-	if hero == "" or HeroData.get_hero(hero).is_empty():
-		var offers: Array = HeroData.deal_offers(1)
-		var choices: Array = offers[0] if offers.size() > 0 else []
-		hero = String(choices[0]) if not choices.is_empty() else ""
-	_start_table(hero)
-	return true
+func _sorted_heroes() -> Array:
+	var arr: Array = HeroData.hero_names()
+	arr.sort_custom(func(a, b): return _hero_sort_key(str(a)) < _hero_sort_key(str(b)))
+	return arr
 
 
-## --shot：等排版稳定后存一张菜单截图再退出，用来自检表单和立绘板。
-## 加 --draft 会先把选将面板铺出来，用来自检三张武将牌。
-func _maybe_shot() -> void:
-	var args: Array = OS.get_cmdline_user_args()
-	if not args.has("--shot"):
-		return
-	if args.has("--draft"):
-		_show_hero_draft()
-	if args.has("--settings"):
-		_on_open_settings()
-		if args.has("--tab") and is_instance_valid(_settings):
-			_settings.show_tab(_int_arg(args, "--tab", 0))
-	if args.has("--lobby"):
-		## 联机大厅截图：不连服务器也能看排版（列表区空着、状态条写「未连接」）。
-		_on_open_online()
-		await get_tree().create_timer(0.8).timeout
-	await get_tree().create_timer(1.2).timeout
-	var img := get_viewport().get_texture().get_image()
-	img.save_png("user://menu_shot.png")
-	print("截图已存 ", OS.get_user_data_dir(), "/menu_shot.png")
-	get_tree().quit()
-
-
-func _int_arg(args: Array, key: String, fallback: int) -> int:
-	var raw := _str_arg(args, key, "")
-	return int(raw) if raw.is_valid_int() else fallback
-
-
-func _str_arg(args: Array, key: String, fallback: String) -> String:
-	for i in args.size():
-		var a := String(args[i])
-		if a == key and i + 1 < args.size():
-			return String(args[i + 1])
-		if a.begins_with(key + "="):
-			return a.trim_prefix(key + "=")
-	return fallback
+func _hero_sort_key(hero_name: String) -> String:
+	var kingdom := str(HeroData.get_hero(hero_name).get("kingdom", ""))
+	return "%s%s" % [HERO_ORDER.get(kingdom, 9), hero_name]
 
 
 func _build_background() -> void:
@@ -145,31 +139,18 @@ func _build_background() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
-
-	## 白天 / 夜晚两张照片叠着摆，压暗层盖在最上面给文字让路（切换见 _sync_background）。
 	Backdrop.build(self, MENU_BG_NODE, MENU_BG_DIM, MENU_BG_DIM_DAY)
 
-	# 顶部金色装饰条
-	var strip := ColorRect.new()
-	strip.color = Color(GameTheme.GOLD, 0.55)
-	strip.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	strip.offset_left = 0
-	strip.offset_right = 0
-	strip.offset_top = 0
-	strip.offset_bottom = 3
-	add_child(strip)
 
-
-## 左下角那颗背景开关：自动 → 白天 → 夜晚 → 自动，点一下走一格，换图是渐变的。
 func _build_bg_toggle() -> void:
-	var btn := GameTheme.make_button(_bg_toggle_text(), GameTheme.ACCENT2, 14, 12)
+	## 左下角的背景档位开关（自动 → 白天 → 夜晚）。名字保留给自检用。
+	var btn := GameTheme.make_button(_bg_toggle_text(), Color(0.09, 0.13, 0.17, 0.80), 12, 10)
 	btn.name = "MenuBgToggle"
-	btn.tooltip_text = "白天那张校门照片按早 6 点到晚 6 点自动换上，其余时间是夜景。\n" \
-			+ "点这里可以钉死成其中一张，再点回自动。"
+	btn.tooltip_text = "白天那张校门照片按早 6 点到晚 6 点自动换上，其余时间是夜景。\n点这里可以钉死成其中一张，再点回自动。"
 	btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	btn.offset_left = 16
-	btn.offset_top = -58
-	btn.offset_right = 252
+	btn.offset_left = 24
+	btn.offset_top = -50
+	btn.offset_right = 204
 	btn.offset_bottom = -16
 	btn.pressed.connect(_on_bg_toggle)
 	add_child(btn)
@@ -180,22 +161,6 @@ func _on_bg_toggle() -> void:
 	Settings.set_menu_bg_mode(Backdrop.next_mode(Settings.menu_bg_mode))
 
 
-## 右下角那颗「设置」：外观/音量/牌义都收在里面，菜单主体只留开局相关的东西。
-## 和左下角的背景开关一左一右，各占一角，不挤进中间的开始按钮列。
-func _build_settings_button() -> void:
-	var btn := GameTheme.make_button("设置", GameTheme.ACCENT2, 16)
-	btn.name = "MenuSettingsButton"
-	btn.tooltip_text = "外观与声音、牌意一览"
-	btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn.offset_left = -112
-	btn.offset_top = -58
-	btn.offset_right = -16
-	btn.offset_bottom = -16
-	btn.pressed.connect(_on_open_settings)
-	add_child(btn)
-
-
-## 档位一改，背景和按钮文案一起跟上（切换本身是渐变的）。
 func _on_settings_changed(key: String) -> void:
 	if key == "menu_bg_mode":
 		_sync_background()
@@ -205,7 +170,6 @@ func _bg_toggle_text() -> String:
 	return Backdrop.toggle_text(Settings.menu_bg_mode, Backdrop.hour_now())
 
 
-## 把背景摆成当前档位该有的那张，并让按钮说实话（自动档要写出现在实际是哪一张）。
 func _sync_background(instant := false) -> void:
 	if not visible:
 		return
@@ -214,7 +178,6 @@ func _sync_background(instant := false) -> void:
 		_bg_toggle.text = _bg_toggle_text()
 
 
-## 挂在菜单上跨过早上六点 / 傍晚六点也该换图，所以留一个每分钟复核小时数的表。
 func _start_bg_clock() -> void:
 	var tick := Timer.new()
 	tick.name = "BgClock"
@@ -224,89 +187,1092 @@ func _start_bg_clock() -> void:
 	tick.start()
 
 
-func _build_ui() -> void:
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+# ---------------------------------------------------------------------------
+# 大厅主页
+# ---------------------------------------------------------------------------
 
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_child(box)
+func _build_home() -> void:
+	_home = Control.new()
+	_home.name = "Home"
+	_home.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_home)
 
-	var title := GameTheme.label("山 鸡 杀", GameTheme.FONT_SIZE_TITLE, GameTheme.GOLD)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_with_text_shadow(title))
+	## 左侧压暗幕：菜单文字压在照片上会花，用一层斜向暗幕让路。
+	var left_shade := ColorRect.new()
+	left_shade.color = Color(0.012, 0.026, 0.044, 0.78)
+	left_shade.anchor_left = 0.0
+	left_shade.anchor_right = 0.0
+	left_shade.anchor_top = 0.0
+	left_shade.anchor_bottom = 1.0
+	left_shade.offset_right = 460.0
+	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home.add_child(left_shade)
 
-	var subtitle := GameTheme.label("三国杀风格 · 卡牌对战", GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_with_text_shadow(subtitle))
+	## 右侧圆环立绘
+	_home_art = LobbyArt.new()
+	_home_art.name = "HomeArt"
+	_home_art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_home_art.offset_left = 430.0
+	_home_art.offset_top = 40.0
+	_home_art.offset_right = -24.0
+	_home_art.offset_bottom = -44.0
+	_home.add_child(_home_art)
+	_home_art.set_hero(String(_gallery[_art_index]))
 
-	## 大模式一层：现在只有「纸上谈兵」这一套（三国杀规则框架下的身份局/2V2/大乱斗），
-	## 旁边两个格子先占着，以后第二个、第三个大模式做出来直接换内容，不用再动布局。
-	box.add_child(_build_grand_modes())
-	box.add_child(_spacer(14))
+	var prev := _arrow_button("‹", func(): _step_art(-1))
+	prev.set_anchors_preset(Control.PRESET_FULL_RECT)
+	prev.anchor_left = 0.46
+	prev.anchor_top = 0.5
+	prev.anchor_right = 0.46
+	prev.anchor_bottom = 0.5
+	prev.offset_left = -30.0
+	prev.offset_top = -26.0
+	prev.offset_right = 30.0
+	prev.offset_bottom = 26.0
+	_home.add_child(prev)
+	var next := _arrow_button("›", func(): _step_art(1))
+	next.set_anchors_preset(Control.PRESET_FULL_RECT)
+	next.anchor_left = 1.0
+	next.anchor_top = 0.5
+	next.anchor_right = 1.0
+	next.anchor_bottom = 0.5
+	next.offset_left = -96.0
+	next.offset_top = -26.0
+	next.offset_right = -36.0
+	next.offset_bottom = 26.0
+	_home.add_child(next)
 
-	var panel := GameTheme.make_panel()
-	panel.custom_minimum_size = Vector2(420, 0)
-	box.add_child(panel)
+	## 左列：标题 → 破局者 → 菜单 → 底部
+	var margin := MarginContainer.new()
+	margin.anchor_left = 0.0
+	margin.anchor_right = 0.0
+	margin.anchor_top = 0.0
+	margin.anchor_bottom = 1.0
+	margin.offset_right = 448.0
+	margin.add_theme_constant_override("margin_left", 46)
+	margin.add_theme_constant_override("margin_top", 34)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_bottom", 74)
+	_home.add_child(margin)
 
-	var form := VBoxContainer.new()
-	form.add_theme_constant_override("separation", 12)
-	panel.add_child(form)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	margin.add_child(col)
 
-	form.add_child(_field("昵称", _make_name_input()))
-	form.add_child(_field("玩法", _make_mode_option()))
-	form.add_child(_field("机器人数量", _make_bot_option()))
-	form.add_child(_field("人机难度", _make_difficulty_option()))
-	var hero_note := GameTheme.label("开局随机发 3 张武将牌面，从中挑一张",
-			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	hero_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	form.add_child(_field("选将", hero_note))
+	## 标题：既有 logo 图标 + 「山鸡杀」
+	var brand := HBoxContainer.new()
+	brand.add_theme_constant_override("separation", 14)
+	col.add_child(brand)
+	var icon := TextureRect.new()
+	icon.custom_minimum_size = Vector2(48, 48)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var icon_tex := load("res://assets/icon.svg") as Texture2D
+	if icon_tex != null:
+		icon.texture = icon_tex
+	brand.add_child(icon)
+	var brand_col := VBoxContainer.new()
+	brand_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	brand_col.add_theme_constant_override("separation", 0)
+	brand.add_child(brand_col)
+	var title := Label.new()
+	title.text = "山鸡杀"
+	title.add_theme_font_size_override("font_size", 36)
+	title.add_theme_color_override("font_color", Color("#f2f5f9"))
+	brand_col.add_child(title)
+	var title_en := Label.new()
+	title_en.text = "SHAN JI SHA"
+	title_en.add_theme_font_size_override("font_size", 10)
+	title_en.add_theme_color_override("font_color", TEXT_DIM)
+	brand_col.add_child(title_en)
 
-	form.add_child(_spacer(6))
+	col.add_child(_hline(40.0, 30.0))
 
-	var start := GameTheme.make_button("开始单人游戏", GameTheme.ACCENT, 17)
-	start.pressed.connect(_on_start_single_player)
-	form.add_child(start)
+	## 破局者一行
+	var who := HBoxContainer.new()
+	who.add_theme_constant_override("separation", 10)
+	col.add_child(who)
+	var chev := Label.new()
+	chev.text = "❯❯❯"
+	chev.add_theme_font_size_override("font_size", 14)
+	chev.add_theme_color_override("font_color", ORANGE)
+	who.add_child(chev)
+	var who_name := Label.new()
+	who_name.text = "破局者"
+	who_name.add_theme_font_size_override("font_size", 19)
+	who_name.add_theme_color_override("font_color", TEXT)
+	who.add_child(who_name)
+	var grow := Control.new()
+	grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	who.add_child(grow)
+	var id_lbl := Label.new()
+	id_lbl.text = "ID. 0001"
+	id_lbl.add_theme_font_size_override("font_size", 12)
+	id_lbl.add_theme_color_override("font_color", TEXT_DIM)
+	who.add_child(id_lbl)
 
-	var online := GameTheme.make_button("联机对战", GameTheme.ACCENT2, 17)
-	online.pressed.connect(_on_open_online)
-	form.add_child(online)
+	col.add_child(_hline(26.0, 16.0))
 
-	var quit := GameTheme.make_button("退出游戏", GameTheme.DANGER)
-	quit.custom_minimum_size = Vector2(0, 36)
-	quit.pressed.connect(func(): get_tree().quit())
-	form.add_child(quit)
+	## 菜单：角色图鉴 / 事件 / 个人档案
+	col.add_child(_menu_row("codex", "角色图鉴", "PERSONNEL", func(): _open_heroes_page(), "MenuCodex"))
+	col.add_child(_menu_row("events", "事件", "FIELD GUIDE", func(): _open_events_page(), "MenuEvents"))
+	col.add_child(_menu_row("profile", "个人档案", "PROFILE", func(): _open_profile_page(), "MenuProfile"))
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(spacer)
+
+	var hint := Label.new()
+	hint.text = "ENTER 进入对战  ·  1 图鉴  2 事件  3 档案  ·  H 立绘欣赏"
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.65))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(hint)
+
+	var quit := _ghost_button("退出游戏", func(): get_tree().quit())
+	quit.name = "MenuQuit"
+	quit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	quit.custom_minimum_size = Vector2(120, 34)
+	col.add_child(_spacer(10))
+	col.add_child(quit)
+
+
+func _step_art(delta: int) -> void:
+	_art_index = wrapi(_art_index + delta, 0, _gallery.size())
+	_home_art.set_hero(String(_gallery[_art_index]))
+
+
+func _build_top_buttons() -> HBoxContainer:
+	## 右上角：立绘欣赏 + 设置（设置里还有外观/声音/牌义与角色图鉴页签）。
+	var box := HBoxContainer.new()
+	box.name = "TopButtons"
+	box.add_theme_constant_override("separation", 10)
+	box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	box.offset_left = -320.0
+	box.offset_top = 20.0
+	box.offset_right = -28.0
+	box.offset_bottom = 58.0
+	add_child(box)
+
+	var art_btn := _ghost_button("立绘欣赏", func(): _open_art_page())
+	art_btn.name = "ArtButton"
+	art_btn.tooltip_text = "全屏看当前角色的立绘（← → 切换）"
+	art_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(art_btn)
+
+	var set_btn := _ghost_button("设置", func(): _on_open_settings())
+	set_btn.name = "MenuSettingsButton"
+	set_btn.tooltip_text = "外观与声音、牌意一览、角色图鉴"
+	set_btn.custom_minimum_size = Vector2(92, 38)
+	box.add_child(set_btn)
+	return box
+
+
+func _build_enter_button() -> void:
+	_enter_btn = Button.new()
+	_enter_btn.name = "EnterBattleButton"
+	_enter_btn.text = "进入对战  ▶"
+	_enter_btn.add_theme_font_size_override("font_size", 20)
+	_enter_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_enter_btn.offset_left = -300.0
+	_enter_btn.offset_top = -92.0
+	_enter_btn.offset_right = -36.0
+	_enter_btn.offset_bottom = -34.0
+	var normal := _flat_box(Color(0.10, 0.20, 0.27, 0.92), GOLD, 1)
+	var hover := _flat_box(Color(0.14, 0.27, 0.35, 0.98), GOLD.lightened(0.1), 1)
+	var pressed := _flat_box(Color(0.07, 0.15, 0.21, 0.98), GOLD, 1)
+	_enter_btn.add_theme_stylebox_override("normal", normal)
+	_enter_btn.add_theme_stylebox_override("hover", hover)
+	_enter_btn.add_theme_stylebox_override("pressed", pressed)
+	_enter_btn.add_theme_color_override("font_color", GOLD)
+	_enter_btn.add_theme_color_override("font_hover_color", Color("#fff3c4"))
+	_enter_btn.add_theme_color_override("font_pressed_color", GOLD)
+	_enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_enter_btn.pressed.connect(func():
+		Sfx.play("click")
+		_open_grand_page())
+	add_child(_enter_btn)
+
+
+func _menu_row(kind: String, title: String, en: String, on_press: Callable, node_name: String) -> Button:
+	var btn := Button.new()
+	btn.name = node_name
+	btn.text = ""
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(0, 88)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var empty := StyleBoxEmpty.new()
+	var hover := StyleBoxFlat.new()
+	hover.bg_color = Color(1, 1, 1, 0.045)
+	hover.content_margin_left = 0
+	var pressed := StyleBoxFlat.new()
+	pressed.bg_color = Color(1, 1, 1, 0.09)
+	btn.add_theme_stylebox_override("normal", empty)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.pressed.connect(func():
+		Sfx.play("click")
+		on_press.call())
+
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 4.0
+	row.offset_right = 14.0
+	row.add_theme_constant_override("separation", 16)
+	btn.add_child(row)
+
+	var icon := LobbyIcon.new()
+	icon.setup(kind, Color(0.86, 0.90, 0.95))
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(icon)
+
+	var text_col := VBoxContainer.new()
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	text_col.add_theme_constant_override("separation", 1)
+	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(text_col)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_size_override("font_size", 23)
+	t.add_theme_color_override("font_color", TEXT)
+	text_col.add_child(t)
+	var e := Label.new()
+	e.text = en
+	e.add_theme_font_size_override("font_size", 11)
+	e.add_theme_color_override("font_color", TEXT_DIM)
+	text_col.add_child(e)
+
+	var arrow := Label.new()
+	arrow.text = "›"
+	arrow.add_theme_font_size_override("font_size", 24)
+	arrow.add_theme_color_override("font_color", Color(0.8, 0.86, 0.92, 0.7))
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(arrow)
+
+	var line := ColorRect.new()
+	line.color = LINE
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.anchor_left = 0.0
+	line.anchor_right = 1.0
+	line.anchor_top = 1.0
+	line.anchor_bottom = 1.0
+	line.offset_top = -1.0
+	btn.add_child(line)
+	return btn
 
 
 # ---------------------------------------------------------------------------
-# 选将：随机三张牌面，挑一张
+# 通用样式件
+# ---------------------------------------------------------------------------
+
+func _flat_box(bg: Color, border: Color, border_w: int = 1, radius: int = 2) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = bg
+	box.border_color = border
+	box.set_border_width_all(border_w)
+	box.set_corner_radius_all(radius)
+	box.content_margin_left = 18
+	box.content_margin_right = 18
+	box.content_margin_top = 8
+	box.content_margin_bottom = 8
+	return box
+
+
+func _panel_box(active: bool = false, hover: bool = false) -> StyleBoxFlat:
+	var bg := PANEL_HOVER if hover else PANEL_BG
+	var border := GOLD if active else LINE
+	var w := 2 if active else 1
+	return _flat_box(bg, border, w, 3)
+
+
+func _hline(top: float, bottom: float) -> Control:
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_top", int(top))
+	m.add_theme_constant_override("margin_bottom", int(bottom))
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line := ColorRect.new()
+	line.color = LINE
+	line.custom_minimum_size = Vector2(0, 1)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_child(line)
+	return m
+
+
+func _spacer(h: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(0, h)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+
+func _arrow_button(text: String, on_press: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", 26)
+	btn.add_theme_color_override("font_color", Color(0.9, 0.94, 1.0, 0.9))
+	btn.add_theme_color_override("font_hover_color", GOLD)
+	btn.add_theme_stylebox_override("normal", _flat_box(Color(0.05, 0.09, 0.13, 0.55), LINE, 1, 22))
+	btn.add_theme_stylebox_override("hover", _flat_box(Color(0.09, 0.15, 0.20, 0.85), GOLD, 1, 22))
+	btn.add_theme_stylebox_override("pressed", _flat_box(Color(0.05, 0.09, 0.13, 0.9), GOLD, 1, 22))
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.pressed.connect(func():
+		Sfx.play("click")
+		on_press.call())
+	return btn
+
+
+func _ghost_button(text: String, on_press: Callable, font_size: int = 14) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", font_size)
+	btn.add_theme_color_override("font_color", TEXT)
+	btn.add_theme_color_override("font_hover_color", GOLD)
+	btn.add_theme_color_override("font_pressed_color", GOLD)
+	var n := _flat_box(Color(0.06, 0.10, 0.14, 0.55), LINE, 1)
+	var h := _flat_box(Color(0.10, 0.16, 0.21, 0.80), GOLD, 1)
+	btn.add_theme_stylebox_override("normal", n)
+	btn.add_theme_stylebox_override("hover", h)
+	btn.add_theme_stylebox_override("pressed", h)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.pressed.connect(func():
+		Sfx.play("click")
+		on_press.call())
+	return btn
+
+
+func _nav_button(text: String, on_press: Callable) -> Button:
+	return _ghost_button(text, on_press, 15)
+
+
+func _section_title(text: String) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", 15)
+	lbl.add_theme_color_override("font_color", CYAN)
+	return lbl
+
+
+# ---------------------------------------------------------------------------
+# 分页框架：每层独立绘制，页头「‹ 返回 ESC 标题 EN」
+# ---------------------------------------------------------------------------
+
+func _make_page(kind: String, title: String, en: String, back_label: String,
+		on_back: Callable) -> VBoxContainer:
+	_clear_page()
+	_page_kind = kind
+	_page_back = on_back
+	_home.visible = false
+	_top_buttons.visible = false
+	_enter_btn.visible = false
+	_bg_toggle.visible = false
+	_page_layer.visible = true
+
+	_page = Control.new()
+	_page.name = "Page_" + kind
+	_page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_page_layer.add_child(_page)
+
+	var overlay := ColorRect.new()
+	overlay.color = Color(0.018, 0.032, 0.050, 0.90)
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(overlay)
+	var left_shade := ColorRect.new()
+	left_shade.color = Color(0.010, 0.022, 0.036, 0.55)
+	left_shade.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	left_shade.offset_right = 470.0
+	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(left_shade)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 44)
+	margin.add_theme_constant_override("margin_top", 26)
+	margin.add_theme_constant_override("margin_right", 44)
+	margin.add_theme_constant_override("margin_bottom", 26)
+	_page.add_child(margin)
+
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 14)
+	margin.add_child(root)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 16)
+	root.add_child(header)
+	var back := _nav_button("‹ " + back_label, func():
+		Sfx.play("click")
+		on_back.call())
+	back.name = "PageBack"
+	header.add_child(back)
+	var esc := Label.new()
+	esc.text = "ESC"
+	esc.add_theme_font_size_override("font_size", 10)
+	esc.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.55))
+	esc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(esc)
+	var title_lbl := Label.new()
+	title_lbl.text = title
+	title_lbl.add_theme_font_size_override("font_size", 34)
+	title_lbl.add_theme_color_override("font_color", Color("#f2f5f9"))
+	header.add_child(title_lbl)
+	var en_lbl := Label.new()
+	en_lbl.text = en
+	en_lbl.add_theme_font_size_override("font_size", 11)
+	en_lbl.add_theme_color_override("font_color", TEXT_DIM)
+	en_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(en_lbl)
+
+	var line := ColorRect.new()
+	line.color = LINE
+	line.custom_minimum_size = Vector2(0, 1)
+	root.add_child(line)
+
+	var body := VBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 14)
+	root.add_child(body)
+	return body
+
+
+func _clear_page() -> void:
+	_mode_boxes.clear()
+	_single_mode_title = null
+	_single_mode_desc = null
+	_codex_buttons.clear()
+	_codex_detail = null
+	_profile_box = null
+	_bot_dropdown = null
+	_page_kind = ""
+	_page_back = Callable()
+	_page = null
+	if _page_layer != null:
+		for child in _page_layer.get_children():
+			child.queue_free()
+		_page_layer.visible = false
+	if _home != null:
+		_home.visible = true
+	if _top_buttons != null:
+		_top_buttons.visible = true
+	if _enter_btn != null:
+		_enter_btn.visible = true
+	if _bg_toggle != null:
+		_bg_toggle.visible = true
+
+
+func _close_page() -> void:
+	_clear_page()
+
+
+func _on_page_back() -> void:
+	if _page_kind == "":
+		return
+	if _page_back.is_valid():
+		_page_back.call()
+
+
+# ---------------------------------------------------------------------------
+# 页面：大模式 → 单机/联机 → 单机小模式
+# ---------------------------------------------------------------------------
+
+func _open_grand_page() -> void:
+	var body := _make_page("grand", "大模式", "GRAND MODES", "大厅", _close_page)
+	var intro := Label.new()
+	intro.text = "先挑一个大模式；每个大模式里再挑单机还是联机。"
+	intro.add_theme_font_size_override("font_size", 14)
+	intro.add_theme_color_override("font_color", TEXT_DIM)
+	body.add_child(intro)
+	for i in GRAND_MODES.size():
+		var m: Dictionary = GRAND_MODES[i]
+		body.add_child(_battle_card(
+				String(m.get("title", "")), String(m.get("en", "")),
+				String(m.get("desc", "")),
+				"可用" if bool(m.get("enabled", false)) else "筹备中",
+				"grand", bool(m.get("enabled", false)),
+				func(): _open_platform_page()))
+
+
+func _open_platform_page() -> void:
+	var body := _make_page("platform", "选择对战方式", "BATTLE MODE", "大模式", _open_grand_page)
+	var intro := Label.new()
+	intro.text = "纸上谈兵 · 选单机还是联机。"
+	intro.add_theme_font_size_override("font_size", 14)
+	intro.add_theme_color_override("font_color", TEXT_DIM)
+	body.add_child(intro)
+	body.add_child(_battle_card(
+			"单机对战", "SOLO", "和机器人打一局：身份局、2V2 明牌/谜底、大乱斗，开局自由选将。",
+			"进入", "solo", true,
+			func(): _open_single_page()))
+	body.add_child(_battle_card(
+			"联机对战", "ONLINE", "连上服务器，创建或加入房间，和真人一起打。",
+			"进入", "online", true,
+			func(): _on_open_online()))
+
+
+func _battle_card(title: String, en: String, desc: String, tag: String,
+		icon_kind: String, enabled: bool, on_press: Callable) -> Control:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(0, 118)
+	panel.add_theme_stylebox_override("panel", _panel_box(false))
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(row)
+	var icon := LobbyIcon.new()
+	icon.setup(icon_kind, GOLD if enabled else TEXT_DIM)
+	icon.custom_minimum_size = Vector2(46, 46)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(icon)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 2)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(col)
+	var t_row := HBoxContainer.new()
+	t_row.add_theme_constant_override("separation", 12)
+	col.add_child(t_row)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_size_override("font_size", 24)
+	t.add_theme_color_override("font_color", TEXT if enabled else Color(0.55, 0.60, 0.66))
+	t_row.add_child(t)
+	var e := Label.new()
+	e.text = en
+	e.add_theme_font_size_override("font_size", 11)
+	e.add_theme_color_override("font_color", TEXT_DIM)
+	e.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	t_row.add_child(e)
+	var d := Label.new()
+	d.text = desc
+	d.add_theme_font_size_override("font_size", 14)
+	d.add_theme_color_override("font_color", TEXT_DIM)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(d)
+	var tag_lbl := Label.new()
+	tag_lbl.text = tag + ("  ›" if enabled else "")
+	tag_lbl.add_theme_font_size_override("font_size", 14)
+	tag_lbl.add_theme_color_override("font_color", GOLD if enabled else TEXT_DIM)
+	tag_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tag_lbl)
+
+	if enabled:
+		var btn := Button.new()
+		btn.text = ""
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.mouse_filter = Control.MOUSE_FILTER_STOP
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+		var empty := StyleBoxEmpty.new()
+		btn.add_theme_stylebox_override("normal", empty)
+		var hover := StyleBoxFlat.new()
+		hover.bg_color = Color(1, 1, 1, 0.04)
+		btn.add_theme_stylebox_override("hover", hover)
+		btn.add_theme_stylebox_override("pressed", hover)
+		panel.add_child(btn)
+		btn.pressed.connect(func():
+			Sfx.play("click")
+			on_press.call())
+	return panel
+
+
+func _open_single_page() -> void:
+	var body := _make_page("single", "单机对战", "SOLO · SETUP", "选择对战方式", _open_platform_page)
+	var row := HBoxContainer.new()
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 26)
+	body.add_child(row)
+
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 10)
+	row.add_child(left)
+	left.add_child(_section_title("小模式"))
+	for m in MODES:
+		var key := String(m.get("key", ""))
+		var btn := Button.new()
+		btn.text = ""
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size = Vector2(0, 66)
+		btn.tooltip_text = String(m.get("hint", ""))
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn.add_theme_stylebox_override("normal", _panel_box(false))
+		btn.add_theme_stylebox_override("hover", _panel_box(false, true))
+		btn.add_theme_stylebox_override("pressed", _panel_box(true))
+		btn.pressed.connect(func():
+			Sfx.play("click")
+			_select_mode(key))
+		var h := HBoxContainer.new()
+		h.set_anchors_preset(Control.PRESET_FULL_RECT)
+		h.offset_left = 18.0
+		h.offset_right = 18.0
+		h.add_theme_constant_override("separation", 14)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(h)
+		var tc := VBoxContainer.new()
+		tc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tc.alignment = BoxContainer.ALIGNMENT_CENTER
+		tc.add_theme_constant_override("separation", 0)
+		tc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(tc)
+		var t := Label.new()
+		t.text = String(m.get("label", ""))
+		t.add_theme_font_size_override("font_size", 19)
+		t.add_theme_color_override("font_color", TEXT)
+		tc.add_child(t)
+		var s := Label.new()
+		s.text = String(m.get("sub", ""))
+		s.add_theme_font_size_override("font_size", 12)
+		s.add_theme_color_override("font_color", TEXT_DIM)
+		tc.add_child(s)
+		var mark := Label.new()
+		mark.text = "›"
+		mark.add_theme_font_size_override("font_size", 22)
+		mark.add_theme_color_override("font_color", GOLD)
+		mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(mark)
+		left.add_child(btn)
+		_mode_boxes[key] = btn
+
+	left.add_child(_spacer(2))
+	left.add_child(_section_title("设置"))
+	left.add_child(_field("昵称", _make_name_input()))
+	left.add_child(_field("机器人数量", _make_bot_option()))
+	left.add_child(_field("人机难度", _make_difficulty_option()))
+	var hero_note := Label.new()
+	hero_note.text = "选将：自由选将，全部武将里挑一张。"
+	hero_note.add_theme_font_size_override("font_size", 13)
+	hero_note.add_theme_color_override("font_color", TEXT_DIM)
+	left.add_child(_field("选将", hero_note))
+	left.add_child(_spacer(2))
+	var start := GameTheme.make_button("开始对战", GameTheme.ACCENT, 17)
+	start.name = "StartSingleButton"
+	start.custom_minimum_size = Vector2(0, 48)
+	start.pressed.connect(_on_start_single_player)
+	left.add_child(start)
+
+	var right := VBoxContainer.new()
+	right.custom_minimum_size = Vector2(330, 0)
+	right.add_theme_constant_override("separation", 10)
+	row.add_child(right)
+	right.add_child(_section_title("当前玩法"))
+	_single_mode_title = Label.new()
+	_single_mode_title.add_theme_font_size_override("font_size", 24)
+	_single_mode_title.add_theme_color_override("font_color", GOLD)
+	right.add_child(_single_mode_title)
+	_single_mode_desc = Label.new()
+	_single_mode_desc.add_theme_font_size_override("font_size", 14)
+	_single_mode_desc.add_theme_color_override("font_color", TEXT)
+	_single_mode_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_single_mode_desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(_single_mode_desc)
+
+	_refresh_mode_boxes()
+	_sync_bot_option()
+
+
+func _refresh_mode_boxes() -> void:
+	for key in _mode_boxes.keys():
+		var btn: Button = _mode_boxes[key]
+		if btn == null:
+			continue
+		btn.add_theme_stylebox_override("normal", _panel_box(key == _mode))
+		btn.add_theme_stylebox_override("hover", _panel_box(key == _mode, true))
+		btn.add_theme_stylebox_override("pressed", _panel_box(true))
+	if _single_mode_title != null:
+		_single_mode_title.text = _mode_label()
+	if _single_mode_desc != null:
+		_single_mode_desc.text = _mode_hint_text()
+
+
+func _open_heroes_page() -> void:
+	var body := _make_page("heroes", "角色图鉴", "PERSONNEL", "大厅", _close_page)
+	var row := HBoxContainer.new()
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 24)
+	body.add_child(row)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(370, 0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	row.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+	for hero in _gallery:
+		var btn := Button.new()
+		btn.text = ""
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size = Vector2(0, 58)
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn.add_theme_stylebox_override("normal", _panel_box(false))
+		btn.add_theme_stylebox_override("hover", _panel_box(false, true))
+		btn.add_theme_stylebox_override("pressed", _panel_box(true))
+		btn.pressed.connect(func():
+			Sfx.play("click")
+			_select_codex_hero(String(hero)))
+		var h := HBoxContainer.new()
+		h.set_anchors_preset(Control.PRESET_FULL_RECT)
+		h.offset_left = 14.0
+		## 列表滚动条会盖住右沿 12px，信息列多留一点，别让「体力 3」被切掉。
+		h.offset_right = 28.0
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(h)
+		var data := HeroData.get_hero(String(hero))
+		var nm := Label.new()
+		## 名字和势力/体力并到一行写，列宽不够时自动省略，不会再被滚动条切掉。
+		nm.text = "%s   %s · 体力 %d" % [String(hero),
+				str(data.get("kingdom", "")), int(data.get("hp", 0))]
+		nm.add_theme_font_size_override("font_size", 16)
+		nm.add_theme_color_override("font_color", TEXT)
+		nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		nm.clip_text = true
+		h.add_child(nm)
+		list.add_child(btn)
+		_codex_buttons[String(hero)] = btn
+
+	var detail_scroll := ScrollContainer.new()
+	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	row.add_child(detail_scroll)
+	_codex_detail = VBoxContainer.new()
+	_codex_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_codex_detail.add_theme_constant_override("separation", 14)
+	detail_scroll.add_child(_codex_detail)
+	if not _gallery.is_empty():
+		_select_codex_hero(String(_gallery[0]))
+
+
+func _select_codex_hero(hero: String) -> void:
+	for key in _codex_buttons.keys():
+		var b: Button = _codex_buttons[key]
+		if b != null:
+			b.add_theme_stylebox_override("normal", _panel_box(key == hero))
+			b.add_theme_stylebox_override("hover", _panel_box(key == hero, true))
+			b.add_theme_stylebox_override("pressed", _panel_box(true))
+	if _codex_detail == null:
+		return
+	for c in _codex_detail.get_children():
+		c.queue_free()
+	var data := HeroData.get_hero(hero)
+	if data.is_empty():
+		return
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 20)
+	_codex_detail.add_child(head)
+	var portrait := TextureRect.new()
+	portrait.custom_minimum_size = Vector2(190, 254)
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var skins: Array = data.get("skins", [])
+	if not skins.is_empty():
+		portrait.texture = load(String(skins[0].get("texture", ""))) as Texture2D
+	head.add_child(portrait)
+	var head_col := VBoxContainer.new()
+	head_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head_col.add_theme_constant_override("separation", 4)
+	head.add_child(head_col)
+	var nm := Label.new()
+	nm.text = hero
+	nm.add_theme_font_size_override("font_size", 30)
+	nm.add_theme_color_override("font_color", GOLD)
+	head_col.add_child(nm)
+	var meta := Label.new()
+	meta.text = "%s · 体力 %d" % [str(data.get("kingdom", "")), int(data.get("hp", 0))]
+	meta.add_theme_font_size_override("font_size", 15)
+	meta.add_theme_color_override("font_color", TEXT_DIM)
+	head_col.add_child(meta)
+	var quote := Label.new()
+	quote.text = str(data.get("title", ""))
+	quote.add_theme_font_size_override("font_size", 14)
+	quote.add_theme_color_override("font_color", Color(0.75, 0.82, 0.88, 0.8))
+	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head_col.add_child(quote)
+
+	var skills: Array = data.get("skills", [])
+	for sk in skills:
+		var skill_row := VBoxContainer.new()
+		skill_row.add_theme_constant_override("separation", 2)
+		_codex_detail.add_child(skill_row)
+		var sk_name := Label.new()
+		var kind_txt := "被动" if bool(sk.get("is_passive", false)) else "主动"
+		sk_name.text = "【%s】%s" % [str(sk.get("name", "")), kind_txt]
+		sk_name.add_theme_font_size_override("font_size", 18)
+		sk_name.add_theme_color_override("font_color", CYAN)
+		skill_row.add_child(sk_name)
+		var sk_desc := Label.new()
+		sk_desc.text = str(sk.get("description", ""))
+		sk_desc.add_theme_font_size_override("font_size", 15)
+		sk_desc.add_theme_color_override("font_color", TEXT)
+		sk_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		skill_row.add_child(sk_desc)
+
+
+func _open_events_page() -> void:
+	var body := _make_page("events", "事件", "FIELD GUIDE", "大厅", _close_page)
+	body.add_child(_empty_state("事件系统筹备中", "这里以后会放各种事件——先留空。"))
+
+
+func _empty_state(title: String, desc: String) -> Control:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _flat_box(Color(0.03, 0.06, 0.09, 0.5), Color(0.62, 0.74, 0.84, 0.28), 1))
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var col := VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 10)
+	panel.add_child(col)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_size_override("font_size", 26)
+	t.add_theme_color_override("font_color", TEXT_DIM)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(t)
+	var d := Label.new()
+	d.text = desc
+	d.add_theme_font_size_override("font_size", 15)
+	d.add_theme_color_override("font_color", Color(0.62, 0.70, 0.78, 0.8))
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(d)
+	return panel
+
+
+func _open_profile_page() -> void:
+	var body := _make_page("profile", "个人档案", "PROFILE", "大厅", _close_page)
+	var row := HBoxContainer.new()
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 30)
+	body.add_child(row)
+
+	## 左侧徽章
+	var left := VBoxContainer.new()
+	left.custom_minimum_size = Vector2(250, 0)
+	left.add_theme_constant_override("separation", 12)
+	row.add_child(left)
+	var badge := PanelContainer.new()
+	badge.custom_minimum_size = Vector2(220, 220)
+	badge.add_theme_stylebox_override("panel", _flat_box(Color(0.04, 0.075, 0.11, 0.8), GOLD, 1, 110))
+	left.add_child(badge)
+	var bcol := VBoxContainer.new()
+	bcol.alignment = BoxContainer.ALIGNMENT_CENTER
+	bcol.add_theme_constant_override("separation", 2)
+	badge.add_child(bcol)
+	var b1 := Label.new()
+	b1.text = "破局者"
+	b1.add_theme_font_size_override("font_size", 18)
+	b1.add_theme_color_override("font_color", ORANGE)
+	b1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bcol.add_child(b1)
+	var b2 := Label.new()
+	b2.text = Profile.player_name
+	b2.add_theme_font_size_override("font_size", 26)
+	b2.add_theme_color_override("font_color", TEXT)
+	b2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bcol.add_child(b2)
+	var b3 := Label.new()
+	b3.text = "ID. 0001"
+	b3.add_theme_font_size_override("font_size", 12)
+	b3.add_theme_color_override("font_color", TEXT_DIM)
+	b3.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bcol.add_child(b3)
+	var note := Label.new()
+	note.text = "只记录单机对战\n各模式分开统计，可看合计"
+	note.add_theme_font_size_override("font_size", 12)
+	note.add_theme_color_override("font_color", TEXT_DIM)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(note)
+
+	## 右侧数据
+	var right_scroll := ScrollContainer.new()
+	right_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	row.add_child(right_scroll)
+	_profile_box = VBoxContainer.new()
+	_profile_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_profile_box.add_theme_constant_override("separation", 14)
+	right_scroll.add_child(_profile_box)
+	_fill_profile()
+
+
+func _fill_profile() -> void:
+	if _profile_box == null:
+		return
+	for c in _profile_box.get_children():
+		c.queue_free()
+	_profile_box.add_child(_section_title("CAREER  /  LOCAL RECORD"))
+
+	## 改名
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 10)
+	_profile_box.add_child(name_row)
+	var name_lbl := Label.new()
+	name_lbl.text = "称呼"
+	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", TEXT_DIM)
+	name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	name_row.add_child(name_lbl)
+	var edit := GameTheme.make_input("你的称呼", Profile.player_name)
+	edit.max_length = 16
+	edit.custom_minimum_size = Vector2(240, 36)
+	name_row.add_child(edit)
+	var save := GameTheme.make_button("保存", GameTheme.ACCENT2, 14, 16)
+	save.pressed.connect(func(): Profile.set_player_name(edit.text))
+	name_row.add_child(save)
+
+	var total: Dictionary = Profile.totals()
+	var matches := int(total.get("matches", 0))
+	var wins := int(total.get("wins", 0))
+	var stats_row := HBoxContainer.new()
+	stats_row.add_theme_constant_override("separation", 34)
+	_profile_box.add_child(stats_row)
+	stats_row.add_child(_stat_block("累计场次", str(matches)))
+	stats_row.add_child(_stat_block("胜利场次", str(wins)))
+	stats_row.add_child(_stat_block("胜率", ("%d%%" % roundi(100.0 * wins / matches)) if matches > 0 else "—"))
+	stats_row.add_child(_stat_block("造成伤害", str(int(total.get("damage", 0)))))
+	stats_row.add_child(_stat_block("治疗量", str(int(total.get("healing", 0)))))
+
+	var roles: Dictionary = total.get("wins_by_role", {})
+	_profile_box.add_child(_section_title("身份胜场（合计）"))
+	var role_row := HBoxContainer.new()
+	role_row.add_theme_constant_override("separation", 34)
+	_profile_box.add_child(role_row)
+	for role in ["主公", "忠臣", "反贼", "内奸"]:
+		role_row.add_child(_stat_block(role, str(int(roles.get(role, 0))), 24))
+
+	_profile_box.add_child(_section_title("各模式战绩"))
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 8)
+	_profile_box.add_child(grid)
+	for h in ["模式", "场次", "胜场", "造成伤害", "治疗量"]:
+		var hl := Label.new()
+		hl.text = h
+		hl.add_theme_font_size_override("font_size", 13)
+		hl.add_theme_color_override("font_color", TEXT_DIM)
+		hl.custom_minimum_size = Vector2(120, 0)
+		grid.add_child(hl)
+	for key in Profile.MODE_ORDER:
+		var m: Dictionary = Profile.mode_data(key)
+		var cells := [
+			Profile.mode_label(key),
+			str(int(m.get("matches", 0))),
+			str(int(m.get("wins", 0))),
+			str(int(m.get("damage", 0))),
+			str(int(m.get("healing", 0))),
+		]
+		for txt in cells:
+			var l := Label.new()
+			l.text = txt
+			l.add_theme_font_size_override("font_size", 15)
+			l.add_theme_color_override("font_color", TEXT)
+			l.custom_minimum_size = Vector2(120, 0)
+			grid.add_child(l)
+	var sum_cells := [
+		"合计", str(matches), str(wins),
+		str(int(total.get("damage", 0))), str(int(total.get("healing", 0))),
+	]
+	for txt in sum_cells:
+		var l := Label.new()
+		l.text = txt
+		l.add_theme_font_size_override("font_size", 15)
+		l.add_theme_color_override("font_color", GOLD)
+		l.custom_minimum_size = Vector2(120, 0)
+		grid.add_child(l)
+
+
+func _stat_block(caption: String, value: String, value_size: int = 30) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 0)
+	var cap := Label.new()
+	cap.text = caption
+	cap.add_theme_font_size_override("font_size", 13)
+	cap.add_theme_color_override("font_color", TEXT_DIM)
+	box.add_child(cap)
+	var val := Label.new()
+	val.text = value
+	val.add_theme_font_size_override("font_size", value_size)
+	val.add_theme_color_override("font_color", GOLD)
+	box.add_child(val)
+	return box
+
+
+func _open_art_page() -> void:
+	var body := _make_page("art", "立绘欣赏", "GALLERY", "大厅", _close_page)
+	var holder := Control.new()
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(holder)
+	var art := LobbyArt.new()
+	art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	art.offset_top = -10.0
+	art.offset_bottom = -18.0
+	holder.add_child(art)
+	art.set_hero(String(_gallery[_art_index]))
+
+	var prev := _arrow_button("‹", func():
+		_step_art(-1)
+		art.set_hero(String(_gallery[_art_index])))
+	prev.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	prev.offset_left = 18.0
+	prev.offset_top = -26.0
+	prev.offset_right = 78.0
+	prev.offset_bottom = 26.0
+	holder.add_child(prev)
+	var next := _arrow_button("›", func():
+		_step_art(1)
+		art.set_hero(String(_gallery[_art_index])))
+	next.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	next.offset_left = -78.0
+	next.offset_top = -26.0
+	next.offset_right = -18.0
+	next.offset_bottom = 26.0
+	holder.add_child(next)
+
+	var foot := Label.new()
+	foot.text = "← → 切换角色   ·   ESC 返回"
+	foot.add_theme_font_size_override("font_size", 12)
+	foot.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.7))
+	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(foot)
+
+
+# ---------------------------------------------------------------------------
+# 单机设置与选将（沿用原有接口，方便自检脚本驱动）
 # ---------------------------------------------------------------------------
 
 func _on_start_single_player() -> void:
 	_show_hero_draft()
 
 
-## 铺一层遮罩，把三张武将牌端端正正摆在中间；点返回就把整层摘掉。
 func _show_hero_draft() -> void:
 	if is_instance_valid(_draft):
 		return
-	## 单机随意选将：全部武将按阵营排好，玩家自己挑，不用等发牌。
 	var choices: Array = HeroData.hero_names()
 	choices.sort_custom(func(a, b): return _hero_sort_key(str(a)) < _hero_sort_key(str(b)))
 	if choices.is_empty():
 		_start_table("")
 		return
-
 	_draft = HeroDraft.popup(self, choices, "选将 · %s" % _mode_label(), true)
 	_draft.picked.connect(_on_draft_picked)
 	_draft.cancelled.connect(_close_draft)
 	_draft.reroll_requested.connect(_on_draft_reroll)
 
 
-## 单人档的重抽自己发牌：换一批三张牌面，次数就地扣掉。
-## 联机那份不一样，得等服务器认账后把剩余次数发回来（见 online_lobby）。
 func _on_draft_reroll() -> void:
 	if not is_instance_valid(_draft) or _draft.rerolls_left <= 0:
 		return
@@ -314,13 +1280,6 @@ func _on_draft_reroll() -> void:
 	var choices: Array = offers[0] if offers.size() > 0 else []
 	_draft.set_choices(choices, "选将 · %s" % _mode_label())
 	_draft.rerolls_left = _draft.rerolls_left - 1
-
-
-## 图鉴和选将同一套排序：神 → 星 → 友 → 蜀 → 魏 → 吴，同阵营按名字。
-func _hero_sort_key(hero_name: String) -> String:
-	var kingdom := str(HeroData.get_hero(hero_name).get("kingdom", ""))
-	var rank := {"神": "0", "星": "1", "友": "2", "蜀": "3", "魏": "4", "吴": "5"}
-	return "%s%s" % [rank.get(kingdom, "9"), hero_name]
 
 
 func _close_draft() -> void:
@@ -349,8 +1308,8 @@ func _start_table(hero_name: String) -> void:
 	hide()
 
 
-## 结算页「再来一局」：沿用上一局的参数直接开桌（不再走选将）。
 func _start_table_from(args: Dictionary) -> void:
+	## 结算页「再来一局」沿用上一局参数。
 	var scene := load(GAME_TABLE_SCENE) as PackedScene
 	if scene == null:
 		_show_toast("无法加载游戏场景")
@@ -366,95 +1325,40 @@ func _start_table_from(args: Dictionary) -> void:
 	hide()
 
 
-## 大模式这一排：三格等宽，第一格是现在的全部玩法，后两格只占位。
-## 等以后第二、第三个大模式做出来，把 title/note/是否可点换掉就行，布局不用动。
-func _build_grand_modes() -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(_grand_card("纸上谈兵", "身份局 · 2V2 · 大乱斗", "三国杀规则框架下的全部玩法", Callable()))
-	row.add_child(_grand_card("筹备中", "", "先留一个入口，以后开放", Callable(), false))
-	row.add_child(_grand_card("筹备中", "", "先留一个入口，以后开放", Callable(), false))
-	return row
-
-
-## 一格大模式：上面是可点的标题按钮，下面一行小字说明。
-## 没有 open 回调的格子直接禁用——玩家看得到「这里以后有个大模式」，
-## 但点不进去，也不该让它的样式看起来和能用的一样。
-func _grand_card(title: String, note: String, tip: String, on_open: Callable,
-		enabled := true) -> Control:
-	var col := VBoxContainer.new()
-	col.custom_minimum_size = Vector2(176, 0)
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 4)
-
-	var btn := GameTheme.make_button(title, GameTheme.CARD_BG if enabled else GameTheme.PANEL, 17)
-	btn.custom_minimum_size = Vector2(0, 46)
-	btn.tooltip_text = tip
-	if enabled:
-		## 当前大模式：底色深一档 + 金边 + 金字，和设置里的选中页签同一套语义。
-		## 不借「开始单人游戏」那颗绿底：同一个颜色摆两处，玩家会以为大模式本身能开局。
-		_ring(btn, GameTheme.GOLD)
-		btn.add_theme_color_override("font_color", GameTheme.GOLD)
-		btn.add_theme_color_override("font_hover_color", GameTheme.GOLD.lightened(0.18))
-		btn.add_theme_color_override("font_pressed_color", GameTheme.GOLD)
-		if on_open.is_valid():
-			btn.pressed.connect(on_open)
-	else:
-		btn.disabled = true
-	col.add_child(btn)
-
-	## 备注留空的格子（比如还没开放的占位）就不再挂一行空标签。
-	if note != "":
-		var lbl := GameTheme.label(note, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		col.add_child(lbl)
-	return col
-
-
-## 给按钮三种状态都描同一条边：只改 normal 的话，鼠标一悬停边框就消失。
-func _ring(btn: Button, color: Color) -> void:
-	for state in ["normal", "hover", "pressed"]:
-		var box := btn.get_theme_stylebox(state) as StyleBoxFlat
-		if box == null:
-			continue
-		var ringed := box.duplicate() as StyleBoxFlat
-		ringed.border_color = color
-		ringed.set_border_width_all(2)
-		btn.add_theme_stylebox_override(state, ringed)
-
-
-
-
 func _field(caption: String, ctrl: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	var lbl := GameTheme.label(caption, GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
+	var lbl := Label.new()
+	lbl.text = caption
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", TEXT_DIM)
 	lbl.custom_minimum_size = Vector2(96, 0)
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(lbl)
 	ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctrl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(ctrl)
 	return row
 
 
 func _make_name_input() -> LineEdit:
 	var edit := GameTheme.make_input("请输入昵称", _player_name)
-	edit.text_changed.connect(func(t: String): _player_name = t.strip_edges() if not t.strip_edges().is_empty() else "玩家")
+	edit.text_changed.connect(func(t: String):
+		_player_name = t.strip_edges() if not t.strip_edges().is_empty() else "玩家")
+	edit.text_submitted.connect(func(t: String): Profile.set_player_name(t))
+	edit.focus_exited.connect(func(): Profile.set_player_name(edit.text))
 	return edit
 
 
 func _make_bot_option() -> OptionButton:
 	var opt := OptionButton.new()
 	opt.custom_minimum_size = Vector2(0, 36)
-	## 项目 id 直接存人数：切换模式会按新的下限重建列表，index 和人数不再一一对应。
 	opt.item_selected.connect(func(i: int): _bot_count = int(opt.get_item_id(i)))
 	_bot_dropdown = opt
 	_sync_bot_option()
 	return opt
 
 
-## 人机难度：只影响机器人怎么打，不改任何规则。
 func _make_difficulty_option() -> OptionButton:
 	var opt := OptionButton.new()
 	opt.custom_minimum_size = Vector2(0, 36)
@@ -468,35 +1372,6 @@ func _make_difficulty_option() -> OptionButton:
 	return opt
 
 
-## 2V2 的人数被规则钉死在 4 人，所以模式下拉直接接管数量框：
-## 该锁的时候锁住（灰态说明原因），该放的时候把默认数量填回去。
-func _make_mode_option() -> OptionButton:
-	var opt := OptionButton.new()
-	opt.custom_minimum_size = Vector2(0, 36)
-	for i in MODES.size():
-		opt.add_item(String(MODES[i].get("label", "")))
-		if String(MODES[i].get("key", "")) == _mode:
-			opt.selected = i
-	if opt.selected < 0:
-		opt.selected = 0
-	opt.tooltip_text = _mode_hint_text()
-	opt.item_selected.connect(func(i: int): _select_mode(String(MODES[i].get("key", "identity"))))
-	_mode_dropdown = opt
-	_sync_bot_option()
-	return opt
-
-
-## 命令行/别名写法 → 模式 key，让 --mode 2v2 这种常见写法直接可用。
-## 老写法 "team" 没有明牌/谜底之分，一律按明牌接——它是原来那副 2V2 里
-## 唯一保得住「主公 +1 体力」的一条路，谜底档得玩家自己点名要。
-const MODE_ALIASES := {"2v2": "team_open", "2": "team_open", "team": "team_open",
-		"team_open": "team_open", "open": "team_open", "明牌": "team_open",
-		"team_hidden": "team_hidden", "hidden": "team_hidden", "谜底": "team_hidden",
-		"身份": "identity", "身份局": "identity", "identity": "identity",
-		"乱斗": "brawl", "大乱斗": "brawl", "brawl": "brawl"}
-
-
-## 允许 "2v2" / "2V2" / "team" / "身份局" 之类的写法，命令行不用记 key。
 func _select_mode(raw: String) -> void:
 	var want := raw.strip_edges().to_lower()
 	var picked := ""
@@ -511,12 +1386,9 @@ func _select_mode(raw: String) -> void:
 		_mode = picked
 	_bot_count = int(MODES[_mode_index()].get("bots", _bot_count))
 	_sync_bot_option()
-	if _mode_dropdown != null:
-		_mode_dropdown.select(_mode_index())
-		_mode_dropdown.tooltip_text = _mode_hint_text()
+	_refresh_mode_boxes()
 
 
-## 玩法说明只走悬停提示：主菜单不摆大段文字，鼠标停在下拉上才展开。
 func _mode_hint_text() -> String:
 	return String(MODES[_mode_index()].get("hint", ""))
 
@@ -528,8 +1400,6 @@ func _mode_index() -> int:
 	return 0
 
 
-## 数量框归当前模式管：低于下限的选项根本不出现在列表里，而不是摆在下面
-## 让人点了之后被引擎悄悄转成大乱斗（身份局少于 4 人就发不出身份）。
 func _sync_bot_option() -> void:
 	if _bot_dropdown == null:
 		return
@@ -546,22 +1416,10 @@ func _bot_min() -> int:
 	return int(MODES[_mode_index()].get("min_bots", 1))
 
 
-func _spacer(h: int) -> Control:
-	var c := Control.new()
-	c.custom_minimum_size = Vector2(0, h)
-	return c
+# ---------------------------------------------------------------------------
+# 设置 / 联机 / 提示
+# ---------------------------------------------------------------------------
 
-
-## 标题那两行是直接压在照片上的：白天那张天空是浅的，
-## 不描一层影子，「三国杀风格 · 卡牌对战」那行小字会糊进云里。
-func _with_text_shadow(lbl: Label) -> Label:
-	lbl.add_theme_color_override("font_shadow_color", Color(0.02, 0.03, 0.08, 0.8))
-	lbl.add_theme_constant_override("shadow_offset_x", 1)
-	lbl.add_theme_constant_override("shadow_offset_y", 1)
-	return lbl
-
-
-## 设置：铺一层和选将同构的面板，外观/音量/牌义都在这一层里。
 func _on_open_settings() -> void:
 	if is_instance_valid(_settings):
 		_settings.show_tab(SettingsHub.TAB_APPEARANCE)
@@ -570,8 +1428,13 @@ func _on_open_settings() -> void:
 	_settings.closed.connect(func(): _settings = null)
 
 
+func _on_profile_changed() -> void:
+	_player_name = Profile.player_name
+	if _page_kind == "profile":
+		_open_profile_page()
+
+
 func _on_open_online() -> void:
-	# 大厅自己订阅 Net 的消息，主菜单只负责让位。
 	var scene := load(ONLINE_LOBBY_SCENE) as PackedScene
 	if scene == null:
 		_show_toast("无法加载联机大厅")
@@ -590,12 +1453,124 @@ func _on_lobby_closed() -> void:
 func _show_toast(msg: String) -> void:
 	var lbl := GameTheme.label(msg, GameTheme.FONT_SIZE_BODY, GameTheme.GOLD)
 	lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	lbl.position = Vector2(size.x / 2.0 - 200, 40)
+	lbl.position = Vector2(size.x / 2.0 - 200, 24)
 	lbl.size = Vector2(400, 30)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(lbl)
-
 	var tw := create_tween()
 	tw.tween_interval(1.6)
 	tw.tween_property(lbl, "modulate:a", 0.0, 0.4)
 	tw.tween_callback(lbl.queue_free)
+
+
+# ---------------------------------------------------------------------------
+# 键盘
+# ---------------------------------------------------------------------------
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo():
+		return
+	if is_instance_valid(_settings) or is_instance_valid(_draft):
+		return
+	if _page_layer != null and _page_layer.visible:
+		if event.keycode == KEY_ESCAPE:
+			_on_page_back()
+			accept_event()
+		elif _page_kind == "art" and event.keycode == KEY_LEFT:
+			_step_art(-1)
+			_open_art_page()
+		elif _page_kind == "art" and event.keycode == KEY_RIGHT:
+			_step_art(1)
+			_open_art_page()
+		return
+	if not visible:
+		return
+	match event.keycode:
+		KEY_ENTER, KEY_KP_ENTER:
+			_open_grand_page()
+		KEY_1:
+			_open_heroes_page()
+		KEY_2:
+			_open_events_page()
+		KEY_3:
+			_open_profile_page()
+		KEY_H:
+			_open_art_page()
+
+
+# ---------------------------------------------------------------------------
+# 开发/自检快捷入口（与原 --demo/--shot 保持兼容）
+# ---------------------------------------------------------------------------
+
+func _str_arg(args: Array, key: String, fallback: String) -> String:
+	for i in args.size():
+		var a := String(args[i])
+		if a == key and i + 1 < args.size():
+			return String(args[i + 1])
+		if a.begins_with(key + "="):
+			return a.trim_prefix(key + "=")
+	return fallback
+
+
+func _int_arg(args: Array, key: String, fallback: int) -> int:
+	var raw := _str_arg(args, key, "")
+	return int(raw) if raw.is_valid_int() else fallback
+
+
+func _maybe_auto_start() -> bool:
+	var args: Array = OS.get_cmdline_user_args()
+	if not args.has("--demo"):
+		return false
+	_select_mode(_str_arg(args, "--mode", _mode))
+	_bot_count = _int_arg(args, "--bots", _bot_count)
+	var diff := _str_arg(args, "--difficulty", _difficulty)
+	_difficulty = diff if diff in ["easy", "normal", "hard"] else "normal"
+	_sync_bot_option()
+	var hero := _str_arg(args, "--hero", "")
+	if hero == "" or HeroData.get_hero(hero).is_empty():
+		var offers: Array = HeroData.deal_offers(1)
+		var choices: Array = offers[0] if offers.size() > 0 else []
+		hero = String(choices[0]) if not choices.is_empty() else ""
+	_start_table(hero)
+	return true
+
+
+func _maybe_shot() -> void:
+	var args: Array = OS.get_cmdline_user_args()
+	if not args.has("--shot"):
+		return
+	var page := _str_arg(args, "--page", "")
+	match page:
+		"grand":
+			_open_grand_page()
+		"platform":
+			_open_platform_page()
+		"single":
+			_open_platform_page()
+			_open_single_page()
+		"heroes":
+			_open_heroes_page()
+		"events":
+			_open_events_page()
+		"profile":
+			_open_profile_page()
+		"art":
+			_open_art_page()
+	if args.has("--page-index"):
+		_art_index = clampi(_int_arg(args, "--page-index", 0), 0, _gallery.size() - 1)
+		if page == "art":
+			_open_art_page()
+	if args.has("--draft"):
+		_show_hero_draft()
+	if args.has("--settings"):
+		_on_open_settings()
+		if args.has("--tab") and is_instance_valid(_settings):
+			_settings.show_tab(_int_arg(args, "--tab", 0))
+	if args.has("--lobby"):
+		_on_open_online()
+		await get_tree().create_timer(0.8).timeout
+	await get_tree().create_timer(1.2).timeout
+	var img := get_viewport().get_texture().get_image()
+	img.save_png("user://menu_shot.png")
+	print("截图已存 ", OS.get_user_data_dir(), "/menu_shot.png")
+	get_tree().quit()

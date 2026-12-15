@@ -253,6 +253,19 @@ static func card_label(card: Dictionary) -> String:
 # 通用小工具
 # ---------------------------------------------------------------------------
 
+func _heal_player(target, amount: int, healer = null) -> int:
+	## 回复体力的统一入口（顺带记个人档案里的治疗量）。
+	## 返回实际回复的点数：满血或已阵亡时不会超过上限。
+	if target == null or amount <= 0:
+		return 0
+	var before: int = target.hp
+	target.hp = mini(target.hp + amount, target.max_hp)
+	var healed: int = target.hp - before
+	if healed > 0 and healer != null:
+		healer.healing_done += healed
+	return healed
+
+
 func _log(msg: String) -> void:
 	game_log.append(msg)
 

@@ -152,7 +152,7 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 		for pid in e.seat_order:
 			var p: PlayerState = e.players[pid]
 			if p.is_alive and p.hp < p.max_hp:
-				p.hp += 1
+				e._heal_player(p, 1, player)
 		e._log("%s 使用【桃园结义】，所有角色回复 1 点体力" % player.name)
 		return e._ok("所有角色回复 1 点体力")
 

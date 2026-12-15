@@ -212,46 +212,61 @@ func _restore_mode(settings: Node, saved_mode: String) -> void:
 	settings.call("set_menu_bg_mode", saved_mode if Backdrop.MODES.has(saved_mode) else "auto")
 
 
-## 菜单最上面那排「大模式」：纸上谈兵（现役，唯一可点）+ 两个占位格子。
-## 占位格必须禁用——玩家不该点进去才发现是个空壳；点纸上谈兵只讲清这套规则，
-## 不该顺手把下面的具体玩法改掉。
+## 大模式独立页：纸上谈兵（现役，唯一可点）+ 两个筹备占位。
 func _check_grand_modes(menu: Node) -> void:
-	var paper: Button = null
-	var slots: Array[Button] = []
-	for node in menu.find_children("*", "Button", true, false):
-		var b := node as Button
-		if b == null:
+	menu.call("_open_grand_page")
+	var page := menu.get("_page") as Control
+	_eq("大模式独立页已打开", String(menu.get("_page_kind")), "grand")
+	var texts: Array[String] = []
+	if page != null:
+		for node in page.find_children("*", "Label", true, false):
+			if (node as Label).is_visible_in_tree():
+				texts.append((node as Label).text)
+	var paper_count := 0
+	var prep_count := 0
+	for node in page.find_children("*", "Label", true, false) as Array:
+		var lbl := node as Label
+		if not lbl.is_visible_in_tree():
 			continue
-		if b.text == "纸上谈兵":
-			paper = b
-		elif b.text == "筹备中":
-			slots.append(b)
-	_eq("大模式：纸上谈兵在且可点", paper != null and not paper.disabled, true)
-	_eq("大模式：留了两个空位", slots.size(), 2)
-	var all_disabled := true
-	for s in slots:
-		all_disabled = all_disabled and s.disabled
-	_eq("大模式：空位都点不进去", all_disabled, true)
-	if paper != null:
-		paper.pressed.emit()
-	_eq("点当前大模式不改变具体玩法", String(menu.get("_mode")), "identity")
-	_eq("玩法说明行已移除", menu.get("_mode_hint"), null)
+		if lbl.get_theme_font_size("font_size") == 24:
+			if lbl.text == "纸上谈兵":
+				paper_count += 1
+			elif lbl.text == "筹备中":
+				prep_count += 1
+	_eq("大模式：纸上谈兵有且只有一张", paper_count, 1)
+	_eq("大模式：留了两个筹备空位", prep_count, 2)
+	var card_btns: Array = []
+	if page != null:
+		for node in page.find_children("*", "Button", true, false):
+			var b := node as Button
+			if b.text == "":
+				card_btns.append(b)
+	_eq("大模式：只有现役那张能点", card_btns.size(), 1)
+	if card_btns.size() == 1:
+		(card_btns[0] as Button).pressed.emit()
+	_eq("点纸上谈兵进入单机/联机层", String(menu.get("_page_kind")), "platform")
+	menu.call("_open_grand_page")
+	_eq("大模式页不改变具体玩法", String(menu.get("_mode")), "identity")
+	menu.call("_close_page")
 
 
 ## 模式改了，数量框该锁的锁、该回默认值的回、该抬的下限抬，提示行跟着换。
 ## 2V2 现在有明牌/谜底两档，两档的说明必须各说各的：玩家选的就是那点差别。
 func bots_tip(menu: Node) -> String:
-	return String((menu.get("_mode_dropdown") as OptionButton).tooltip_text)
+	var boxes := menu.get("_mode_boxes") as Dictionary
+	var btn := boxes.get(String(menu.get("_mode")), null) as Button
+	return String(btn.tooltip_text) if btn != null else ""
 
 
 func _check_mode_wiring(menu: Node) -> void:
+	menu.call("_open_single_page")
 	var bots := menu.get("_bot_dropdown") as OptionButton
 	menu.call("_select_mode", "2v2")
 	_eq("2V2 老写法落到明牌档", String(menu.get("_mode")), "team_open")
 	_eq("2V2 机器人数量", int(menu.get("_bot_count")), 3)
 	_eq("2V2 锁死数量框", bool(bots.disabled), true)
 	_eq("2V2 数量框也从 3 个起", int(bots.get_item_id(0)), 3)
-	_eq("下拉框选中明牌", int((menu.get("_mode_dropdown") as OptionButton).selected), 1)
+	_eq("当前玩法卡写着 2V2 明牌", String((menu.get("_single_mode_title") as Label).text).contains("明牌"), true)
 	_eq("明牌说明挂在悬停提示上",
 			String(bots_tip(menu)).contains("身份全部翻开"), true)
 
@@ -259,7 +274,7 @@ func _check_mode_wiring(menu: Node) -> void:
 	_eq("谜底模式 key", String(menu.get("_mode")), "team_hidden")
 	_eq("谜底机器人数量", int(menu.get("_bot_count")), 3)
 	_eq("谜底同样锁死数量框", bool((menu.get("_bot_dropdown") as OptionButton).disabled), true)
-	_eq("下拉框选中谜底", int((menu.get("_mode_dropdown") as OptionButton).selected), 2)
+	_eq("当前玩法卡写着 2V2 谜底", String((menu.get("_single_mode_title") as Label).text).contains("谜底"), true)
 	_eq("谜底说明挂在悬停提示上",
 			String(bots_tip(menu)).contains("全靠自己读"), true)
 
@@ -267,10 +282,10 @@ func _check_mode_wiring(menu: Node) -> void:
 	_eq("身份局模式 key", String(menu.get("_mode")), "identity")
 	_eq("身份局机器人数量", int(menu.get("_bot_count")), 4)
 	_eq("身份局放开数量框", bool(bots.disabled), false)
-	_eq("下拉框选中身份局", int((menu.get("_mode_dropdown") as OptionButton).selected), 0)
+	_eq("当前玩法卡写着身份局", String((menu.get("_single_mode_title") as Label).text).contains("身份局"), true)
 	_eq("身份局说明挂在悬停提示上",
 			String(bots_tip(menu)).contains("由主公先动手"), true)
-	_eq("说明不占版面（没有说明标签）", menu.get("_mode_hint"), null)
+	_eq("说明挂在当前玩法卡上（没有旧提示行）", menu.get("_mode_hint"), null)
 
 	## 身份局人机锁死在 4 个以上：引擎那边 4 个人就发得出身份，但单机这一档
 	## 给的是标准 5 人局，低于 4 个的选项根本不该摆在数量框里。
@@ -290,7 +305,7 @@ func _check_mode_wiring(menu: Node) -> void:
 	menu.set("_bot_count", 7)
 	menu.call("_select_mode", "brawl")
 	_eq("大乱斗回到默认数量", int(menu.get("_bot_count")), 2)
-	_eq("下拉框选中大乱斗", int((menu.get("_mode_dropdown") as OptionButton).selected), 3)
+	_eq("当前玩法卡写着大乱斗", String((menu.get("_single_mode_title") as Label).text).contains("大乱斗"), true)
 	## 大乱斗没有身份可发，人数门槛不存在，下限仍是 1 个。
 	_eq("大乱斗数量框仍从 1 个起", int(bots.get_item_id(0)), 1)
 	_eq("大乱斗数量框给满 1~8", bots.get_item_count(), 8)

@@ -1,0 +1,77 @@
+extends Control
+class_name LobbyIcon
+
+## 大厅左侧菜单的线框小图标：纯绘制，不依赖贴图。
+## 每个 kind 一个画法，颜色默认亮白，可随主题改。
+
+var kind := "codex"
+var color := Color("#e8eef5")
+
+
+func _ready() -> void:
+	custom_minimum_size = Vector2(42, 42)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func setup(k: String, c: Color = Color("#e8eef5")) -> void:
+	kind = k
+	color = c
+	queue_redraw()
+
+
+func _p(x: float, y: float) -> Vector2:
+	return Vector2(x * size.x, y * size.y)
+
+
+func _draw() -> void:
+	var w := 2.0
+	match kind:
+		"codex":
+			## 相框里的人像：身份牌 / 角色图鉴
+			var r := Rect2(_p(0.16, 0.14), Vector2(size.x * 0.68, size.y * 0.72))
+			draw_rect(r, color, false, w)
+			draw_arc(_p(0.5, 0.40), size.x * 0.10, 0, TAU, 24, color, w)
+			draw_arc(_p(0.5, 0.78), size.x * 0.22, PI, TAU, 24, color, w)
+		"events":
+			## 四角星：事件 / 奇遇
+			var pts: Array[Vector2] = [
+				_p(0.5, 0.08), _p(0.60, 0.40), _p(0.92, 0.5), _p(0.60, 0.60),
+				_p(0.5, 0.92), _p(0.40, 0.60), _p(0.08, 0.5), _p(0.40, 0.40),
+			]
+			pts.append(pts[0])
+			draw_polyline(pts, color, w)
+			draw_arc(_p(0.5, 0.5), size.x * 0.07, 0, TAU, 16, color, w)
+		"profile":
+			## 六边形 + 指针：个人档案
+			var hex: Array[Vector2] = []
+			for i in 7:
+				var a := TAU * float(i) / 6.0 - PI / 6.0
+				hex.append(_p(0.5 + cos(a) * 0.38, 0.5 + sin(a) * 0.38))
+			draw_polyline(hex, color, w)
+			draw_line(_p(0.5, 0.5), _p(0.5, 0.26), color, w)
+			draw_line(_p(0.5, 0.5), _p(0.66, 0.58), color, w)
+		"grand":
+			## 叠层方块：大模式
+			draw_rect(Rect2(_p(0.18, 0.28), Vector2(size.x * 0.5, size.y * 0.5)), color, false, w)
+			draw_rect(Rect2(_p(0.32, 0.14), Vector2(size.x * 0.5, size.y * 0.5)), color, false, w)
+		"solo":
+			## 单人 + 播放三角
+			draw_arc(_p(0.34, 0.34), size.x * 0.12, 0, TAU, 20, color, w)
+			draw_polyline([_p(0.12, 0.80), _p(0.24, 0.56), _p(0.44, 0.56), _p(0.56, 0.80)], color, w)
+			var tri := PackedVector2Array([_p(0.66, 0.40), _p(0.86, 0.52), _p(0.66, 0.64)])
+			draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), color, w)
+		"online":
+			## 地球：联机
+			draw_arc(_p(0.5, 0.5), size.x * 0.36, 0, TAU, 36, color, w)
+			draw_arc(_p(0.5, 0.5), size.x * 0.16, 0, TAU, 24, color, w)
+			draw_line(_p(0.14, 0.5), _p(0.86, 0.5), color, w)
+			draw_line(_p(0.5, 0.14), _p(0.5, 0.86), color, w)
+		"gallery":
+			## 画框 + 山 + 日：立绘欣赏
+			draw_rect(Rect2(_p(0.14, 0.18), Vector2(size.x * 0.72, size.y * 0.64)), color, false, w)
+			draw_polyline([_p(0.20, 0.70), _p(0.40, 0.46), _p(0.54, 0.60), _p(0.66, 0.48), _p(0.80, 0.70)], color, w)
+			draw_arc(_p(0.66, 0.32), size.x * 0.06, 0, TAU, 16, color, w)
+		"arrow":
+			draw_polyline([_p(0.36, 0.20), _p(0.66, 0.50), _p(0.36, 0.80)], color, w)
+		_:
+			draw_arc(_p(0.5, 0.5), size.x * 0.3, 0, TAU, 28, color, w)

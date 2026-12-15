@@ -92,7 +92,7 @@ func _play_basic(player: PlayerState, card: Dictionary, tag: String, targets: Ar
 	# 大台北：仅在自己受伤时可用（濒死救人在 await_peach 流程中）
 	if player.hp >= player.max_hp:
 		return e._fail("体力已满，不能使用【大台北】")
-	player.hp += 1
+	e._heal_player(player, 1, player)
 	e._log("%s 使用【大台北】，回复 1 点体力（%d/%d）" % [player.name, player.hp, player.max_hp])
 	return e._ok("回复 1 点体力")
 
@@ -102,7 +102,7 @@ func _play_yoxi(player: PlayerState) -> Dictionary:
 	if player.hp >= player.max_hp:
 		return e._fail("体力已满，不能使用【哟西】")
 	var heal := mini(2, player.max_hp - player.hp)
-	player.hp += heal
+	e._heal_player(player, heal, player)
 	e._log("%s 使用【哟西】，回复 %d 点体力（%d/%d）"
 			% [player.name, heal, player.hp, player.max_hp])
 	return e._ok("回复 %d 点体力" % heal)

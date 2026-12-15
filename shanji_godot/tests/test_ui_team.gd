@@ -82,7 +82,10 @@ func _check_setup(table: Control, mode: String) -> void:
 	for team in eng.team_lords.keys():
 		var lord := eng.get_player(str(eng.team_lords[team]))
 		var base := int(HeroData.get_hero(lord.hero_name).get("max_hp", 4))
-		_eq("%s 主公体力上限" % tag, lord.max_hp, base + 1 if mode == "team_open" else base)
+		## 随机到神·林慕远当主公时，开局技【卷死各位】会再扣 1 点上限。
+		var lin_cut := 1 if lord.hero_name == "神·林慕远" else 0
+		_eq("%s 主公体力上限" % tag, lord.max_hp,
+				(base + 1 if mode == "team_open" else base) - lin_cut)
 	if mode == "team_open":
 		var roles: Array[int] = []
 		for i in eng.seat_order.size():

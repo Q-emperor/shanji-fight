@@ -13,9 +13,9 @@ const DRAFT_TITLE := "选将 · 三张里挑一张"
 ## 从菜单点进大厅不该像换了个游戏。压暗层比菜单稍重一点——
 ## 大厅全是列表和小字，照片的灯斑会糊字。
 const LOBBY_BG_NODE := "LobbyBg"
-const LOBBY_BG_DIM := Color(0.043, 0.063, 0.125, 0.62)
+const LOBBY_BG_DIM := Color(0.018, 0.032, 0.050, 0.84)
 ## 白天那张压得比夜景轻一档，但大厅全是小字，仍比主菜单重。
-const LOBBY_BG_DIM_DAY := Color(0.043, 0.063, 0.125, 0.44)
+const LOBBY_BG_DIM_DAY := Color(0.018, 0.032, 0.050, 0.68)
 
 ## 联机可选模式：key 与服务器 ROOM_MODES、主菜单 MODES 三处一字不差。
 ## 单机靠机器人补位，联机按实际坐了几个座位判断，所以这里只留名字和说明。
@@ -218,6 +218,8 @@ func _build_layout() -> void:
 	main.add_theme_constant_override("separation", 10)
 	root.add_child(main)
 
+	## 页头与主菜单同一套语言：‹ 返回 ESC 标题 EN。
+	main.add_child(_build_header())
 	## 连接信息收进顶部一条：房间列表要的是竖着的空间，服务器地址不需要占一栏。
 	main.add_child(_build_topbar())
 
@@ -257,11 +259,65 @@ func _build_layout() -> void:
 
 	_toast = GameTheme.label("", GameTheme.FONT_SIZE_BODY, GameTheme.GOLD)
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_toast.position = Vector2(430, 82)
+	_toast.position = Vector2(430, 132)
 	_toast.size = Vector2(420, 26)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.modulate.a = 0.0
 	add_child(_toast)
+
+
+func _build_header() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	var back := Button.new()
+	back.text = "‹ 选择对战方式"
+	back.focus_mode = Control.FOCUS_NONE
+	back.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	back.add_theme_font_size_override("font_size", 14)
+	back.add_theme_color_override("font_color", Color("#e8edf2"))
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.05, 0.08, 0.12, 0.9)
+	normal.border_color = Color(0.22, 0.30, 0.38, 0.6)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(3)
+	normal.content_margin_left = 12
+	normal.content_margin_right = 12
+	normal.content_margin_top = 6
+	normal.content_margin_bottom = 6
+	var hover := normal.duplicate()
+	hover.bg_color = Color(0.08, 0.12, 0.17, 0.95)
+	hover.border_color = Color(0.85, 0.70, 0.38, 0.7)
+	back.add_theme_stylebox_override("normal", normal)
+	back.add_theme_stylebox_override("hover", hover)
+	back.add_theme_stylebox_override("pressed", hover)
+	back.pressed.connect(func():
+		Sfx.play("click")
+		_on_back_to_menu())
+	row.add_child(back)
+	var esc := Label.new()
+	esc.text = "ESC"
+	esc.add_theme_font_size_override("font_size", 10)
+	esc.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.55))
+	esc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(esc)
+	var title := Label.new()
+	title.text = "联机对战"
+	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_color_override("font_color", Color("#f2f5f9"))
+	row.add_child(title)
+	var en := Label.new()
+	en.text = "ONLINE"
+	en.add_theme_font_size_override("font_size", 11)
+	en.add_theme_color_override("font_color", Color(0.55, 0.62, 0.70, 0.9))
+	en.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(en)
+	var line := ColorRect.new()
+	line.color = Color(0.22, 0.30, 0.38, 0.35)
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.custom_minimum_size = Vector2(0, 1)
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(line)
+	return row
 
 
 ## 顶部一条：左边标题与状态，右边地址/端口/昵称/连接。
@@ -272,7 +328,7 @@ func _build_topbar() -> PanelContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 
-	var title := GameTheme.label("联机大厅", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
+	var title := GameTheme.label("连接", GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(title)
 
@@ -383,9 +439,6 @@ func _build_server_page() -> void:
 	var grow := Control.new()
 	grow.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_server_box.add_child(grow)
-	var back := GameTheme.make_button("返回主菜单", GameTheme.PANEL, GameTheme.FONT_SIZE_SMALL)
-	back.pressed.connect(_on_back_to_menu)
-	_server_box.add_child(back)
 
 
 func _build_room_page(box: VBoxContainer) -> void:

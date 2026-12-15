@@ -50,6 +50,9 @@ var jiuzu_ready: bool = false
 var jiuzu_used: bool = false
 ## 【延时锦囊】剩余回合数：每回合开始 -1，归零时摸 3 张并清空。
 var delayed_draw: int = 0
+## 单机战绩统计：本局造成的伤害 / 实际回复的体力（个人档案用）。
+var damage_dealt: int = 0
+var healing_done: int = 0
 
 func hand_limit() -> int:
 	## 手牌上限 = 当前体力（至少保留 1 张，濒死/阵亡后不再弃牌）

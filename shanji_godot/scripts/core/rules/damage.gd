@@ -51,7 +51,7 @@ func respond_peach(pid: String, play: bool, card_id: int = -1) -> Dictionary:
 		if card.is_empty() or not e._is_peach_card(saver, card):
 			return e._fail("你没有【大台北】")
 		e._discard_hand_card(saver, card)
-		dying.hp += 1
+		e._heal_player(dying, 1, saver)
 		e._log("%s 对 %s 使用【大台北】（濒死者体力 %d）" % [saver.name, dying.name, dying.hp])
 		if dying.hp >= 1:
 			e._rescue_dying(dying, pa)
@@ -151,6 +151,9 @@ func _deal_damage(source: PlayerState, target: PlayerState, amount: int, cause_c
 			"resume": resume,
 		}
 		return
+	## 战绩统计：伤害来源记入造成伤害（个人档案用）。
+	if source != null:
+		source.damage_dealt += amount
 	target.hp -= amount
 	e._log("%s 受到 %d 点伤害（%d/%d）" % [target.name, amount, target.hp, target.max_hp])
 	## 【真的在卖弱】：林慕远受伤后给伤害来源一个「弱」标记。

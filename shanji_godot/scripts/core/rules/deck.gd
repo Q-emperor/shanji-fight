@@ -70,7 +70,7 @@ func _after_armor_lost(player: PlayerState, card: Dictionary) -> void:
 		return
 	if player == null or not player.is_alive or player.hp >= player.max_hp:
 		return
-	player.hp += 1
+	e._heal_player(player, 1, player)
 	e._log("%s 的【白银狮子】离开装备区，回复 1 点体力" % player.name)
 
 
