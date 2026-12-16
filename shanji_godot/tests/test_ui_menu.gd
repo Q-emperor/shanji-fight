@@ -55,6 +55,12 @@ func _check_background(menu: Node, settings: Node) -> void:
 	_eq("不再有白天那层", menu.get_node_or_null("MenuBgDay"), null)
 	_eq("左下角不再有背景开关", menu.get_node_or_null("MenuBgToggle"), null)
 	_eq("设置里不再存背景档位", settings.get("menu_bg_mode"), null)
+	var floats := menu.get_node_or_null("MenuBgBlocks")
+	if floats == null:
+		_fails.append("主菜单没有摆出悬浮石碑层 MenuBgBlocks")
+	else:
+		_eq("悬浮石碑都加载进来了", int(floats.call("block_count")), 6)
+		_eq("悬浮石碑层在压暗层下面", floats.get_index() < dim.get_index(), true)
 
 
 ## 大模式独立页：纸上谈兵（现役，唯一可点）+ 两个筹备占位。

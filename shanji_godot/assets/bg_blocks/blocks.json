@@ -1,0 +1,71 @@
+{
+ "scale": 2.4,
+ "blocks": [
+  {
+   "name": "left_tablet",
+   "file": "left_tablet.png",
+   "x": 443,
+   "y": 563,
+   "w": 126,
+   "h": 128,
+   "amp": 6.0,
+   "period": 5.4,
+   "phase": 0.6
+  },
+  {
+   "name": "center_stack",
+   "file": "center_stack.png",
+   "x": 903,
+   "y": 435,
+   "w": 227,
+   "h": 379,
+   "amp": 9.0,
+   "period": 6.2,
+   "phase": 2.2
+  },
+  {
+   "name": "far_a",
+   "file": "far_a.png",
+   "x": 671,
+   "y": 589,
+   "w": 66,
+   "h": 100,
+   "amp": 3.0,
+   "period": 6.8,
+   "phase": 1.4
+  },
+  {
+   "name": "far_b",
+   "file": "far_b.png",
+   "x": 795,
+   "y": 584,
+   "w": 47,
+   "h": 52,
+   "amp": 2.2,
+   "period": 7.2,
+   "phase": 3.4
+  },
+  {
+   "name": "right_upper",
+   "file": "right_upper.png",
+   "x": 1239,
+   "y": 18,
+   "w": 597,
+   "h": 598,
+   "amp": 11.0,
+   "period": 7.0,
+   "phase": 0.0
+  },
+  {
+   "name": "right_lower",
+   "file": "right_lower.png",
+   "x": 1340,
+   "y": 450,
+   "w": 579,
+   "h": 498,
+   "amp": 11.0,
+   "period": 7.0,
+   "phase": 0.0
+  }
+ ]
+}

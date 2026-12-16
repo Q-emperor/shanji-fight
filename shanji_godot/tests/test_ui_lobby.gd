@@ -91,6 +91,12 @@ func _check_background(lobby: Node) -> void:
 	_eq("照片不吃点击", bg.mouse_filter == Control.MOUSE_FILTER_IGNORE, true)
 	_eq("不再有白天那层", lobby.get_node_or_null("LobbyBgDay"), null)
 	_eq("压暗层够重", dim.color.a >= 0.6, true)
+	var floats := lobby.get_node_or_null("LobbyBgBlocks")
+	if floats == null:
+		_fails.append("大厅没有摆出悬浮石碑层 LobbyBgBlocks")
+	else:
+		_eq("大厅悬浮石碑都加载进来了", int(floats.call("block_count")), 6)
+		_eq("大厅悬浮石碑层在压暗层下面", floats.get_index() < dim.get_index(), true)
 
 
 ## 弹窗 → 点一张 → 确认：面板收起，选择发出去，服务器回执再回填界面。
