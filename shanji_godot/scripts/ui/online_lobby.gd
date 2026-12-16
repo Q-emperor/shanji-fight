@@ -9,13 +9,10 @@ const TABLE_SCENE := "res://scenes/ui/game_table.tscn"
 ## 选将面板的标题：第一次弹出和重抽后换牌面都用同一句，重抽不改口径。
 const DRAFT_TITLE := "选将 · 三张里挑一张"
 
-## 大厅背景与主菜单同一处校门（白天 / 夜晚两张，切换规则也共用）：
-## 从菜单点进大厅不该像换了个游戏。压暗层比菜单稍重一点——
-## 大厅全是列表和小字，照片的灯斑会糊字。
+## 大厅背景与主菜单同一张图：从菜单点进大厅不该像换了个游戏。
+## 压暗层比菜单稍重一点——大厅全是列表和小字，照片的灯斑会糊字。
 const LOBBY_BG_NODE := "LobbyBg"
 const LOBBY_BG_DIM := Color(0.018, 0.032, 0.050, 0.84)
-## 白天那张压得比夜景轻一档，但大厅全是小字，仍比主菜单重。
-const LOBBY_BG_DIM_DAY := Color(0.018, 0.032, 0.050, 0.68)
 
 ## 联机可选模式：key 与服务器 ROOM_MODES、主菜单 MODES 三处一字不差。
 ## 单机靠机器人补位，联机按实际坐了几个座位判断，所以这里只留名字和说明。
@@ -194,11 +191,9 @@ func _spacer(h: int) -> Control:
 	return c
 
 
-## 夜景/白天两张照片压在纯色底上，再盖一层暗色给列表让路。
-## 界面是刚建起来的，没有「上一张」可溶，所以按档位直接落位。
+## 背景图压在纯色底上，再盖一层暗色给列表让路。
 func _build_background() -> void:
-	Backdrop.build(self, LOBBY_BG_NODE, LOBBY_BG_DIM, LOBBY_BG_DIM_DAY)
-	Backdrop.refresh(self, LOBBY_BG_NODE, Settings.menu_bg_mode, true)
+	Backdrop.build(self, LOBBY_BG_NODE, LOBBY_BG_DIM)
 
 
 func _build_layout() -> void:

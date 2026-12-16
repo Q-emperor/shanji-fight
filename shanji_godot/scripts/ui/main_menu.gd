@@ -3,14 +3,17 @@ extends Control
 ## 主界面（大厅）：参考《极之零境》的左侧菜单 + 右侧立绘风格，分页独立绘制。
 ## 页面层级：大厅 → 大模式 → 单机/联机 → 单机小模式（或联机大厅）。
 ## 其余入口：角色图鉴 / 事件（留空）/ 个人档案（单机战绩）/ 立绘欣赏。
-## 背景仍用校门白天/夜晚两张（Backdrop），左下角那枚「背景」开关保留在主页。
+## 背景用一张图（Backdrop），不再分白天/夜晚，也没有左下角切换按钮。
 
 const GAME_TABLE_SCENE := "res://scenes/ui/game_table.tscn"
 const ONLINE_LOBBY_SCENE := "res://scenes/ui/online_lobby.tscn"
 
 const MENU_BG_NODE := "MenuBg"
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
-const MENU_BG_DIM_DAY := Color(0.020, 0.038, 0.060, 0.46)
+
+## 左侧栏宽度 = 屏幕宽度 × 黄金分割的一半（0.618 / 2 ≈ 0.309）。
+## 主页左暗幕、左菜单列、立绘左缘、分页左暗幕都读这一个数。
+const LEFT_FRAC := 0.30901699437494745
 
 ## 单人小模式表（规则与引擎一致；key 与服务器/桌面共用）。
 const MODES := [
@@ -61,7 +64,6 @@ var _bot_dropdown: OptionButton
 var _lobby: Node
 var _draft: HeroDraft
 var _settings: SettingsHub
-var _bg_toggle: Button
 var _enter_btn: Button
 var _top_buttons: HBoxContainer
 
@@ -94,7 +96,6 @@ func _ready() -> void:
 	_build_home()
 	_top_buttons = _build_top_buttons()
 	_build_enter_button()
-	_build_bg_toggle()
 	_page_layer = Control.new()
 	_page_layer.name = "PageLayer"
 	_page_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -103,12 +104,8 @@ func _ready() -> void:
 	add_child(_page_layer)
 
 	visibility_changed.connect(_sync_music)
-	visibility_changed.connect(func(): _sync_background())
-	Settings.settings_changed.connect(_on_settings_changed)
 	Profile.profile_changed.connect(_on_profile_changed)
 	_sync_music()
-	_sync_background(true)
-	_start_bg_clock()
 	if not _maybe_auto_start():
 		_maybe_shot()
 
@@ -139,52 +136,7 @@ func _build_background() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
-	Backdrop.build(self, MENU_BG_NODE, MENU_BG_DIM, MENU_BG_DIM_DAY)
-
-
-func _build_bg_toggle() -> void:
-	## 左下角的背景档位开关（自动 → 白天 → 夜晚）。名字保留给自检用。
-	var btn := GameTheme.make_button(_bg_toggle_text(), Color(0.09, 0.13, 0.17, 0.80), 12, 10)
-	btn.name = "MenuBgToggle"
-	btn.tooltip_text = "白天那张校门照片按早 6 点到晚 6 点自动换上，其余时间是夜景。\n点这里可以钉死成其中一张，再点回自动。"
-	btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	btn.offset_left = 24
-	btn.offset_top = -50
-	btn.offset_right = 204
-	btn.offset_bottom = -16
-	btn.pressed.connect(_on_bg_toggle)
-	add_child(btn)
-	_bg_toggle = btn
-
-
-func _on_bg_toggle() -> void:
-	Settings.set_menu_bg_mode(Backdrop.next_mode(Settings.menu_bg_mode))
-
-
-func _on_settings_changed(key: String) -> void:
-	if key == "menu_bg_mode":
-		_sync_background()
-
-
-func _bg_toggle_text() -> String:
-	return Backdrop.toggle_text(Settings.menu_bg_mode, Backdrop.hour_now())
-
-
-func _sync_background(instant := false) -> void:
-	if not visible:
-		return
-	Backdrop.refresh(self, MENU_BG_NODE, Settings.menu_bg_mode, instant)
-	if _bg_toggle != null:
-		_bg_toggle.text = _bg_toggle_text()
-
-
-func _start_bg_clock() -> void:
-	var tick := Timer.new()
-	tick.name = "BgClock"
-	tick.wait_time = Backdrop.AUTO_RECHECK_SECONDS
-	tick.timeout.connect(func(): _sync_background())
-	add_child(tick)
-	tick.start()
+	Backdrop.build(self, MENU_BG_NODE, MENU_BG_DIM)
 
 
 # ---------------------------------------------------------------------------
@@ -202,10 +154,10 @@ func _build_home() -> void:
 	var left_shade := ColorRect.new()
 	left_shade.color = Color(0.012, 0.026, 0.044, 0.78)
 	left_shade.anchor_left = 0.0
-	left_shade.anchor_right = 0.0
+	left_shade.anchor_right = LEFT_FRAC
 	left_shade.anchor_top = 0.0
 	left_shade.anchor_bottom = 1.0
-	left_shade.offset_right = 460.0
+	left_shade.offset_right = 0.0
 	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_home.add_child(left_shade)
 
@@ -213,7 +165,8 @@ func _build_home() -> void:
 	_home_art = LobbyArt.new()
 	_home_art.name = "HomeArt"
 	_home_art.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_home_art.offset_left = 430.0
+	_home_art.anchor_left = LEFT_FRAC
+	_home_art.offset_left = 16.0
 	_home_art.offset_top = 40.0
 	_home_art.offset_right = -24.0
 	_home_art.offset_bottom = -44.0
@@ -222,13 +175,13 @@ func _build_home() -> void:
 
 	var prev := _arrow_button("‹", func(): _step_art(-1))
 	prev.set_anchors_preset(Control.PRESET_FULL_RECT)
-	prev.anchor_left = 0.46
+	prev.anchor_left = LEFT_FRAC
 	prev.anchor_top = 0.5
-	prev.anchor_right = 0.46
+	prev.anchor_right = LEFT_FRAC
 	prev.anchor_bottom = 0.5
-	prev.offset_left = -30.0
+	prev.offset_left = 18.0
 	prev.offset_top = -26.0
-	prev.offset_right = 30.0
+	prev.offset_right = 78.0
 	prev.offset_bottom = 26.0
 	_home.add_child(prev)
 	var next := _arrow_button("›", func(): _step_art(1))
@@ -246,10 +199,10 @@ func _build_home() -> void:
 	## 左列：标题 → 破局者 → 菜单 → 底部
 	var margin := MarginContainer.new()
 	margin.anchor_left = 0.0
-	margin.anchor_right = 0.0
+	margin.anchor_right = LEFT_FRAC
 	margin.anchor_top = 0.0
 	margin.anchor_bottom = 1.0
-	margin.offset_right = 448.0
+	margin.offset_right = 0.0
 	margin.add_theme_constant_override("margin_left", 46)
 	margin.add_theme_constant_override("margin_top", 34)
 	margin.add_theme_constant_override("margin_right", 16)
@@ -345,7 +298,7 @@ func _step_art(delta: int) -> void:
 
 
 func _build_top_buttons() -> HBoxContainer:
-	## 右上角：立绘欣赏 + 设置（设置里还有外观/声音/牌义与角色图鉴页签）。
+	## 右上角：立绘欣赏 + 设置（设置里还有外观/声音、牌义一览两页签）。
 	var box := HBoxContainer.new()
 	box.name = "TopButtons"
 	box.add_theme_constant_override("separation", 10)
@@ -364,7 +317,7 @@ func _build_top_buttons() -> HBoxContainer:
 
 	var set_btn := _ghost_button("设置", func(): _on_open_settings())
 	set_btn.name = "MenuSettingsButton"
-	set_btn.tooltip_text = "外观与声音、牌意一览、角色图鉴"
+	set_btn.tooltip_text = "外观与声音、牌意一览"
 	set_btn.custom_minimum_size = Vector2(92, 38)
 	box.add_child(set_btn)
 	return box
@@ -570,7 +523,6 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	_home.visible = false
 	_top_buttons.visible = false
 	_enter_btn.visible = false
-	_bg_toggle.visible = false
 	_page_layer.visible = true
 
 	_page = Control.new()
@@ -586,7 +538,8 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	var left_shade := ColorRect.new()
 	left_shade.color = Color(0.010, 0.022, 0.036, 0.55)
 	left_shade.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	left_shade.offset_right = 470.0
+	left_shade.anchor_right = LEFT_FRAC
+	left_shade.offset_right = 0.0
 	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_page.add_child(left_shade)
 
@@ -661,8 +614,6 @@ func _clear_page() -> void:
 		_top_buttons.visible = true
 	if _enter_btn != null:
 		_enter_btn.visible = true
-	if _bg_toggle != null:
-		_bg_toggle.visible = true
 
 
 func _close_page() -> void:

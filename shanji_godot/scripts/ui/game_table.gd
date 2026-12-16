@@ -617,7 +617,7 @@ func _build_main_menu() -> Control:
 	box.add_child(_pause_btn)
 
 	var cfg := GameTheme.make_button("设置", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
-	cfg.tooltip_text = "外观与声音、牌意一览、角色图鉴都在这里"
+	cfg.tooltip_text = "外观与声音、牌意一览都在这里"
 	cfg.custom_minimum_size = Vector2(0, 40)
 	cfg.pressed.connect(_on_open_settings)
 	box.add_child(cfg)
@@ -1682,7 +1682,7 @@ func _on_seat_info(pid: String) -> void:
 	_show_hero_intro(String(p.hero_name))
 
 
-## 武将介绍浮层：和「设置 → 角色图鉴」同一份数据，牌桌上看当前谁是什么技能。
+## 武将介绍浮层：和主菜单「角色图鉴」同一份数据，牌桌上看当前谁是什么技能。
 func _show_hero_intro(hero: String) -> void:
 	if hero == "":
 		return

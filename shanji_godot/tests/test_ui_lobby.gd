@@ -79,33 +79,18 @@ func _check_room_entry(lobby: Node) -> void:
 	_eq("还没选将", (lobby.get("_hero_caption") as Label).text.contains("未选将"), true)
 
 
-## 大厅和主菜单读同一份背景档位：菜单上钉死了白天，点进大厅不该又变回夜景。
-## 压暗层各按各的：大厅全是列表和小字，白天那张也得比主菜单压得重。
+## 大厅背景和主菜单同一张图：一层背景 + 一层压暗，不再分白天/夜晚，也不用 Panorama 横扫。
 func _check_background(lobby: Node) -> void:
-	var settings := root.get_node_or_null("Settings")
-	if settings == null:
-		_fails.append("Settings autoload 不在树上，查不了背景档位")
-		return
-	var saved := String(settings.get("menu_bg_mode"))
-	var day := lobby.get_node_or_null("LobbyBgDay") as CanvasItem
+	var bg := lobby.get_node_or_null("LobbyBg") as TextureRect
 	var dim := lobby.get_node_or_null("LobbyBgDim") as ColorRect
-	if day == null or dim == null:
-		_fails.append("大厅没有摆出 LobbyBgDay / LobbyBgDim 两层")
+	if bg == null or dim == null:
+		_fails.append("大厅没有摆出 LobbyBg / LobbyBgDim 两层")
 		return
-	_eq("白天那张照片进来了", day.get("texture") != null, true)
-	_eq("大厅跟着一起横扫全景", day is Panorama, true)
-
-	settings.set("menu_bg_mode", Backdrop.MODE_NIGHT)
-	Backdrop.refresh(lobby, "LobbyBg", Backdrop.MODE_NIGHT, true)
-	var night_dim := dim.color.a
-	_eq("夜晚档回到夜景", float(day.modulate.a), 0.0)
-	settings.set("menu_bg_mode", Backdrop.MODE_DAY)
-	Backdrop.refresh(lobby, "LobbyBg", Backdrop.MODE_DAY, true)
-	_eq("白天档换成白天那张", float(day.modulate.a), 1.0)
-	_eq("白天压得比夜晚轻", dim.color.a < night_dim, true)
-
-	settings.set("menu_bg_mode", saved)
-	Backdrop.refresh(lobby, "LobbyBg", saved, true)
+	_eq("背景照片进来了", bg.texture != null, true)
+	_eq("照片铺满不拉伸", bg.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED, true)
+	_eq("照片不吃点击", bg.mouse_filter == Control.MOUSE_FILTER_IGNORE, true)
+	_eq("不再有白天那层", lobby.get_node_or_null("LobbyBgDay"), null)
+	_eq("压暗层够重", dim.color.a >= 0.6, true)
 
 
 ## 弹窗 → 点一张 → 确认：面板收起，选择发出去，服务器回执再回填界面。

@@ -1,5 +1,5 @@
 extends SceneTree
-## 主菜单自检：白天/夜晚背景与左下角开关 → 模式选择 → 机器人数量联动（含每个模式的下限）
+## 主菜单自检：单张背景 → 模式选择 → 机器人数量联动（含每个模式的下限）
 ## → 选将三张牌面 → 开局把模式和武将传到桌面。
 ## 运行：godot --headless --path . --script res://tests/test_ui_menu.gd
 
@@ -41,175 +41,20 @@ func _init() -> void:
 	quit(0 if _fails.is_empty() else 1)
 
 
-## 白天 / 夜晚两张校门的整套规矩：几点算白天、三档怎么循环、界面是不是真摆了两层照片、
-## 左下角那颗按钮点一下走一格，以及档位落不落盘。
-## 这一项排在最前面跑：后面开局会把菜单 hide() 掉，背景同步在该状态下本来就该跳过。
+## 背景只有一张图 + 一层压暗：不再分白天/夜晚，没有全景横扫，左下角没有背景开关。
 func _check_background(menu: Node, settings: Node) -> void:
-	var saved_mode := String(settings.get("menu_bg_mode"))
-
-	_eq("零点算夜晚", Backdrop.is_daytime(0), false)
-	_eq("五点还是夜晚", Backdrop.is_daytime(5), false)
-	_eq("六点整起白天", Backdrop.is_daytime(6), true)
-	_eq("十七点仍是白天", Backdrop.is_daytime(17), true)
-	_eq("十八点整切回夜晚", Backdrop.is_daytime(18), false)
-	_eq("二十三点算夜晚", Backdrop.is_daytime(23), false)
-
-	_eq("自动档看表（白天）", Backdrop.wants_day(Backdrop.MODE_AUTO, 9), true)
-	_eq("自动档看表（夜晚）", Backdrop.wants_day(Backdrop.MODE_AUTO, 21), false)
-	_eq("钉死白天就不看表", Backdrop.wants_day(Backdrop.MODE_DAY, 21), true)
-	_eq("钉死夜晚就不看表", Backdrop.wants_day(Backdrop.MODE_NIGHT, 9), false)
-	_eq("没这个档位按自动算", Backdrop.wants_day("中午", 21), false)
-
-	_eq("自动点一下是白天", Backdrop.next_mode(Backdrop.MODE_AUTO), Backdrop.MODE_DAY)
-	_eq("白天点一下是夜晚", Backdrop.next_mode(Backdrop.MODE_DAY), Backdrop.MODE_NIGHT)
-	_eq("夜晚点一下回自动", Backdrop.next_mode(Backdrop.MODE_NIGHT), Backdrop.MODE_AUTO)
-	_eq("坏值点一下回自动", Backdrop.next_mode("随便"), Backdrop.MODE_AUTO)
-	_eq("自动档文案要说出现在是哪张",
-			Backdrop.toggle_text(Backdrop.MODE_AUTO, 21).contains("夜晚"), true)
-	_eq("钉死档文案不再提自动", Backdrop.toggle_text(Backdrop.MODE_DAY, 21).contains("自动"), false)
-
-	var day := menu.get_node_or_null("MenuBgDay") as CanvasItem
-	var night := menu.get_node_or_null("MenuBg") as CanvasItem
+	var bg := menu.get_node_or_null("MenuBg") as TextureRect
 	var dim := menu.get_node_or_null("MenuBgDim") as ColorRect
-	if day == null or night == null or dim == null:
-		_fails.append("主菜单没有摆出 MenuBg / MenuBgDay / MenuBgDim 三层")
+	if bg == null or dim == null:
+		_fails.append("主菜单没有摆出 MenuBg / MenuBgDim 两层")
 		return
-	_eq("白天那张照片进来了", day.get("texture") != null, true)
-	_eq("夜晚那张照片进来了", night.get("texture") != null, true)
-	_eq("两张不是同一张", day.get("texture") == night.get("texture"), false)
-	_eq("照片不吃点击", day.mouse_filter == Control.MOUSE_FILTER_IGNORE, true)
+	_eq("背景照片进来了", bg.texture != null, true)
+	_eq("照片铺满不拉伸", bg.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED, true)
+	_eq("照片不吃点击", bg.mouse_filter == Control.MOUSE_FILTER_IGNORE, true)
 	_eq("压暗层也不吃点击", dim.mouse_filter == Control.MOUSE_FILTER_IGNORE, true)
-	await _check_panorama(day)
-
-	# 自动档按表落位（instant：界面刚建起来，没有上一张可溶）。
-	Backdrop.refresh(menu, "MenuBg", Backdrop.MODE_AUTO, true)
-	_eq("自动档按当前小时落位", float(day.modulate.a),
-			1.0 if Backdrop.is_daytime(Backdrop.hour_now()) else 0.0)
-
-	# 钉死夜晚 → 压暗层用重的那档；再钉死白天 → 渐变过去，压暗层跟着轻一档。
-	Backdrop.refresh(menu, "MenuBg", Backdrop.MODE_NIGHT, true)
-	var night_dim := dim.color.a
-	_eq("夜晚先摆回夜景", float(day.modulate.a), 0.0)
-	Backdrop.refresh(menu, "MenuBg", Backdrop.MODE_DAY)
-	await process_frame
-	await process_frame
-	await process_frame
-	_eq("渐变路上停在两张之间", day.modulate.a > 0.0 and day.modulate.a < 1.0, true)
-	await create_timer(Backdrop.FADE_SECONDS + 0.3).timeout
-	_eq("渐变落定是白天", float(day.modulate.a), 1.0)
-	_eq("白天压得比夜晚轻", dim.color.a < night_dim, true)
-	# 同一档再刷一次不该把已经到位的渐变重新点起来。
-	Backdrop.refresh(menu, "MenuBg", Backdrop.MODE_DAY)
-	_eq("到位后再刷不动手", float(day.modulate.a), 1.0)
-
-	# 左下角那颗按钮。
-	var btn := menu.get_node_or_null("MenuBgToggle") as Button
-	if btn == null:
-		_fails.append("主菜单左下角没有背景切换按钮")
-		_restore_mode(settings, saved_mode)
-		return
-	_eq("按钮摆在左下角", btn.position.x < menu.size.x / 2.0 \
-			and btn.position.y > menu.size.y / 2.0, true)
-	_eq("按钮没出画", btn.position.y + btn.size.y <= menu.size.y + 1.0, true)
-	_eq("按钮有悬停说明", btn.tooltip_text.length() > 0, true)
-
-	settings.call("set_menu_bg_mode", Backdrop.MODE_AUTO)
-	_eq("自动档按钮写着自动", btn.text.contains("自动"), true)
-	btn.pressed.emit()
-	_eq("点一下钉死白天", String(settings.get("menu_bg_mode")), Backdrop.MODE_DAY)
-	_eq("按钮跟着改口", btn.text.contains("白天"), true)
-	await create_timer(Backdrop.FADE_SECONDS + 0.3).timeout
-	_eq("点完背景真的换到白天", float(day.modulate.a), 1.0)
-	btn.pressed.emit()
-	_eq("再点钉死夜晚", String(settings.get("menu_bg_mode")), Backdrop.MODE_NIGHT)
-	btn.pressed.emit()
-	_eq("第三下回到自动", String(settings.get("menu_bg_mode")), Backdrop.MODE_AUTO)
-
-	## 同一帧里连改两次档：停在哪儿由最后一档说了算。前一段没跑完的渐变要是没收掉，
-	## 它会自顾自跑完，把已经定下来的那张又拽回上一张——这条支路就是自检抓出来的。
-	Backdrop.refresh(menu, "MenuBg", Backdrop.MODE_NIGHT, true)
-	Backdrop.refresh(menu, "MenuBg", Backdrop.MODE_DAY)
-	await process_frame
-	day.modulate.a = 1.0
-	Backdrop.refresh(menu, "MenuBg", Backdrop.MODE_DAY)
-	await create_timer(Backdrop.FADE_SECONDS + 0.3).timeout
-	_eq("已到位时把在飞的渐变收掉", float(day.modulate.a), 1.0)
-
-	# 档位要活得过重启，坏值进不了存档。
-	settings.call("set_menu_bg_mode", "中午")
-	_eq("没这个档位退回自动", String(settings.get("menu_bg_mode")), Backdrop.MODE_AUTO)
-	settings.call("set_menu_bg_mode", Backdrop.MODE_NIGHT)
-	var probe: Node = load(SETTINGS_SCRIPT).new()
-	menu.add_child(probe)
-	await process_frame
-	await process_frame
-	_eq("存档读回夜晚档", String(probe.get("menu_bg_mode")), Backdrop.MODE_NIGHT)
-	probe.queue_free()
-	await process_frame
-
-	_restore_mode(settings, saved_mode)
-
-
-## 白天那张是 5.6:1 的校园全景：这一层该由 Panorama 推着从左往右扫，
-## 扫到右端不许硬切回起点，得让另一份从左边露头、两份溶在一起接上。
-func _check_panorama(day: CanvasItem) -> void:
-	var pan := day as Panorama
-	if pan == null:
-		_fails.append("全景白天图没交给 Panorama 来铺")
-		return
-	var tex := pan.texture as Texture2D
-	_eq("全景够宽才去扫", float(tex.get_width()) / float(tex.get_height()) > Backdrop.PAN_ASPECT, true)
-	_eq("横扫层裁掉画外", pan.clip_contents, true)
-	var copies := pan.get_children()
-	_eq("摆了两份等着互相接刀", copies.size(), 2)
-	var a := copies[0] as TextureRect
-	var b := copies[1] as TextureRect
-	_eq("两份是同一张图", a.texture == b.texture, true)
-	_eq("两份都不吃点击",
-			a.mouse_filter == Control.MOUSE_FILTER_IGNORE and b.mouse_filter == Control.MOUSE_FILTER_IGNORE,
-			true)
-
-	## 这一层暗着的时候 Panorama 本来就该歇着，测横扫得先把它点亮。
-	day.modulate.a = 1.0
-	## 表交给用例拨：跟着真实帧率走，交接那一瞬就测不准了。
-	pan.set_process(false)
-	var sweep := a.size.x - pan.size.x
-
-	## 中段：只该有当前那份亮着，另一份停在右端全黑。
-	pan.seek(Panorama.PAN_SECONDS * 0.40)
-	_eq("中段只有当前那份在显示", float(a.modulate.a) > 0.9 and float(b.modulate.a) < 0.1, true)
-	var x0 := a.position.x
-	pan.seek(Panorama.PAN_SECONDS * 0.40 + 0.5)
-	_eq("画面从左往右走（照片往左推）", a.position.x < x0, true)
-	_eq("往左走的量对得上表速",
-			absf((a.position.x - x0) + 0.5 / Panorama.PAN_SECONDS * sweep) < 1.0, true)
-	var limit := -(a.size.x - pan.size.x) - 1.0
-	_eq("横扫没把照片推过头", a.position.x >= limit and b.position.x >= limit, true)
-
-	## 交接那一瞬：两份半明半暗、加起来仍然不透明，中间不许闪出夜景来。
-	pan.seek(Panorama.PAN_SECONDS * 0.01)
-	var sa := float(a.modulate.a)
-	var sb := float(b.modulate.a)
-	_eq("交接时两份都在半明半暗", sa > 0.02 and sa < 0.98 and sb > 0.02 and sb < 0.98, true)
-	_eq("交接时两份加起来不透明", absf(sa + sb - 1.0) < 0.02, true)
-	## 上一份停在右端淡出，不许跟着一起滑——滑过头就把照片外头露出来了。
-	_eq("交接时旧那份停在右端", absf(b.position.x + sweep) < 1.0, true)
-	var before := a.position.x
-	pan.seek(Panorama.PAN_SECONDS * 0.02)
-	_eq("交接完接手那份继续往左", a.position.x < before, true)
-
-	## 跨过起点那一帧：亮着的该还是右端，跳回左边缘就是硬切。
-	pan.seek(Panorama.PAN_SECONDS - 0.01)
-	_eq("到头时当前那份正亮着", float(a.modulate.a) > 0.9, true)
-	pan.seek(0.01)
-	_eq("跨过起点仍停在右端", float(b.modulate.a) > 0.9 and absf(b.position.x + sweep) < 1.0, true)
-	pan.set_process(true)
-	day.modulate.a = 0.0
-
-
-## 自检不该把玩家自己选的档位留在存档里。
-func _restore_mode(settings: Node, saved_mode: String) -> void:
-	settings.call("set_menu_bg_mode", saved_mode if Backdrop.MODES.has(saved_mode) else "auto")
+	_eq("不再有白天那层", menu.get_node_or_null("MenuBgDay"), null)
+	_eq("左下角不再有背景开关", menu.get_node_or_null("MenuBgToggle"), null)
+	_eq("设置里不再存背景档位", settings.get("menu_bg_mode"), null)
 
 
 ## 大模式独立页：纸上谈兵（现役，唯一可点）+ 两个筹备占位。

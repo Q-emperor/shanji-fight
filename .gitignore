@@ -36,3 +36,6 @@ _reconnect_host.log
 _tmp_*.log
 _tmp_*.ps1
 _b85_dump.txt
+
+# 背景原图（带水印素材，只作本地处理输入，不入库）
+design/bg/source_*.jpg

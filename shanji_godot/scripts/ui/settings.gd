@@ -24,10 +24,6 @@ var music_volume := 0.45
 ## 联机时秒数由服务器的托管时间决定，这里只当显示，改服务器启动参数才能变。
 var prompt_seconds := 60
 
-## 首页/大厅背景档位：auto = 早 6 点到晚 6 点用白天那张，其余用夜景；
-## day / night 是玩家手动钉死。区间和取值都写在 Backdrop 里，这里只管落盘。
-var menu_bg_mode := Backdrop.MODE_AUTO
-
 ## 一分钟左右最贴合「走神了但没离席」，太短会让玩家觉得被催。
 const PROMPT_CHOICES := [0, 30, 60, 90, 120]
 
@@ -50,7 +46,6 @@ func load_settings() -> void:
 	music_enabled = bool(cfg.get_value(SECTION, "music_enabled", music_enabled))
 	music_volume = _clampf(float(cfg.get_value(SECTION, "music_volume", music_volume)))
 	prompt_seconds = _prompt_seconds(int(cfg.get_value(SECTION, "prompt_seconds", prompt_seconds)))
-	menu_bg_mode = _menu_bg_mode(str(cfg.get_value(SECTION, "menu_bg_mode", menu_bg_mode)))
 	Skins.set_current(table_skin, card_skin)
 
 
@@ -64,7 +59,6 @@ func save_settings() -> void:
 	cfg.set_value(SECTION, "music_enabled", music_enabled)
 	cfg.set_value(SECTION, "music_volume", music_volume)
 	cfg.set_value(SECTION, "prompt_seconds", prompt_seconds)
-	cfg.set_value(SECTION, "menu_bg_mode", menu_bg_mode)
 	cfg.save(PATH)
 
 
@@ -132,22 +126,9 @@ func set_prompt_seconds(v: int) -> void:
 	_emit("prompt_seconds")
 
 
-## 背景档位只有三档，写坏了不如退回自动：自动是这张图本来该有的样子。
-func set_menu_bg_mode(v: String) -> void:
-	var normalized := _menu_bg_mode(v)
-	if normalized == menu_bg_mode:
-		return
-	menu_bg_mode = normalized
-	_emit("menu_bg_mode")
-
-
 ## 只认菜单里给的那几档，存档被手改成别的数字就退回默认值。
 func _prompt_seconds(v: int) -> int:
 	return v if PROMPT_CHOICES.has(v) else 60
-
-
-func _menu_bg_mode(v: String) -> String:
-	return v if Backdrop.MODES.has(v) else Backdrop.MODE_AUTO
 
 
 func _emit(key: String) -> void:
