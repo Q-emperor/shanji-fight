@@ -1,21 +1,23 @@
-# Godot 4.x project file
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
 config_version=5
+
+#Godot4.xprojectfileconfig_version=5
 
 [application]
 
 config/name="山鸡杀"
 config/description="三国杀风格卡牌游戏"
+config/version="0.6.2"
 run/main_scene="res://scenes/ui/main_menu.tscn"
 config/features=PackedStringArray("4.7")
 config/icon="res://assets/icon.svg"
-config/version="0.6.2"
-
-[display]
-
-window/size/viewport_width=1280
-window/size/viewport_height=720
-window/stretch/mode="canvas_items"
-window/stretch/aspect="expand"
 
 [autoload]
 
@@ -24,6 +26,13 @@ Sfx="*res://scripts/ui/sfx.gd"
 Music="*res://scripts/ui/music.gd"
 Net="*res://scripts/net/net_client.gd"
 Profile="*res://scripts/ui/profile.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 
 [rendering]
 
