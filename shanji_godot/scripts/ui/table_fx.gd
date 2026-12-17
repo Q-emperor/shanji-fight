@@ -432,5 +432,3 @@ func _fx_local(global_pos: Vector2) -> Vector2:
 	if t._fx == null:
 		return global_pos
 	return t._fx.make_canvas_position_local(global_pos)
-
-
