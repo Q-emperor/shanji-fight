@@ -14,6 +14,8 @@ const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
 ## 左侧栏宽度 = 屏幕宽度 × 黄金分割的一半（0.618 / 2 ≈ 0.309）。
 ## 左菜单列和立绘左缘都读这一个数。
 const LEFT_FRAC := 0.30901699437494745
+## 大厅主页换人时全息卡左右滚动的时长（秒）。
+const HOME_SLIDE_SEC := 0.45
 
 ## 单人小模式表（规则与引擎一致；key 与服务器/桌面共用）。
 const MODES := [
@@ -68,7 +70,9 @@ var _enter_btn: Button
 var _top_buttons: HBoxContainer
 
 var _home: Control
-var _home_art: LobbyArt
+var _home_stage: Control
+var _home_art: HoloCard
+var _home_slide: Tween
 var _page_layer: Control
 var _page: Control
 var _page_kind := ""
@@ -173,16 +177,24 @@ func _build_home() -> void:
 	_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_home)
 
-	## 右侧圆环立绘
-	_home_art = LobbyArt.new()
+	## 右侧全息 3D 卡（与立绘欣赏同款）；换人时新旧两张卡左右滚动切换。
+	_home_stage = Control.new()
+	_home_stage.name = "HomeStage"
+	_home_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_home_stage.anchor_left = LEFT_FRAC
+	_home_stage.offset_left = 16.0
+	_home_stage.offset_top = 40.0
+	_home_stage.offset_right = -24.0
+	_home_stage.offset_bottom = -44.0
+	_home_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home_stage.clip_contents = true
+	_home.add_child(_home_stage)
+	_home_stage.resized.connect(_sync_home_cards)
+	_home_art = HoloCard.new()
 	_home_art.name = "HomeArt"
-	_home_art.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_home_art.anchor_left = LEFT_FRAC
-	_home_art.offset_left = 16.0
-	_home_art.offset_top = 40.0
-	_home_art.offset_right = -24.0
-	_home_art.offset_bottom = -44.0
-	_home.add_child(_home_art)
+	_home_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home_stage.add_child(_home_art)
+	_sync_home_cards()
 	_home_art.set_hero(String(_art_gallery[_art_index]))
 
 	## 左列：标题 → 破局者 → 菜单 → 底部
@@ -311,21 +323,85 @@ func _build_home() -> void:
 
 func _step_art(delta: int) -> void:
 	_art_index = wrapi(_art_index + delta, 0, _art_gallery.size())
-	_refresh_art_view()
+	_refresh_art_view(delta)
 
 
 func _random_art() -> void:
+	var old := _art_index
 	if _art_gallery.size() > 1:
-		var old := _art_index
 		while _art_index == old:
 			_art_index = randi() % _art_gallery.size()
-	_refresh_art_view()
+	var step := _art_index - old
+	if step < 0:
+		step += _art_gallery.size()
+	var dir := 1
+	if step == _art_gallery.size() - 1:
+		dir = -1
+	elif step != 1:
+		dir = 1 if randi() % 2 == 0 else -1
+	_refresh_art_view(dir)
 
 
-func _refresh_art_view() -> void:
+## 让 HomeStage 里的全息卡铺满舞台；舞台尺寸变化时同步。
+func _sync_home_cards() -> void:
+	if _home_stage == null:
+		return
+	for child in _home_stage.get_children():
+		if child is HoloCard:
+			(child as HoloCard).size = _home_stage.size
+
+
+## 大厅换人滚动结束（或被下一次切换打断）后收尾：旧的出场卡清掉，新卡归位改名。
+func _finish_home_slide() -> void:
+	if _home_stage != null and is_instance_valid(_home_stage):
+		for child in _home_stage.get_children():
+			if child is HoloCard and child != _home_art:
+				child.queue_free()
+		if _home_art != null and is_instance_valid(_home_art):
+			_home_art.position = Vector2.ZERO
+			_home_art.name = "HomeArt"
+	_home_slide = null
+
+
+## 大厅换人：旧卡向 dir 的反方向滚出，新卡从 dir 一侧滚进来（dir=+1 表示下一位，从右侧进）。
+func _slide_home_hero(hero: String, dir: int) -> void:
+	if _home_stage == null or _home_art == null or not is_instance_valid(_home_art):
+		return
+	if _home_slide != null and _home_slide.is_valid():
+		_home_slide.kill()
+	_finish_home_slide()
+	var step := float(dir)
+	if step == 0.0:
+		step = 1.0
+	var w := maxf(_home_stage.size.x, 1.0)
+	var old := _home_art
+	var incoming := HoloCard.new()
+	incoming.name = "HomeArtNext"
+	incoming.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	incoming.size = _home_stage.size
+	incoming.position = Vector2(step * w, 0.0)
+	_home_stage.add_child(incoming)
+	incoming.set_hero(hero)
+	old.name = "HomeArtOut"
+	_home_art = incoming
+
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.set_trans(Tween.TRANS_CUBIC)
+	tw.set_ease(Tween.EASE_OUT)
+	tw.tween_property(old, "position:x", -step * w, HOME_SLIDE_SEC)
+	tw.tween_property(incoming, "position:x", 0.0, HOME_SLIDE_SEC)
+	tw.chain().tween_callback(_finish_home_slide)
+	_home_slide = tw
+
+
+func _refresh_art_view(dir: int = 0) -> void:
 	var hero := String(_art_gallery[_art_index])
 	if _home_art != null and is_instance_valid(_home_art):
-		_home_art.set_hero(hero)
+		if dir != 0:
+			_slide_home_hero(hero, dir)
+		else:
+			_home_art.set_hero(hero)
 	if _home_voice_hero != null and is_instance_valid(_home_voice_hero):
 		_home_voice_hero.text = hero
 	if _art_page_art != null and is_instance_valid(_art_page_art):

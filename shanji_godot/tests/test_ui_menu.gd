@@ -31,7 +31,7 @@ func _init() -> void:
 	else:
 		await _check_background(menu, settings)
 	_check_home_layout(menu)
-	_check_ring_loops(menu)
+	await _check_home_card(menu)
 	await _check_art_page(menu)
 	_check_grand_modes(menu)
 	_check_mode_wiring(menu)
@@ -88,31 +88,50 @@ func _check_home_layout(menu: Node) -> void:
 		_eq("台词先写滚木", line_lbl.text, "滚木")
 
 
-## 主页刻度圈要能无限循环：越过相位周期时转角不能倒退。
-func _check_ring_loops(menu: Node) -> void:
-	var art := menu.get("_home_art") as Control
-	if art == null:
-		_fails.append("主页没有圆环舞台 _home_art")
+## 大厅主页右侧：全息 3D 卡取代圆环；换人时新旧两张卡左右滚动，结束后旧的清掉。
+func _check_home_card(menu: Node) -> void:
+	var card := menu.get("_home_art") as Control
+	if card == null:
+		_fails.append("大厅主页没有全息卡 _home_art")
 		return
-	if not art.has_method("tick_turn") or not art.has_method("sweep_head"):
-		_fails.append("圆环舞台缺少 tick_turn / sweep_head")
+	var stage := menu.get("_home_stage") as Control
+	if stage == null:
+		_fails.append("大厅主页缺少滚动舞台 _home_stage")
 		return
-	art.set("_phase", TAU - 0.01)
-	var t0 := float(art.call("tick_turn"))
-	var s0 := float(art.call("sweep_head"))
-	art.call("_process", 0.02)
-	var t1 := float(art.call("tick_turn"))
-	var s1 := float(art.call("sweep_head"))
-	var t_step := t1 - t0
-	if t_step < -PI:
-		t_step += TAU
-	if t_step < 0.0 or t_step > 0.05:
-		_fails.append("刻度圈跨周期时转角跳了：%.4f → %.4f" % [t0, t1])
-	var s_step := s1 - s0
-	if s_step < -PI:
-		s_step += TAU
-	if s_step < 0.0 or s_step > 0.1:
-		_fails.append("扫描光弧跨周期时跳了：%.4f → %.4f" % [s0, s1])
+	_eq("大厅卡挂的是 holo_card.gd 脚本", String((card.get_script() as Script).resource_path).ends_with("holo_card.gd"), true)
+	_eq("大厅卡有 ShaderMaterial", card.get("_mat") != null, true)
+	_eq("滚动舞台开了裁剪", stage.clip_contents, true)
+	_eq("大厅卡名字是 HomeArt", card.name, "HomeArt")
+	_eq("大厅不再用旧圆环 LobbyArt", card is LobbyArt, false)
+	var gallery := menu.get("_art_gallery") as Array
+	_eq("大厅卡初始是当前角色", String(card.get("hero_name")), String(gallery[int(menu.get("_art_index"))]))
+
+	## 下一位：新卡从右侧滚进来，滚动期间旧卡还在舞台里
+	var before := String(card.get("hero_name"))
+	menu.call("_step_art", 1)
+	var want := String(gallery[int(menu.get("_art_index"))])
+	var next_card := menu.get("_home_art") as Control
+	_eq("大厅换人后新卡立刻挂上新角色", String(next_card.get("hero_name")), want)
+	_eq("换人确实换了角色", want != before, true)
+	_eq("滚动期间新旧两张卡同时在舞台", stage.get_child_count(), 2)
+	_eq("下一位从右侧起步", next_card.position.x > stage.size.x * 0.5, true)
+	_eq("旧卡先留在原位", card.position.x == 0.0, true)
+	await create_timer(0.65).timeout
+	_eq("滚动结束后舞台只剩一张卡", stage.get_child_count(), 1)
+	_eq("滚动结束后新卡归位改名 HomeArt", next_card.name, "HomeArt")
+	_eq("滚动结束后新卡停在原位", next_card.position.x == 0.0, true)
+	_eq("旧卡已释放", is_instance_valid(card), false)
+
+	## 上一位：从左侧滚进来
+	menu.call("_step_art", -1)
+	var prev_card := menu.get("_home_art") as Control
+	_eq("上一位从左侧起步", prev_card.position.x < -stage.size.x * 0.5, true)
+	## 滚动途中再切一次：先收掉被中断的卡，不能叠出第三张
+	menu.call("_step_art", 1)
+	await create_timer(0.65).timeout
+	_eq("连续切换后舞台仍只有一张卡", stage.get_child_count(), 1)
+	_eq("连续切换后卡与当前角色一致", String((menu.get("_home_art") as Control).get("hero_name")), String(gallery[int(menu.get("_art_index"))]))
+	_eq("连续切换后卡停在原位", (menu.get("_home_art") as Control).position.x == 0.0, true)
 
 
 ## 立绘欣赏页：换成 HoloCard 全息 3D 卡，切人后卡面与左下角名字同步，关页后清空。
