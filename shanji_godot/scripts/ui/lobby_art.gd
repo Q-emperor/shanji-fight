@@ -14,12 +14,17 @@ const TICK_SPEED := 0.16
 const SWEEP_SPEED := 0.85
 ## 扫描光弧长度（弧度）。
 const SWEEP_LEN := 1.05
+## 自动波纹间隔（秒）：没人切人时也定时向外扩一圈。
+const RIPPLE_PERIOD := 4.5
+## 波纹渐隐速度。
+const RIPPLE_DECAY := 1.7
 
 var hero_name := ""
 var _tex_rect: TextureRect
 var _name_lbl: Label
 var _phase := 0.0
 var _switch_glow := 0.0
+var _ripple_wait := 1.6
 
 
 func _ready() -> void:
@@ -47,7 +52,12 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_phase = fmod(_phase + delta, TAU)
 	if _switch_glow > 0.0:
-		_switch_glow = maxf(0.0, _switch_glow - delta * 1.7)
+		_switch_glow = maxf(0.0, _switch_glow - delta * RIPPLE_DECAY)
+	## 定时波纹：没人切人时，每隔 RIPPLE_PERIOD 秒也扩一圈。
+	_ripple_wait -= delta
+	if _ripple_wait <= 0.0:
+		_ripple_wait = RIPPLE_PERIOD
+		_switch_glow = maxf(_switch_glow, 1.0)
 	queue_redraw()
 
 
@@ -61,7 +71,9 @@ func set_hero(hero: String) -> void:
 			tex = load(String(skins[0].get("texture", ""))) as Texture2D
 	_tex_rect.texture = tex
 	_name_lbl.text = hero
+	## 切人立刻扩一圈，并把下一次定时波纹的倒计时重置。
 	_switch_glow = 1.0
+	_ripple_wait = RIPPLE_PERIOD
 	queue_redraw()
 
 

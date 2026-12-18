@@ -189,7 +189,8 @@ func _test_jiuzu() -> void:
 	var eng = ENGINE.new()
 	for i in 3:
 		eng.add_player("p%d" % i, "玩家%d" % i)
-	eng.start_game({"p0": "陈子谦"}, true, {}, false, false)
+	## 两个靶子点名非减伤武将：随机到 神·薛祺畅（伤害封 1）时数值会不同。
+	eng.start_game({"p0": "陈子谦", "p1": "张飞", "p2": "关羽"}, true, {}, false, false)
 	eng.phase = ENGINE.GamePhase.PLAYING
 	eng.current_player_id = "p0"
 	eng.turn_phase = ENGINE.TurnPhase.PLAY
@@ -199,9 +200,11 @@ func _test_jiuzu() -> void:
 		{"card_id": 31, "suit": 0, "number": 1, "card_type": 0, "kind": 0, "name": "肘"},
 		{"card_id": 32, "suit": 1, "number": 2, "card_type": 0, "kind": 0, "name": "肘"},
 	]
-	## 随机发牌可能自带【白银狮子】把伤害封成 1，先把两家护甲清掉再比数值。
+	## 随机发牌可能自带【白银狮子】把伤害封成 1，先把两家护甲清掉再比数值；
+	## 手牌也清空，避免随机摸到桃后触发濒死救援把血拉回来。
 	for pid in ["p1", "p2"]:
 		eng.players[pid].equipment["armor"] = {}
+		eng.players[pid].hand_cards.clear()
 	var before1: int = eng.players["p1"].hp
 	var before2: int = eng.players["p2"].hp
 	chen.jiuzu_ready = true
