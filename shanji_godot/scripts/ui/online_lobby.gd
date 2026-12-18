@@ -287,7 +287,7 @@ func _build_header() -> HBoxContainer:
 	back.add_theme_stylebox_override("pressed", hover)
 	GameTheme.attach_click_fx(back)
 	back.pressed.connect(func():
-		Sfx.play("click")
+		Sfx.play("keypress")
 		_on_back_to_menu())
 	row.add_child(back)
 	var esc := Label.new()

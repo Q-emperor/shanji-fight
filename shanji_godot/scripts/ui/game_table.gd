@@ -440,7 +440,7 @@ func _build_layout() -> void:
 	board.add_child(log_panel)
 
 	## ④b 日志把手：收起时只剩这一颗小钮，拖到哪就停在哪。
-	_log_handle = GameTheme.make_button("日志", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
+	_log_handle = GameTheme.make_table_button("日志", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
 	_log_handle.name = "LogHandle"
 	_log_handle.tooltip_text = "单击展开/收起游戏日志；按住可拖动位置"
 	_log_handle.custom_minimum_size = Vector2(0, 30)
@@ -607,25 +607,25 @@ func _build_main_menu() -> Control:
 	_menu_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_menu_hint)
 
-	_menu_continue_btn = GameTheme.make_button("继续游戏", GameTheme.ACCENT,
+	_menu_continue_btn = GameTheme.make_table_button("继续游戏", GameTheme.ACCENT,
 			GameTheme.FONT_SIZE_BODY)
 	_menu_continue_btn.custom_minimum_size = Vector2(0, 40)
 	_menu_continue_btn.pressed.connect(func(): _close_main_menu(true))
 	box.add_child(_menu_continue_btn)
 
-	_pause_btn = GameTheme.make_button("暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
+	_pause_btn = GameTheme.make_table_button("暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
 	_pause_btn.tooltip_text = "联机要全房真人点头才暂停，任何一人点继续就恢复；单机直接挂住机器人"
 	_pause_btn.custom_minimum_size = Vector2(0, 40)
 	_pause_btn.pressed.connect(_on_pause_pressed)
 	box.add_child(_pause_btn)
 
-	var cfg := GameTheme.make_button("设置", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
+	var cfg := GameTheme.make_table_button("设置", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
 	cfg.tooltip_text = "外观与声音、牌意一览都在这里"
 	cfg.custom_minimum_size = Vector2(0, 40)
 	cfg.pressed.connect(_on_open_settings)
 	box.add_child(cfg)
 
-	_back_btn = GameTheme.make_button("退出", GameTheme.DANGER, GameTheme.FONT_SIZE_BODY)
+	_back_btn = GameTheme.make_table_button("退出", GameTheme.DANGER, GameTheme.FONT_SIZE_BODY)
 	_back_btn.tooltip_text = "结束对局，回主菜单"
 	_back_btn.custom_minimum_size = Vector2(0, 40)
 	_back_btn.pressed.connect(_on_back_to_menu)
@@ -683,7 +683,7 @@ func _build_top_bar() -> Control:
 
 	## 顶栏只留一颗「菜单」：暂停、设置、退出全收进菜单面板，
 	## 免得三颗按钮在十人局里横过去正好压在右上家的装备栏上。
-	_menu_btn = GameTheme.make_button("菜单", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
+	_menu_btn = GameTheme.make_table_button("菜单", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 8)
 	_menu_btn.tooltip_text = "暂停 / 设置 / 返回主菜单"
 	_menu_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_menu_btn.custom_minimum_size = Vector2(0, 30)
@@ -702,7 +702,7 @@ func _build_action_buttons() -> HBoxContainer:
 	box.add_theme_constant_override("separation", 8)
 
 	for s in _active_skills():
-		var btn := GameTheme.make_button("【%s】" % s, GameTheme.ACCENT2,
+		var btn := GameTheme.make_table_button("【%s】" % s, GameTheme.ACCENT2,
 				GameTheme.FONT_SIZE_SMALL, 12)
 		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		btn.custom_minimum_size = Vector2(0, 34)
@@ -712,7 +712,7 @@ func _build_action_buttons() -> HBoxContainer:
 
 	## 武器主动技：装了【丈八蛇矛】才可能用得上，默认收起，由 _update_top_bar
 	## 每回合现决定露不露——用不上的按钮摆在操作排里，就是把能按的挤窄。
-	_zhangba_btn = GameTheme.make_button("【蛇矛】", GameTheme.ACCENT2,
+	_zhangba_btn = GameTheme.make_table_button("【蛇矛】", GameTheme.ACCENT2,
 			GameTheme.FONT_SIZE_SMALL, 12)
 	_zhangba_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_zhangba_btn.custom_minimum_size = Vector2(0, 34)
@@ -722,7 +722,7 @@ func _build_action_buttons() -> HBoxContainer:
 	box.add_child(_zhangba_btn)
 
 	## 神模式开关只对神·薛祺畅露面，_refresh 里按武将决定显示。
-	_shen_btn = GameTheme.make_button("神模式", GameTheme.ACCENT2,
+	_shen_btn = GameTheme.make_table_button("神模式", GameTheme.ACCENT2,
 			GameTheme.FONT_SIZE_SMALL, 12)
 	_shen_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_shen_btn.custom_minimum_size = Vector2(0, 34)
@@ -736,7 +736,7 @@ func _build_action_buttons() -> HBoxContainer:
 	_qin_chip.visible = false
 	box.add_child(_qin_chip)
 	box.add_child(_shen_btn)
-	_lin_btn = GameTheme.make_button("古一中", GameTheme.ACCENT2,
+	_lin_btn = GameTheme.make_table_button("古一中", GameTheme.ACCENT2,
 			GameTheme.FONT_SIZE_SMALL, 12)
 	_lin_btn.pressed.connect(_toggle_lin_mode)
 	_lin_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -745,7 +745,7 @@ func _build_action_buttons() -> HBoxContainer:
 	_lin_btn.visible = false
 	box.add_child(_lin_btn)
 
-	_hint_btn = GameTheme.make_button("提示", GameTheme.ACCENT2,
+	_hint_btn = GameTheme.make_table_button("提示", GameTheme.ACCENT2,
 			GameTheme.FONT_SIZE_SMALL, 12)
 	_hint_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_hint_btn.custom_minimum_size = Vector2(0, 34)
@@ -753,7 +753,7 @@ func _build_action_buttons() -> HBoxContainer:
 	_hint_btn.pressed.connect(_on_hint_pressed)
 	box.add_child(_hint_btn)
 
-	_end_turn_btn = GameTheme.make_button("结束回合", GameTheme.ACCENT,
+	_end_turn_btn = GameTheme.make_table_button("结束回合", GameTheme.ACCENT,
 			GameTheme.FONT_SIZE_BODY, 16)
 	_end_turn_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_end_turn_btn.custom_minimum_size = Vector2(0, 34)
@@ -806,7 +806,7 @@ func _refresh_takeover(state: Dictionary) -> void:
 	_takeover_sig = sig
 	GameTheme.clear_children_sync(_takeover_box)
 	for pid in keys:
-		var btn := GameTheme.make_button("接管 · %s" % String(names[pid]),
+		var btn := GameTheme.make_table_button("接管 · %s" % String(names[pid]),
 				GameTheme.ACCENT, GameTheme.FONT_SIZE_SMALL, 12)
 		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		btn.custom_minimum_size = Vector2(0, 34)
@@ -1109,15 +1109,15 @@ func _build_pause_overlay() -> Control:
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
 
-	_pause_main_btn = GameTheme.make_button("继续牌局", GameTheme.ACCENT, GameTheme.FONT_SIZE_BODY)
+	_pause_main_btn = GameTheme.make_table_button("继续牌局", GameTheme.ACCENT, GameTheme.FONT_SIZE_BODY)
 	_pause_main_btn.pressed.connect(_on_pause_pressed)
 	row.add_child(_pause_main_btn)
 
-	_pause_yes_btn = GameTheme.make_button("同意暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
+	_pause_yes_btn = GameTheme.make_table_button("同意暂停", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
 	_pause_yes_btn.pressed.connect(func(): _send_pause_vote(true))
 	row.add_child(_pause_yes_btn)
 
-	_pause_no_btn = GameTheme.make_button("不同意", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
+	_pause_no_btn = GameTheme.make_table_button("不同意", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
 	_pause_no_btn.pressed.connect(func(): _send_pause_vote(false))
 	row.add_child(_pause_no_btn)
 	return shade
@@ -1228,7 +1228,7 @@ func _build_player_panel() -> Control:
 
 	## 名册默认收起：桌面座位牌上已经有名字、体力、手牌、距离，
 	## 展开只是给「想一次看全所有人装备」的时候用。
-	_roster_btn = GameTheme.make_button("展开名册", GameTheme.ACCENT2,
+	_roster_btn = GameTheme.make_table_button("展开名册", GameTheme.ACCENT2,
 			GameTheme.FONT_SIZE_SMALL, 8)
 	_roster_btn.tooltip_text = "展开左侧座位名册（详细信息都在桌面座位牌上）"
 	_roster_btn.custom_minimum_size = Vector2(0, 30)
@@ -1743,7 +1743,7 @@ func _show_hero_intro(hero: String) -> void:
 		row.add_child(desc)
 		box.add_child(row)
 
-	var close := GameTheme.make_button("关闭", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
+	var close := GameTheme.make_table_button("关闭", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(func(): overlay.queue_free())
 	box.add_child(close)
@@ -2413,13 +2413,13 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 		skin_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		skin_row.add_child(skin_lbl)
 
-	var btn := GameTheme.make_button("皮肤", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
+	var btn := GameTheme.make_table_button("皮肤", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn.tooltip_text = "切换立绘皮肤（选择记在 user://hero_skins.cfg）"
 	btn.pressed.connect(_on_cycle_skin)
 	skin_row.add_child(btn)
 
-	var info_btn := GameTheme.make_button("?", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
+	var info_btn := GameTheme.make_table_button("?", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
 	info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	info_btn.tooltip_text = "查看武将介绍"
 	info_btn.pressed.connect(func(): _show_hero_intro(hero))
@@ -3747,19 +3747,19 @@ func _ask_peach_convert(card_id: int, card: Dictionary, targets: Array[String]) 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	box.add_child(row)
-	var use_peach := GameTheme.make_button("当大台北", GameTheme.ACCENT, GameTheme.FONT_SIZE_BODY)
+	var use_peach := GameTheme.make_table_button("当大台北", GameTheme.ACCENT, GameTheme.FONT_SIZE_BODY)
 	use_peach.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	use_peach.pressed.connect(func():
 		overlay.queue_free()
 		_do_play(card_id, targets, "peach"))
 	row.add_child(use_peach)
-	var keep := GameTheme.make_button("按原牌使用", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
+	var keep := GameTheme.make_table_button("按原牌使用", GameTheme.ACCENT2, GameTheme.FONT_SIZE_BODY)
 	keep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	keep.pressed.connect(func():
 		overlay.queue_free()
 		_do_play(card_id, targets, ""))
 	row.add_child(keep)
-	var cancel := GameTheme.make_button("取消", GameTheme.PANEL, GameTheme.FONT_SIZE_SMALL)
+	var cancel := GameTheme.make_table_button("取消", GameTheme.PANEL, GameTheme.FONT_SIZE_SMALL)
 	cancel.pressed.connect(func():
 		overlay.queue_free()
 		_refresh())
@@ -4077,7 +4077,7 @@ func _build_response(caption: String, actions: Array) -> void:
 		var text := String(spec[0])
 		var cb: Callable = spec[1]
 		var disabled := bool(spec[2]) if spec.size() > 2 else false
-		var btn := GameTheme.make_button(text, GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
+		var btn := GameTheme.make_table_button(text, GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
 		btn.disabled = disabled
 		btn.pressed.connect(cb)
 		row.add_child(btn)
@@ -4103,10 +4103,10 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 		var text := String(od.get("name", "?"))
 		if bool(od.get("hidden", false)):
 			text += "(暗)"
-		var btn := GameTheme.make_button(text, GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
+		var btn := GameTheme.make_table_button(text, GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
 		btn.pressed.connect(_do_respond_pick.bind(int(od.get("card_id", -1))))
 		grid.add_child(btn)
-	var cancel := GameTheme.make_button("放弃", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
+	var cancel := GameTheme.make_table_button("放弃", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
 	cancel.pressed.connect(_do_respond_pick.bind(-1))
 	grid.add_child(cancel)
 	_prompt_auto = _do_respond_pick.bind(-1)
@@ -4897,11 +4897,11 @@ func _show_victory(state: Dictionary) -> void:
 
 	## 单机才有「再来一局」：联机的下一局由房间决定，桌面不能自作主张。
 	if not online_mode and not _setup.is_empty():
-		var again := GameTheme.make_button("再来一局", GameTheme.ACCENT)
+		var again := GameTheme.make_table_button("再来一局", GameTheme.ACCENT)
 		again.pressed.connect(_on_rematch)
 		box.add_child(again)
 
-	var back := GameTheme.make_button(
+	var back := GameTheme.make_table_button(
 			"返回房间" if online_mode else "返回主菜单", GameTheme.ACCENT2)
 	back.pressed.connect(_on_back_to_menu)
 	box.add_child(back)

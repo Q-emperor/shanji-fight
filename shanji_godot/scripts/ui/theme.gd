@@ -70,7 +70,7 @@ const ROLE_COLOR := {
 ## h_pad 是左右留白：Button 的最小宽度由样式盒的 content_margin 决定，
 ## 两三个字的短按钮要用它收窄，不然会把同行标签挤到出省略号。
 static func make_button(text: String, bg: Color, font_size: int = FONT_SIZE_BODY,
-		h_pad: int = 22) -> Button:
+		h_pad: int = 22, ui_sound: String = "keypress") -> Button:
 	var btn := Button.new()
 	btn.text = text
 	btn.add_theme_font_size_override("font_size", font_size)
@@ -102,9 +102,16 @@ static func make_button(text: String, bg: Color, font_size: int = FONT_SIZE_BODY
 	btn.add_theme_color_override("font_disabled_color", Color(0.55, 0.55, 0.6))
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	# 统一给所有按钮加点击音；Sfx 是 autoload，静态函数里同样可访问。
-	btn.pressed.connect(func(): Sfx.play("click"))
+	# 对战前界面默认用新的 keypress 敲击声；牌桌内按钮用 make_table_button 沿用旧 click。
+	btn.pressed.connect(func(): Sfx.play(ui_sound))
 	attach_click_fx(btn)
 	return btn
+
+
+## 牌桌内按钮：沿用旧的 click 按键音；对战前界面统一用 make_button 的 keypress 新音。
+static func make_table_button(text: String, bg: Color, font_size: int = FONT_SIZE_BODY,
+		h_pad: int = 22) -> Button:
+	return make_button(text, bg, font_size, h_pad, "click")
 
 
 ## 给任意 BaseButton 挂上统一的「悬停微浮 / 按下回弹 / 点击蓝白闪」反馈。

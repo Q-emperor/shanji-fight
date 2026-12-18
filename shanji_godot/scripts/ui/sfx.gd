@@ -2,17 +2,19 @@ extends Node
 
 ## 音效单例（autoload: Sfx）。
 ## 素材是退役的 Tk 侧 sfx.py 合成后缓存的 WAV，这一份直接复用同一批文件。
-## 唯一的例外是 man（爱给网《男人man1》），出处与授权口径见 素材出处.md。
+## 例外：man（爱给网《男人man1》），以及 2026-12-18 新增的 keypress（对战前界面按键音），
+## 出处与授权口径见 素材出处.md。
 ## 用一小池 AudioStreamPlayer 轮转，避免连续出牌时互相掐断。
 
 const DIR := "res://assets/sfx/"
 const VOICES := 5
 const DEFAULT_DB := -8.0
 
-const SOUNDS := ["click", "card", "hit", "dodge", "heal", "death",
+const SOUNDS := ["click", "keypress", "card", "hit", "dodge", "heal", "death",
 		"turn", "skill", "win", "lose", "error", "man"]
 ## 界面按键音：点按钮、点牌、操作被拒时的那一声，跟对局音分开一档音量。
-const UI_SOUNDS := ["click", "error"]
+## click 是牌桌内沿用的旧短音，keypress 是对战前界面用的敲击声，error 是驳回提示。
+const UI_SOUNDS := ["click", "keypress", "error"]
 
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []

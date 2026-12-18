@@ -161,7 +161,7 @@ func _skin_row(caption: String, ids: Array, bucket: Dictionary, is_table: bool) 
 
 ## 皮肤只有两类，合用一个处理函数省掉一串 bind 变体。
 func _on_skin_pressed(id: String, is_table: bool) -> void:
-	Sfx.play("click")
+	Sfx.play("keypress")
 	if is_table:
 		Settings.set_table_skin(id)
 	else:
@@ -214,12 +214,12 @@ func _audio_row() -> Control:
 	var ui_cap := GameTheme.label("按键音", GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
 	ui_cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_sfx_ui_slider = _slider(Settings.sfx_ui_volume, Settings.set_sfx_ui_volume)
-	_sfx_ui_slider.tooltip_text = "点按钮、点牌、操作被驳回时那一声固定短音的音量"
+	_sfx_ui_slider.tooltip_text = "点按钮、点牌、操作被驳回时的按键音量"
 	_sfx_ui_value = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	grid.add_child(ui_cap)
 	grid.add_child(_sfx_ui_slider)
 	grid.add_child(_sfx_ui_value)
-	grid.add_child(_preview_btn("click", "听一声按键的短音，试的就是左边这一档音量"))
+	grid.add_child(_preview_btn("keypress", "听一声按键音，试的就是左边这一档音量"))
 
 	_music_check = CheckBox.new()
 	_music_check.text = "背景音乐"
@@ -236,7 +236,7 @@ func _audio_row() -> Control:
 
 
 ## 「试听」摆在滑条右边那一列：拖之前先听一声，才知道这一档是吵还是轻。
-## 样品音和档位是绑死的——man 走出牌档、click 走按键音档，
+## 样品音和档位是绑死的——man 走出牌档、keypress 走按键音档，
 ## 归哪一档由 Sfx 自己按名单判，这里不再抄一遍那张表。
 func _preview_btn(sample: String, tip: String) -> Button:
 	var btn := GameTheme.make_button("试听", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 14)
@@ -282,7 +282,7 @@ func _prompt_row() -> Control:
 
 
 func _on_prompt_pressed(secs: int) -> void:
-	Sfx.play("click")
+	Sfx.play("keypress")
 	Settings.set_prompt_seconds(secs)
 	_sync_from_settings()
 

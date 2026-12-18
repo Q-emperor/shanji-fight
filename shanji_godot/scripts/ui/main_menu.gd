@@ -477,7 +477,7 @@ func _build_enter_button() -> void:
 	_enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	GameTheme.attach_click_fx(_enter_btn)
 	_enter_btn.pressed.connect(func():
-		Sfx.play("click")
+		Sfx.play("keypress")
 		_open_grand_page())
 	add_child(_enter_btn)
 
@@ -500,7 +500,7 @@ func _menu_row(kind: String, title: String, en: String, on_press: Callable, node
 	btn.add_theme_stylebox_override("pressed", pressed)
 	GameTheme.attach_click_fx(btn)
 	btn.pressed.connect(func():
-		Sfx.play("click")
+		Sfx.play("keypress")
 		on_press.call())
 
 	var row := HBoxContainer.new()
@@ -612,7 +612,7 @@ func _ghost_button(text: String, on_press: Callable, font_size: int = 14) -> But
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	GameTheme.attach_click_fx(btn)
 	btn.pressed.connect(func():
-		Sfx.play("click")
+		Sfx.play("keypress")
 		on_press.call())
 	return btn
 
@@ -669,7 +669,7 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	header.add_theme_constant_override("separation", 16)
 	root.add_child(header)
 	var back := _nav_button("‹ " + back_label, func():
-		Sfx.play("click")
+		Sfx.play("keypress")
 		on_back.call())
 	back.name = "PageBack"
 	header.add_child(back)
@@ -843,7 +843,7 @@ func _battle_card(title: String, en: String, desc: String, tag: String,
 		GameTheme.attach_click_fx(btn)
 		panel.add_child(btn)
 		btn.pressed.connect(func():
-			Sfx.play("click")
+			Sfx.play("keypress")
 			on_press.call())
 	return panel
 
@@ -873,7 +873,7 @@ func _open_single_page() -> void:
 		btn.add_theme_stylebox_override("pressed", _panel_box(true))
 		GameTheme.attach_click_fx(btn)
 		btn.pressed.connect(func():
-			Sfx.play("click")
+			Sfx.play("keypress")
 			_select_mode(key))
 		var h := HBoxContainer.new()
 		h.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -985,7 +985,7 @@ func _open_heroes_page() -> void:
 		btn.add_theme_stylebox_override("pressed", _panel_box(true))
 		GameTheme.attach_click_fx(btn)
 		btn.pressed.connect(func():
-			Sfx.play("click")
+			Sfx.play("keypress")
 			_select_codex_hero(String(hero)))
 		var h := HBoxContainer.new()
 		h.set_anchors_preset(Control.PRESET_FULL_RECT)
