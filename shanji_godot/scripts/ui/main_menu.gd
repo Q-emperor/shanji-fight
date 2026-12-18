@@ -72,7 +72,6 @@ var _top_buttons: HBoxContainer
 var _home: Control
 var _home_stage: Control
 var _home_art: HoloCard
-var _home_slide: Tween
 var _page_layer: Control
 var _page: Control
 var _page_kind := ""
@@ -89,6 +88,7 @@ var _art_gallery: Array = []
 var _art_index := 0
 var _home_voice_hero: Label
 var _home_voice_line: Label
+var _art_page_stage: Control
 var _art_page_art: HoloCard
 var _art_page_voice_hero: Label
 
@@ -256,7 +256,7 @@ func _build_home() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
 
-	## 左下角：角色名 + 随机切换 + 台词（台词还没做，先写「滚木」）
+	## 左下角：角色名 + 左右切换 + 台词（台词还没做，先写「滚木」）
 	var voice_row := HBoxContainer.new()
 	voice_row.name = "VoiceRow"
 	voice_row.add_theme_constant_override("separation", 10)
@@ -278,11 +278,8 @@ func _build_home() -> void:
 	var row_grow := Control.new()
 	row_grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	voice_row.add_child(row_grow)
-	var rnd := _ghost_button("⇄ 随机切换", func(): _random_art(), 12)
-	rnd.name = "ArtRandomButton"
-	rnd.custom_minimum_size = Vector2(112, 30)
-	rnd.tooltip_text = "随机换一位角色的立绘"
-	voice_row.add_child(rnd)
+	voice_row.add_child(_art_step_button("‹", -1, "ArtPrevButton", "上一位角色"))
+	voice_row.add_child(_art_step_button("›", 1, "ArtNextButton", "下一位角色"))
 
 	var line_row := HBoxContainer.new()
 	line_row.name = "VoiceLineRow"
@@ -1281,7 +1278,7 @@ func _open_art_page() -> void:
 	art.set_hero(String(_art_gallery[_art_index]))
 	_art_page_art = art
 
-	## 左下角：角色名 + 随机切换 + 台词（和主页同一套；不再用左右箭头切人）
+	## 左下角：角色名 + 左右切换 + 台词（和主页同一套）
 	var voice_row := HBoxContainer.new()
 	voice_row.name = "ArtVoiceRow"
 	voice_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -1305,11 +1302,8 @@ func _open_art_page() -> void:
 	hero_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_art_page_voice_hero = hero_lbl
 	voice_row.add_child(hero_lbl)
-	var rnd := _ghost_button("⇄ 随机切换", func(): _random_art(), 12)
-	rnd.name = "ArtRandomButton"
-	rnd.custom_minimum_size = Vector2(112, 30)
-	rnd.tooltip_text = "随机换一位角色的立绘"
-	voice_row.add_child(rnd)
+	voice_row.add_child(_art_step_button("‹", -1, "ArtPrevButton", "上一位角色"))
+	voice_row.add_child(_art_step_button("›", 1, "ArtNextButton", "下一位角色"))
 
 	var line_row := HBoxContainer.new()
 	line_row.name = "VoiceLineRow"
