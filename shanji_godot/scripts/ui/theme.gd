@@ -28,8 +28,8 @@ const TYPE_THEME := {
 }
 const FALLBACK_THEME := {"border": Color("#555555"), "top": Color("#f4f4f4"), "bottom": Color("#dcdcdc"), "badge": "牌", "accent": Color("#333333")}
 
-const CARD_W := 78
-const CARD_H := 110
+const CARD_W := 90
+const CARD_H := 127
 
 const FONT_SIZE_TITLE := 44
 const FONT_SIZE_HERO := 20

@@ -31,6 +31,7 @@ func _init() -> void:
 	else:
 		await _check_background(menu, settings)
 	_check_home_layout(menu)
+	await _check_art_page(menu)
 	_check_grand_modes(menu)
 	_check_mode_wiring(menu)
 	await _check_identity_floor(menu)
@@ -84,6 +85,30 @@ func _check_home_layout(menu: Node) -> void:
 		_fails.append("左下角没有台词栏")
 	else:
 		_eq("台词先写滚木", line_lbl.text, "滚木")
+
+
+## 立绘欣赏页：换成 HoloCard 全息 3D 卡，切人后卡面与左下角名字同步，关页后清空。
+func _check_art_page(menu: Node) -> void:
+	menu.call("_open_art_page")
+	await process_frame
+	var card := menu.find_child("ArtHoloCard", true, false)
+	if card == null:
+		_fails.append("立绘欣赏页没有摆出全息卡 ArtHoloCard")
+		return
+	var script_path := String((card.get_script() as Script).resource_path)
+	_eq("全息卡挂的是 holo_card.gd 脚本", script_path.ends_with("holo_card.gd"), true)
+	_eq("全息卡有 ShaderMaterial", card.get("_mat") != null, true)
+	var before := String(card.get("hero_name"))
+	menu.call("_step_art", 1)
+	await process_frame
+	var gallery := menu.get("_art_gallery") as Array
+	var want := String(gallery[int(menu.get("_art_index"))])
+	_eq("全息卡切人后换了立绘", String(card.get("hero_name")), want)
+	_eq("切人确实换到了下一位", want != before, true)
+	_eq("立绘欣赏页用全息卡而不是旧圆环", menu.get("_art_page_art") == card, true)
+	menu.call("_close_page")
+	await process_frame
+	_eq("关页后立绘欣赏页清空", menu.get("_art_page_art"), null)
 
 
 ## 大模式独立页：纸上谈兵（现役，唯一可点）+ 两个筹备占位。

@@ -22,6 +22,7 @@ func _init() -> void:
 		return
 	_check_hand_hover(table)
 	await _check_hand_hover_keeps_order(table)
+	await _check_hand_reuse(table)
 	_check_equip_hover(table)
 	_check_pile_hover(table)
 	await _check_codex(table)
@@ -214,6 +215,56 @@ func _check_hand_hover_keeps_order(table: Control) -> void:
 					% [i, ys[i], c.global_position.y])
 	float_panel.visible = false
 	table.set("selected_card_id", -1)
+
+
+## 刷新不重建已有手牌控件：鼠标停在同张牌上时悬停层级与抬升姿态都要保住，
+## 不能每次行动都重播一遍手牌入场动画。走掉的牌要清掉，留下的牌沿用原控件。
+func _check_hand_reuse(table: Control) -> void:
+	var eng := _engine(table)
+	var hand: Array[Dictionary] = [
+			_mk_card(840, 1, 3, "大台北", CardData.CardType.BASIC, CardData.BasicKind.PEACH),
+			_mk_card(841, 2, 7, "肘", CardData.CardType.BASIC, CardData.BasicKind.ATTACK),
+			_mk_card(842, 0, 5, "直升机", CardData.CardType.STRATAGEM,
+					CardData.StratagemKind.LIGHTNING)]
+	eng.get_player(HUMAN).hand_cards = hand
+	table.call("_refresh")
+	await process_frame
+	var views := table.get("_hand_views") as Dictionary
+	if views == null or views.size() != hand.size():
+		_fails.append("手牌复用表里的牌数不对：%s" % str(views))
+		return
+	var v0 := views.get(840) as Control
+	var v1 := views.get(841) as Control
+	if v0 == null or v1 == null:
+		_fails.append("手牌复用表里缺了手牌控件")
+		return
+	v0.call("_on_hover_in")
+	v0.set("_cur_lift", -6.0)
+	eng.get_player(HUMAN).hand_cards = hand
+	table.call("_refresh")
+	await process_frame
+	if not (table.get("_hand_views") as Dictionary).get(840) == v0:
+		_fails.append("同一手牌刷新后 CardView 被重建了（悬停与动画会被重置）")
+	if not bool(v0.get("_hovered")):
+		_fails.append("刷新后悬停状态丢了（鼠标还停在同一张牌上）")
+	if v0.z_index != 2:
+		_fails.append("刷新后悬停层级掉回 %d（应为 2）" % v0.z_index)
+	if float(v0.get("_cur_lift")) > -1.0:
+		_fails.append("刷新把悬停抬升姿态打回原地了（动画重播）")
+	v0.call("_on_hover_out")
+
+	eng.get_player(HUMAN).hand_cards = [hand[0], hand[2]]
+	table.call("_refresh")
+	await process_frame
+	var views2 := table.get("_hand_views") as Dictionary
+	if views2.size() != 2 or views2.get(840) != v0:
+		_fails.append("换牌后留下的牌没有复用原控件")
+	if views2.has(841):
+		_fails.append("走掉的牌还留在手牌控件表里")
+	if is_instance_valid(v1):
+		_fails.append("走掉的牌控件没有被释放")
+	if (table.get("_hand_box") as Node).get_child_count() != 2:
+		_fails.append("手牌节点数没跟着手牌变（应为 2）")
 
 
 ## 装备栏：四格各有一条悬停说明，空格也要说清这一格是干什么的。

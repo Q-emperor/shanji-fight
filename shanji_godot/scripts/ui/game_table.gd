@@ -41,6 +41,9 @@ var _hand_pick_ids: Array[int] = []
 var _turn_label: Label
 var _deck_label: Label
 var _hand_box: Control
+## 手牌 CardView 复用表：card_id -> CardView。只增删变化的牌，
+## 已有的牌原地刷新状态，悬停与动画不会每次行动都被重置。
+var _hand_views: Dictionary = {}
 var _log_view: RichTextLabel
 var _chat_box: VBoxContainer
 var _chat_view: RichTextLabel
@@ -2487,11 +2490,8 @@ func _distance_text(state: Dictionary, pid: String) -> String:
 # ---------------------------------------------------------------------------
 
 func _update_hand(state: Dictionary) -> void:
-	GameTheme.clear_children_sync(_hand_box)
-
 	var cards := _my_hand_from_state(state)
-	## 手牌换了（打出、被弃、被顺）就把还挂在下面的说明收掉，
-	## 重建 CardView 时旧控件是摘掉的，mouse_exited 不会补发。
+	## 手牌换了（打出、被弃、被顺）就把还挂在下面的说明收掉。
 	if _card_info_id >= 0:
 		var still := false
 		for held in cards:
@@ -2514,9 +2514,11 @@ func _update_hand(state: Dictionary) -> void:
 	# 弃牌阶段所有手牌都可以选（都要作为弃牌候选），不能整排置灰
 	var in_my_discard := String(state.get("current_player_id", "")) == player_id \
 			and String(state.get("turn_phase_name", "")) == "DISCARD"
+	var live_ids := {}
 	for raw in cards:
 		var card: Dictionary = raw
 		var cid := int(card.get("card_id", -1))
+		live_ids[cid] = true
 		## 挑牌模式下整排都要亮着：这时候没有哪张牌「打不出」，只有「弃不弃」。
 		var can := in_my_discard or _hand_pick_need > 0 or _response_kind() != "" \
 				or cid in playable_ids
@@ -2525,20 +2527,39 @@ func _update_hand(state: Dictionary) -> void:
 		## 只有头顶一句「已选 2 张」的话，玩家回头就得自己数牌。
 		var chosen := cid == selected_card_id or cid == _response_pick or cid in pending_target_card_ids \
 				or cid in _hand_pick_ids
-		var view := CardView.new()
-		view.setup(card, chosen, can)
-		var conv := _shen_convert(card)
-		view.set_shen_tag(conv)
-		view.set_backdrop(GameTheme.CARD_BG)
-		view.clicked.connect(_on_card_clicked)
-		view.blocked.connect(_on_card_blocked)
-		view.right_clicked.connect(_on_card_info)
-		## 悬停即在下面那行铺开牌义：改名过的牌必须先看懂才谈得上出。
-		view.mouse_entered.connect(_on_hand_card_hovered.bind(card))
-		view.mouse_exited.connect(_on_hand_card_left)
-		_hand_box.add_child(view)
-	_layout_hand()
 
+		var view := _hand_views.get(cid) as CardView
+		if view == null or not is_instance_valid(view):
+			view = CardView.new()
+			view.set_backdrop(GameTheme.CARD_BG)
+			view.clicked.connect(_on_card_clicked)
+			view.blocked.connect(_on_card_blocked)
+			view.right_clicked.connect(_on_card_info)
+			## 悬停即在下面那行铺开牌义：改名过的牌必须先看懂才谈得上出。
+			view.mouse_entered.connect(_on_hand_card_hovered.bind(card))
+			view.mouse_exited.connect(_on_hand_card_left)
+			_hand_box.add_child(view)
+			_hand_views[cid] = view
+		## 已有控件只原地更新状态：悬停/选中/扇形姿态由 CardView 自己平滑，
+		## 不重建控件就不会每次刷新都把整排动画重播一遍。
+		view.setup(card, chosen, can)
+		view.set_shen_tag(_shen_convert(card))
+
+	## 清掉已经离开手牌的旧控件，并保证子节点顺序与手牌顺序一致。
+	for key in _hand_views.keys():
+		if live_ids.has(key):
+			continue
+		var stale := _hand_views[key] as CardView
+		if stale != null and is_instance_valid(stale):
+			_hand_box.remove_child(stale)
+			stale.queue_free()
+		_hand_views.erase(key)
+	for i in cards.size():
+		var cid2 := int((cards[i] as Dictionary).get("card_id", -1))
+		var v := _hand_views.get(cid2) as CardView
+		if v != null and is_instance_valid(v) and v.get_index() != i:
+			_hand_box.move_child(v, i)
+	_layout_hand()
 
 ## 手牌排布：杀戮尖塔式扇形——中间最高、两侧下沉并向外倾。
 ## 倾角/下沉/让位都走 CardView 的绘制变换，Control 位置仍是递增整齐的（测试断言依赖这一点）。
@@ -2561,6 +2582,17 @@ func _layout_hand() -> void:
 		step = clampf(usable / float(maxi(1, n - 1)), card_w * 0.26, card_w + gap)
 	var row_w := step * float(n - 1) + card_w
 	var start := maxf(0.0, (avail - row_w) / 2.0)
+	## 左下角是牌堆/弃牌堆：牌一多、牌又变大后，整排会压到牌堆上。
+	## 居中排不下时把整排往右让出一块牌堆宽度，空间不够就再收一点间距。
+	var pile_reserve := 132.0
+	if start < pile_reserve and avail > pile_reserve + card_w:
+		start = pile_reserve
+		if start + row_w > avail:
+			step = clampf((avail - start - card_w) / float(maxi(1, n - 1)),
+					card_w * 0.26, card_w + gap)
+			row_w = step * float(n - 1) + card_w
+		if start + row_w > avail:
+			start = maxf(0.0, (avail - row_w) / 2.0)
 	var mid := float(n - 1) * 0.5
 	## 扇面角度：外牌最多 ±16°；牌越多扇面越开，单张时是平的。
 	var max_tilt := deg_to_rad(clampf(3.4 * float(n - 1), 0.0, 16.0))

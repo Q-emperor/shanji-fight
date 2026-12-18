@@ -67,11 +67,15 @@ func setup(p_card: Dictionary, p_selected: bool = false, p_playable: bool = true
 	card = p_card
 	selected = p_selected
 	playable = p_playable
-	z_index = Z_SELECTED if selected else 0
+	## 悬停层次要保住：刷新时鼠标可能还停在这张牌上，不能把 z 压回选中层。
+	z_index = Z_HOVER if _hovered else (Z_SELECTED if selected else 0)
 	## 悬停即出详细说明：改名过的牌光看牌面猜不出用途，不能逼玩家右键试。
 	tooltip_text = CardData.describe(card)
 	## 手型光标只给打得出的牌：鼠标一挪就分得清能点与不能点。
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if playable else Control.CURSOR_ARROW
+	## 选中/可出状态变化时让姿态平滑过去；状态没变时目标值与当前位置一致，
+	## 下一帧就会自己停下，不会重播任何入场动画。
+	_kick()
 	queue_redraw()
 
 

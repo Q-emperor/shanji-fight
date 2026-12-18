@@ -85,7 +85,7 @@ var _art_gallery: Array = []
 var _art_index := 0
 var _home_voice_hero: Label
 var _home_voice_line: Label
-var _art_page_art: LobbyArt
+var _art_page_art: HoloCard
 var _art_page_voice_hero: Label
 
 
@@ -1196,10 +1196,11 @@ func _open_art_page() -> void:
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(holder)
-	var art := LobbyArt.new()
+	var art := HoloCard.new()
+	art.name = "ArtHoloCard"
 	art.set_anchors_preset(Control.PRESET_FULL_RECT)
-	art.offset_top = -10.0
-	art.offset_bottom = -18.0
+	art.offset_top = -4.0
+	art.offset_bottom = -10.0
 	holder.add_child(art)
 	art.set_hero(String(_art_gallery[_art_index]))
 	_art_page_art = art
@@ -1577,6 +1578,11 @@ func _maybe_shot() -> void:
 		_art_index = clampi(_int_arg(args, "--page-index", 0), 0, _art_gallery.size() - 1)
 		if page == "art":
 			_open_art_page()
+	if page == "art" and args.has("--tilt") and _art_page_art != null:
+		var parts := _str_arg(args, "--tilt", "0,0").split(",")
+		var ty := float(parts[0]) if parts.size() > 0 and parts[0].is_valid_float() else 0.0
+		var tp := float(parts[1]) if parts.size() > 1 and parts[1].is_valid_float() else 0.0
+		_art_page_art.set_forced_pose(ty, tp)
 	if args.has("--draft"):
 		_show_hero_draft()
 	if args.has("--settings"):
