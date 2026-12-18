@@ -134,8 +134,8 @@ static func attach_click_fx(btn: BaseButton) -> void:
 
 
 static func _fx_tween(btn: BaseButton) -> Tween:
-	var old = btn.get_meta("fx_tween", null)
-	if old != null and (old as Tween).is_valid():
+	var old = btn.get_meta("fx_tween", false)
+	if old is Tween and (old as Tween).is_valid():
 		(old as Tween).kill()
 	var tw := btn.create_tween()
 	btn.set_meta("fx_tween", tw)
