@@ -41,6 +41,22 @@ func _draw() -> void:
 			pts.append(pts[0])
 			draw_polyline(pts, color, w)
 			draw_arc(_p(0.5, 0.5), size.x * 0.07, 0, TAU, 16, color, w)
+		"history":
+			## 翻开的书：山鸡往事
+			var left_page: Array[Vector2] = [
+				_p(0.08, 0.26), _p(0.30, 0.20), _p(0.50, 0.26), _p(0.50, 0.86),
+				_p(0.30, 0.78), _p(0.08, 0.84), _p(0.08, 0.26),
+			]
+			draw_polyline(left_page, color, w)
+			var right_page: Array[Vector2] = [
+				_p(0.92, 0.26), _p(0.70, 0.20), _p(0.50, 0.26), _p(0.50, 0.86),
+				_p(0.70, 0.78), _p(0.92, 0.84), _p(0.92, 0.26),
+			]
+			draw_polyline(right_page, color, w)
+			draw_line(_p(0.17, 0.42), _p(0.40, 0.38), color, w)
+			draw_line(_p(0.17, 0.56), _p(0.40, 0.52), color, w)
+			draw_line(_p(0.60, 0.38), _p(0.83, 0.42), color, w)
+			draw_line(_p(0.60, 0.52), _p(0.83, 0.56), color, w)
 		"profile":
 			## 六边形 + 指针：个人档案
 			var hex: Array[Vector2] = []

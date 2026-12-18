@@ -30,6 +30,7 @@ func _init() -> void:
 		_fails.append("Settings autoload 没有起来，背景档位没处存")
 	else:
 		await _check_background(menu, settings)
+	_check_home_layout(menu)
 	_check_grand_modes(menu)
 	_check_mode_wiring(menu)
 	await _check_identity_floor(menu)
@@ -61,6 +62,28 @@ func _check_background(menu: Node, settings: Node) -> void:
 	else:
 		_eq("悬浮石碑都加载进来了", int(floats.call("block_count")), 6)
 		_eq("悬浮石碑层在压暗层下面", floats.get_index() < dim.get_index(), true)
+
+
+## 主页左栏：破局者+ID 收作副标题；新增山鸡往事入口；左右箭头去掉，换成左下角随机切换+台词。
+func _check_home_layout(menu: Node) -> void:
+	var sub := menu.find_child("BrandSubtitle", true, false) as Label
+	if sub == null:
+		_fails.append("主菜单没有把破局者/ID 做成副标题")
+	else:
+		_eq("副标题带破局者", sub.text.contains("破局者"), true)
+		_eq("副标题带 ID", sub.text.contains("ID. 0001"), true)
+	_eq("山鸡往事入口在", menu.find_child("MenuHistory", true, false) != null, true)
+	var arrows := 0
+	for b in menu.find_children("*", "Button", true, false):
+		if (b as Button).text in ["‹", "›"]:
+			arrows += 1
+	_eq("不再有立绘左右切换按钮", arrows, 0)
+	_eq("左下角随机切换按钮在", menu.find_child("ArtRandomButton", true, false) != null, true)
+	var line_lbl := menu.find_child("VoiceLine", true, false) as Label
+	if line_lbl == null:
+		_fails.append("左下角没有台词栏")
+	else:
+		_eq("台词先写滚木", line_lbl.text, "滚木")
 
 
 ## 大模式独立页：纸上谈兵（现役，唯一可点）+ 两个筹备占位。

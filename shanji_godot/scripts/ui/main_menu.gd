@@ -2,7 +2,7 @@ extends Control
 
 ## 主界面（大厅）：参考《极之零境》的左侧菜单 + 右侧立绘风格，分页独立绘制。
 ## 页面层级：大厅 → 大模式 → 单机/联机 → 单机小模式（或联机大厅）。
-## 其余入口：角色图鉴 / 事件（留空）/ 个人档案（单机战绩）/ 立绘欣赏。
+## 其余入口：角色图鉴 / 事件（留空）/ 山鸡往事（留空）/ 个人档案（单机战绩）/ 立绘欣赏。
 ## 背景用一张图（Backdrop），不再分白天/夜晚，也没有左下角切换按钮。
 
 const GAME_TABLE_SCENE := "res://scenes/ui/game_table.tscn"
@@ -12,7 +12,7 @@ const MENU_BG_NODE := "MenuBg"
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
 
 ## 左侧栏宽度 = 屏幕宽度 × 黄金分割的一半（0.618 / 2 ≈ 0.309）。
-## 主页左暗幕、左菜单列、立绘左缘、分页左暗幕都读这一个数。
+## 左菜单列和立绘左缘都读这一个数。
 const LEFT_FRAC := 0.30901699437494745
 
 ## 单人小模式表（规则与引擎一致；key 与服务器/桌面共用）。
@@ -81,7 +81,12 @@ var _codex_detail: VBoxContainer
 var _profile_box: VBoxContainer
 
 var _gallery: Array = []
+var _art_gallery: Array = []
 var _art_index := 0
+var _home_voice_hero: Label
+var _home_voice_line: Label
+var _art_page_art: LobbyArt
+var _art_page_voice_hero: Label
 
 
 func _ready() -> void:
@@ -92,6 +97,11 @@ func _ready() -> void:
 	_gallery = _sorted_heroes()
 	if _gallery.is_empty():
 		_gallery = [""]
+	## 客厅右侧立绘只轮换已实装的角色（未完成的先留在图鉴里）。
+	var art_names: Array = HeroData.selectable_names()
+	_art_gallery = _sorted_names(art_names)
+	if _art_gallery.is_empty():
+		_art_gallery = _gallery.duplicate()
 	_build_background()
 	_build_home()
 	_top_buttons = _build_top_buttons()
@@ -120,7 +130,11 @@ func _sync_music() -> void:
 
 
 func _sorted_heroes() -> Array:
-	var arr: Array = HeroData.hero_names()
+	return _sorted_names(HeroData.hero_names())
+
+
+func _sorted_names(names: Array) -> Array:
+	var arr: Array = names.duplicate()
 	arr.sort_custom(func(a, b): return _hero_sort_key(str(a)) < _hero_sort_key(str(b)))
 	return arr
 
@@ -159,17 +173,6 @@ func _build_home() -> void:
 	_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_home)
 
-	## 左侧压暗幕：菜单文字压在照片上会花，用一层斜向暗幕让路。
-	var left_shade := ColorRect.new()
-	left_shade.color = Color(0.012, 0.026, 0.044, 0.78)
-	left_shade.anchor_left = 0.0
-	left_shade.anchor_right = LEFT_FRAC
-	left_shade.anchor_top = 0.0
-	left_shade.anchor_bottom = 1.0
-	left_shade.offset_right = 0.0
-	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_home.add_child(left_shade)
-
 	## 右侧圆环立绘
 	_home_art = LobbyArt.new()
 	_home_art.name = "HomeArt"
@@ -180,30 +183,7 @@ func _build_home() -> void:
 	_home_art.offset_right = -24.0
 	_home_art.offset_bottom = -44.0
 	_home.add_child(_home_art)
-	_home_art.set_hero(String(_gallery[_art_index]))
-
-	var prev := _arrow_button("‹", func(): _step_art(-1))
-	prev.set_anchors_preset(Control.PRESET_FULL_RECT)
-	prev.anchor_left = LEFT_FRAC
-	prev.anchor_top = 0.5
-	prev.anchor_right = LEFT_FRAC
-	prev.anchor_bottom = 0.5
-	prev.offset_left = 18.0
-	prev.offset_top = -26.0
-	prev.offset_right = 78.0
-	prev.offset_bottom = 26.0
-	_home.add_child(prev)
-	var next := _arrow_button("›", func(): _step_art(1))
-	next.set_anchors_preset(Control.PRESET_FULL_RECT)
-	next.anchor_left = 1.0
-	next.anchor_top = 0.5
-	next.anchor_right = 1.0
-	next.anchor_bottom = 0.5
-	next.offset_left = -96.0
-	next.offset_top = -26.0
-	next.offset_right = -36.0
-	next.offset_bottom = 26.0
-	_home.add_child(next)
+	_home_art.set_hero(String(_art_gallery[_art_index]))
 
 	## 左列：标题 → 破局者 → 菜单 → 底部
 	var margin := MarginContainer.new()
@@ -215,7 +195,7 @@ func _build_home() -> void:
 	margin.add_theme_constant_override("margin_left", 46)
 	margin.add_theme_constant_override("margin_top", 34)
 	margin.add_theme_constant_override("margin_right", 16)
-	margin.add_theme_constant_override("margin_bottom", 74)
+	margin.add_theme_constant_override("margin_bottom", 26)
 	_home.add_child(margin)
 
 	var col := VBoxContainer.new()
@@ -244,50 +224,78 @@ func _build_home() -> void:
 	title.add_theme_font_size_override("font_size", 36)
 	title.add_theme_color_override("font_color", Color("#f2f5f9"))
 	brand_col.add_child(title)
+	## 副标题：破局者 + ID（原先单独一行，现在收在「山鸡杀」下面）
 	var title_en := Label.new()
-	title_en.text = "SHAN JI SHA"
-	title_en.add_theme_font_size_override("font_size", 10)
+	title_en.name = "BrandSubtitle"
+	title_en.text = "破局者  ·  ID. 0001"
+	title_en.add_theme_font_size_override("font_size", 11)
 	title_en.add_theme_color_override("font_color", TEXT_DIM)
 	brand_col.add_child(title_en)
 
-	col.add_child(_hline(40.0, 30.0))
+	col.add_child(_hline(18.0, 20.0))
 
-	## 破局者一行
-	var who := HBoxContainer.new()
-	who.add_theme_constant_override("separation", 10)
-	col.add_child(who)
-	var chev := Label.new()
-	chev.text = "❯❯❯"
-	chev.add_theme_font_size_override("font_size", 14)
-	chev.add_theme_color_override("font_color", ORANGE)
-	who.add_child(chev)
-	var who_name := Label.new()
-	who_name.text = "破局者"
-	who_name.add_theme_font_size_override("font_size", 19)
-	who_name.add_theme_color_override("font_color", TEXT)
-	who.add_child(who_name)
-	var grow := Control.new()
-	grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	who.add_child(grow)
-	var id_lbl := Label.new()
-	id_lbl.text = "ID. 0001"
-	id_lbl.add_theme_font_size_override("font_size", 12)
-	id_lbl.add_theme_color_override("font_color", TEXT_DIM)
-	who.add_child(id_lbl)
-
-	col.add_child(_hline(26.0, 16.0))
-
-	## 菜单：角色图鉴 / 事件 / 个人档案
+	## 菜单：角色图鉴 / 事件 / 山鸡往事 / 个人档案
 	col.add_child(_menu_row("codex", "角色图鉴", "PERSONNEL", func(): _open_heroes_page(), "MenuCodex"))
 	col.add_child(_menu_row("events", "事件", "FIELD GUIDE", func(): _open_events_page(), "MenuEvents"))
+	col.add_child(_menu_row("history", "山鸡往事", "CHRONICLE", func(): _open_history_page(), "MenuHistory"))
 	col.add_child(_menu_row("profile", "个人档案", "PROFILE", func(): _open_profile_page(), "MenuProfile"))
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
 
+	## 左下角：角色名 + 随机切换 + 台词（台词还没做，先写「滚木」）
+	var voice_row := HBoxContainer.new()
+	voice_row.name = "VoiceRow"
+	voice_row.add_theme_constant_override("separation", 10)
+	col.add_child(voice_row)
+	var note := Label.new()
+	note.text = "♪"
+	note.add_theme_font_size_override("font_size", 18)
+	note.add_theme_color_override("font_color", CYAN)
+	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	voice_row.add_child(note)
+	var hero_lbl := Label.new()
+	hero_lbl.name = "VoiceHero"
+	hero_lbl.text = String(_art_gallery[_art_index])
+	hero_lbl.add_theme_font_size_override("font_size", 18)
+	hero_lbl.add_theme_color_override("font_color", TEXT)
+	hero_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_home_voice_hero = hero_lbl
+	voice_row.add_child(hero_lbl)
+	var row_grow := Control.new()
+	row_grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	voice_row.add_child(row_grow)
+	var rnd := _ghost_button("⇄ 随机切换", func(): _random_art(), 12)
+	rnd.name = "ArtRandomButton"
+	rnd.custom_minimum_size = Vector2(112, 30)
+	rnd.tooltip_text = "随机换一位角色的立绘"
+	voice_row.add_child(rnd)
+
+	var line_row := HBoxContainer.new()
+	line_row.name = "VoiceLineRow"
+	line_row.add_theme_constant_override("separation", 8)
+	col.add_child(line_row)
+	var q_icon := Label.new()
+	q_icon.text = "❯"
+	q_icon.add_theme_font_size_override("font_size", 12)
+	q_icon.add_theme_color_override("font_color", ORANGE)
+	q_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line_row.add_child(q_icon)
+	var quote := Label.new()
+	quote.name = "VoiceLine"
+	quote.text = "滚木"
+	quote.add_theme_font_size_override("font_size", 14)
+	quote.add_theme_color_override("font_color", Color(0.86, 0.90, 0.96, 0.92))
+	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	quote.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_home_voice_line = quote
+	line_row.add_child(quote)
+
+	col.add_child(_spacer(12))
+
 	var hint := Label.new()
-	hint.text = "ENTER 进入对战  ·  1 图鉴  2 事件  3 档案  ·  H 立绘欣赏"
+	hint.text = "ENTER 进入对战  ·  1 图鉴  2 事件  3 往事  4 档案  ·  H 立绘欣赏"
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.65))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -302,8 +310,28 @@ func _build_home() -> void:
 
 
 func _step_art(delta: int) -> void:
-	_art_index = wrapi(_art_index + delta, 0, _gallery.size())
-	_home_art.set_hero(String(_gallery[_art_index]))
+	_art_index = wrapi(_art_index + delta, 0, _art_gallery.size())
+	_refresh_art_view()
+
+
+func _random_art() -> void:
+	if _art_gallery.size() > 1:
+		var old := _art_index
+		while _art_index == old:
+			_art_index = randi() % _art_gallery.size()
+	_refresh_art_view()
+
+
+func _refresh_art_view() -> void:
+	var hero := String(_art_gallery[_art_index])
+	if _home_art != null and is_instance_valid(_home_art):
+		_home_art.set_hero(hero)
+	if _home_voice_hero != null and is_instance_valid(_home_voice_hero):
+		_home_voice_hero.text = hero
+	if _art_page_art != null and is_instance_valid(_art_page_art):
+		_art_page_art.set_hero(hero)
+	if _art_page_voice_hero != null and is_instance_valid(_art_page_voice_hero):
+		_art_page_voice_hero.text = hero
 
 
 func _build_top_buttons() -> HBoxContainer:
@@ -320,7 +348,7 @@ func _build_top_buttons() -> HBoxContainer:
 
 	var art_btn := _ghost_button("立绘欣赏", func(): _open_art_page())
 	art_btn.name = "ArtButton"
-	art_btn.tooltip_text = "全屏看当前角色的立绘（← → 切换）"
+	art_btn.tooltip_text = "全屏看当前角色的立绘"
 	art_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(art_btn)
 
@@ -471,23 +499,6 @@ func _spacer(h: float) -> Control:
 	return c
 
 
-func _arrow_button(text: String, on_press: Callable) -> Button:
-	var btn := Button.new()
-	btn.text = text
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 26)
-	btn.add_theme_color_override("font_color", Color(0.9, 0.94, 1.0, 0.9))
-	btn.add_theme_color_override("font_hover_color", GOLD)
-	btn.add_theme_stylebox_override("normal", _flat_box(Color(0.05, 0.09, 0.13, 0.55), LINE, 1, 22))
-	btn.add_theme_stylebox_override("hover", _flat_box(Color(0.09, 0.15, 0.20, 0.85), GOLD, 1, 22))
-	btn.add_theme_stylebox_override("pressed", _flat_box(Color(0.05, 0.09, 0.13, 0.9), GOLD, 1, 22))
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.pressed.connect(func():
-		Sfx.play("click")
-		on_press.call())
-	return btn
-
-
 func _ghost_button(text: String, on_press: Callable, font_size: int = 14) -> Button:
 	var btn := Button.new()
 	btn.text = text
@@ -544,14 +555,6 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_page.add_child(overlay)
-	var left_shade := ColorRect.new()
-	left_shade.color = Color(0.010, 0.022, 0.036, 0.55)
-	left_shade.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	left_shade.anchor_right = LEFT_FRAC
-	left_shade.offset_right = 0.0
-	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_page.add_child(left_shade)
-
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 44)
@@ -610,6 +613,8 @@ func _clear_page() -> void:
 	_codex_detail = null
 	_profile_box = null
 	_bot_dropdown = null
+	_art_page_art = null
+	_art_page_voice_hero = null
 	_page_kind = ""
 	_page_back = Callable()
 	_page = null
@@ -988,6 +993,11 @@ func _open_events_page() -> void:
 	body.add_child(_empty_state("事件系统筹备中", "这里以后会放各种事件——先留空。"))
 
 
+func _open_history_page() -> void:
+	var body := _make_page("history", "山鸡往事", "CHRONICLE", "大厅", _close_page)
+	body.add_child(_empty_state("山鸡往事筹备中", "这里以后会讲山鸡杀的故事——先留空。"))
+
+
 func _empty_state(title: String, desc: String) -> Control:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _flat_box(Color(0.03, 0.06, 0.09, 0.5), Color(0.62, 0.74, 0.84, 0.28), 1))
@@ -1185,26 +1195,62 @@ func _open_art_page() -> void:
 	art.offset_top = -10.0
 	art.offset_bottom = -18.0
 	holder.add_child(art)
-	art.set_hero(String(_gallery[_art_index]))
+	art.set_hero(String(_art_gallery[_art_index]))
+	_art_page_art = art
 
-	var prev := _arrow_button("‹", func():
-		_step_art(-1)
-		art.set_hero(String(_gallery[_art_index])))
-	prev.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	prev.offset_left = 18.0
-	prev.offset_top = -26.0
-	prev.offset_right = 78.0
-	prev.offset_bottom = 26.0
-	holder.add_child(prev)
-	var next := _arrow_button("›", func():
-		_step_art(1)
-		art.set_hero(String(_gallery[_art_index])))
-	next.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	next.offset_left = -78.0
-	next.offset_top = -26.0
-	next.offset_right = -18.0
-	next.offset_bottom = 26.0
-	holder.add_child(next)
+	## 左下角：角色名 + 随机切换 + 台词（和主页同一套；不再用左右箭头切人）
+	var voice_row := HBoxContainer.new()
+	voice_row.name = "ArtVoiceRow"
+	voice_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	voice_row.offset_left = 12.0
+	voice_row.offset_top = -92.0
+	voice_row.offset_right = 560.0
+	voice_row.offset_bottom = -58.0
+	voice_row.add_theme_constant_override("separation", 12)
+	holder.add_child(voice_row)
+	var note := Label.new()
+	note.text = "♪"
+	note.add_theme_font_size_override("font_size", 20)
+	note.add_theme_color_override("font_color", CYAN)
+	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	voice_row.add_child(note)
+	var hero_lbl := Label.new()
+	hero_lbl.name = "VoiceHero"
+	hero_lbl.text = String(_art_gallery[_art_index])
+	hero_lbl.add_theme_font_size_override("font_size", 22)
+	hero_lbl.add_theme_color_override("font_color", TEXT)
+	hero_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_art_page_voice_hero = hero_lbl
+	voice_row.add_child(hero_lbl)
+	var rnd := _ghost_button("⇄ 随机切换", func(): _random_art(), 12)
+	rnd.name = "ArtRandomButton"
+	rnd.custom_minimum_size = Vector2(112, 30)
+	rnd.tooltip_text = "随机换一位角色的立绘"
+	voice_row.add_child(rnd)
+
+	var line_row := HBoxContainer.new()
+	line_row.name = "VoiceLineRow"
+	line_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	line_row.offset_left = 12.0
+	line_row.offset_top = -48.0
+	line_row.offset_right = 720.0
+	line_row.offset_bottom = -18.0
+	line_row.add_theme_constant_override("separation", 8)
+	holder.add_child(line_row)
+	var q_icon := Label.new()
+	q_icon.text = "❯"
+	q_icon.add_theme_font_size_override("font_size", 13)
+	q_icon.add_theme_color_override("font_color", ORANGE)
+	q_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line_row.add_child(q_icon)
+	var quote := Label.new()
+	quote.name = "VoiceLine"
+	quote.text = "滚木"
+	quote.add_theme_font_size_override("font_size", 16)
+	quote.add_theme_color_override("font_color", Color(0.86, 0.90, 0.96, 0.92))
+	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	quote.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line_row.add_child(quote)
 
 	var foot := Label.new()
 	foot.text = "← → 切换角色   ·   ESC 返回"
@@ -1441,10 +1487,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			accept_event()
 		elif _page_kind == "art" and event.keycode == KEY_LEFT:
 			_step_art(-1)
-			_open_art_page()
 		elif _page_kind == "art" and event.keycode == KEY_RIGHT:
 			_step_art(1)
-			_open_art_page()
 		return
 	if not visible:
 		return
@@ -1456,6 +1500,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_2:
 			_open_events_page()
 		KEY_3:
+			_open_history_page()
+		KEY_4:
 			_open_profile_page()
 		KEY_H:
 			_open_art_page()
@@ -1515,12 +1561,14 @@ func _maybe_shot() -> void:
 			_open_heroes_page()
 		"events":
 			_open_events_page()
+		"history":
+			_open_history_page()
 		"profile":
 			_open_profile_page()
 		"art":
 			_open_art_page()
 	if args.has("--page-index"):
-		_art_index = clampi(_int_arg(args, "--page-index", 0), 0, _gallery.size() - 1)
+		_art_index = clampi(_int_arg(args, "--page-index", 0), 0, _art_gallery.size() - 1)
 		if page == "art":
 			_open_art_page()
 	if args.has("--draft"):
