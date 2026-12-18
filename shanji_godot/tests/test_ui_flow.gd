@@ -72,6 +72,7 @@ func _init() -> void:
 	await _check_full_game(table)
 	## 一局打完，弃牌堆里已经有牌：再量一次牌名和数量。
 	_check_piles(table, true)
+	await _check_keyboard_sfx()
 
 	print("==== ui flow: %d failures ====" % _fails.size())
 	for f in _fails:
@@ -138,6 +139,44 @@ func _check_opening(table: Control) -> void:
 
 func bots_missing(table: Control) -> bool:
 	return table.get("bots") == null
+
+
+## 牌桌键盘快捷键也要出声：H 提示、空格结束回合、ESC 收菜单都跟鼠标点按钮一样播 click。
+func _check_keyboard_sfx() -> void:
+	var sfx := root.get_node_or_null("Sfx")
+	if sfx == null:
+		_fails.append("Sfx autoload 没有起来，牌桌键盘音效没处测")
+		return
+	var click: Variant = (sfx.get("_streams") as Dictionary).get("click")
+	var table := _make_table("键测", "刘备", 4)
+	if table == null:
+		return
+	await process_frame
+	var got := _table_key_stream(sfx, table, KEY_H)
+	_eq("牌桌 H 键提示播 click", got, click)
+	table.call("_open_main_menu")
+	_eq("牌桌菜单已打开", bool((table.get("_menu_overlay") as Control).visible), true)
+	got = _table_key_stream(sfx, table, KEY_ESCAPE)
+	_eq("牌桌 ESC 收起菜单播 click", got, click)
+	_eq("ESC 后菜单已收起", bool((table.get("_menu_overlay") as Control).visible), false)
+	got = _table_key_stream(sfx, table, KEY_SPACE)
+	_eq("牌桌空格结束回合播 click", got, click)
+	table.queue_free()
+	await process_frame
+
+
+func _table_key_stream(sfx: Node, table: Node, keycode: int) -> Variant:
+	sfx.call("stop_all")
+	var players: Array = sfx.get("_players")
+	for p in players:
+		(p as Node).set("stream", null)
+	sfx.set("_next", 0)
+	var ev := InputEventKey.new()
+	ev.keycode = keycode
+	ev.physical_keycode = keycode
+	ev.pressed = true
+	table.call("_unhandled_input", ev)
+	return (players[0] as Node).get("stream")
 
 
 ## 身份牌明牌 + 色块上钉在名字前面，量一次真实布局：

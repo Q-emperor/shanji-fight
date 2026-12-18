@@ -9,6 +9,8 @@ extends SceneTree
 
 const SETTINGS_SCRIPT := "res://scripts/ui/settings.gd"
 const PANEL_SCRIPT := "res://scripts/ui/settings_panel.gd"
+const CODEX_SCRIPT := "res://scripts/ui/card_codex.gd"
+const HUB_SCRIPT := "res://scripts/ui/settings_hub.gd"
 const CARD_VIEW_SCRIPT := "res://scripts/ui/card_view.gd"
 const CARD_PILE_SCRIPT := "res://scripts/ui/card_pile.gd"
 const SURFACE_SCRIPT := "res://scripts/ui/table_surface.gd"
@@ -64,6 +66,7 @@ func _init() -> void:
 	await _check_store(settings, music, sfx)
 	_check_palette(settings)
 	await _check_panel(settings, music, sfx)
+	await _check_keyboard_sfx(sfx)
 	_check_music(music)
 	await _check_table(settings, music)
 
@@ -440,6 +443,52 @@ func _check_panel(settings: Node, music: Node, sfx: Node) -> void:
 	_click(buttons, "完成")
 	await process_frame
 	_true("点完成后面板该释放", not is_instance_valid(panel))
+
+
+## 键盘 ESC 关闭面板/壳子也要播按键音（跟鼠标点「关闭 / 完成」同一档）。
+func _check_keyboard_sfx(sfx: Node) -> void:
+	sfx.call("set_enabled", true)
+	sfx.call("set_play_volume", 0.8)
+	sfx.call("set_ui_volume", 0.8)
+	var keypress: Variant = (sfx.get("_streams") as Dictionary).get("keypress")
+	var ev := InputEventAction.new()
+	ev.action = "ui_cancel"
+	ev.pressed = true
+
+	var panel: Control = load(PANEL_SCRIPT).new()
+	panel.name = "EscPanelProbe"
+	_host.add_child(panel)
+	await process_frame
+	_eq("设置面板 ESC 播 keypress", _input_stream(sfx, panel, ev), keypress)
+	await process_frame
+	_eq("设置面板 ESC 后面板释放自己", is_instance_valid(panel), false)
+
+	var codex: Control = load(CODEX_SCRIPT).new()
+	codex.name = "EscCodexProbe"
+	_host.add_child(codex)
+	await process_frame
+	_eq("牌义一览 ESC 播 keypress", _input_stream(sfx, codex, ev), keypress)
+	await process_frame
+	_eq("牌义一览 ESC 后面板释放自己", is_instance_valid(codex), false)
+
+	var hub: Control = load(HUB_SCRIPT).new()
+	hub.name = "EscHubProbe"
+	_host.add_child(hub)
+	await process_frame
+	_eq("设置壳子 ESC 播 keypress", _input_stream(sfx, hub, ev), keypress)
+	await process_frame
+	_eq("设置壳子 ESC 后壳子释放自己", is_instance_valid(hub), false)
+
+
+## 喂一个事件给节点的 _input，返回 Sfx 第一路播放器拿到的流；没出声返回 null。
+func _input_stream(sfx: Node, node: Node, event: InputEvent) -> Variant:
+	sfx.call("stop_all")
+	var players: Array = sfx.get("_players")
+	for p in players:
+		(p as Node).set("stream", null)
+	sfx.set("_next", 0)
+	node.call("_input", event)
+	return (players[0] as Node).get("stream")
 
 
 ## 音乐模块：采样可用、循环无缝、WAV 参数正确、未知曲位不炸。

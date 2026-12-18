@@ -33,6 +33,7 @@ func _init() -> void:
 	_check_home_layout(menu)
 	await _check_home_card(menu)
 	await _check_art_page(menu)
+	await _check_keyboard_sfx(menu)
 	_check_grand_modes(menu)
 	_check_mode_wiring(menu)
 	await _check_identity_floor(menu)
@@ -186,6 +187,59 @@ func _check_art_page(menu: Node) -> void:
 	await process_frame
 	_eq("关页后立绘欣赏页清空", menu.get("_art_page_art"), null)
 	_eq("关页后欣赏页舞台引用清空", menu.get("_art_page_stage"), null)
+
+
+## 键盘快捷键也要出声：主菜单页签键、欣赏页左右键、ESC 返回都该播 keypress；
+## 没绑定的键不该乱响。顺带守住「键按下去真的生效」。
+func _check_keyboard_sfx(menu: Node) -> void:
+	var sfx := root.get_node_or_null("Sfx")
+	if sfx == null:
+		_fails.append("Sfx autoload 没有起来，键盘音效没处测")
+		return
+	var keypress: Variant = (sfx.get("_streams") as Dictionary).get("keypress")
+	menu.call("_close_page")
+	var cases := [
+		[KEY_ENTER, "grand"], [KEY_1, "heroes"], [KEY_2, "events"],
+		[KEY_3, "history"], [KEY_4, "profile"], [KEY_H, "art"],
+	]
+	for c in cases:
+		var key := int(c[0])
+		var kind := String(c[1])
+		var got := _key_stream(sfx, menu, key)
+		_eq("键盘快捷键打开 %s 页" % kind, String(menu.get("_page_kind")), kind)
+		_eq("键盘打开 %s 页播 keypress" % kind, got, keypress)
+		var back := _key_stream(sfx, menu, KEY_ESCAPE)
+		_eq("ESC 从 %s 页返回大厅" % kind, String(menu.get("_page_kind")), "")
+		_eq("ESC 关闭 %s 页播 keypress" % kind, back, keypress)
+		_eq("ESC 返回后页面层收起", bool((menu.get("_page_layer") as Control).visible), false)
+	## 立绘欣赏页：左右键换人也要出声。
+	menu.call("_open_art_page")
+	var gallery := menu.get("_art_gallery") as Array
+	var before := int(menu.get("_art_index"))
+	var right := _key_stream(sfx, menu, KEY_RIGHT)
+	_eq("欣赏页右方向键切到下一位", int(menu.get("_art_index")), (before + 1) % gallery.size())
+	_eq("欣赏页右方向键播 keypress", right, keypress)
+	var left := _key_stream(sfx, menu, KEY_LEFT)
+	_eq("欣赏页左方向键切回上一位", int(menu.get("_art_index")), before)
+	_eq("欣赏页左方向键播 keypress", left, keypress)
+	_eq("没绑定的按键不出声", _key_stream(sfx, menu, KEY_Z), null)
+	menu.call("_close_page")
+	await process_frame
+
+
+## 直接喂一次按键，返回 Sfx 第一路播放器拿到的流；没出声返回 null。
+func _key_stream(sfx: Node, menu: Node, keycode: int) -> Variant:
+	sfx.call("stop_all")
+	var players: Array = sfx.get("_players")
+	for p in players:
+		(p as Node).set("stream", null)
+	sfx.set("_next", 0)
+	var ev := InputEventKey.new()
+	ev.keycode = keycode
+	ev.physical_keycode = keycode
+	ev.pressed = true
+	menu.call("_unhandled_key_input", ev)
+	return (players[0] as Node).get("stream")
 
 
 ## 大模式独立页：纸上谈兵（现役，唯一可点）+ 两个筹备占位。
