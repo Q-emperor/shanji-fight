@@ -1464,7 +1464,9 @@ func _make_name_input() -> LineEdit:
 	var edit := GameTheme.make_input("请输入昵称", _player_name)
 	edit.text_changed.connect(func(t: String):
 		_player_name = t.strip_edges() if not t.strip_edges().is_empty() else "玩家")
-	edit.text_submitted.connect(func(t: String): Profile.set_player_name(t))
+	edit.text_submitted.connect(func(t: String):
+		Sfx.play("keypress")
+		Profile.set_player_name(t))
 	edit.focus_exited.connect(func(): Profile.set_player_name(edit.text))
 	return edit
 
@@ -1593,27 +1595,36 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if _page_layer != null and _page_layer.visible:
 		if event.keycode == KEY_ESCAPE:
+			Sfx.play("keypress")
 			_on_page_back()
 			accept_event()
 		elif _page_kind == "art" and event.keycode == KEY_LEFT:
+			Sfx.play("keypress")
 			_step_art(-1)
 		elif _page_kind == "art" and event.keycode == KEY_RIGHT:
+			Sfx.play("keypress")
 			_step_art(1)
 		return
 	if not visible:
 		return
 	match event.keycode:
 		KEY_ENTER, KEY_KP_ENTER:
+			Sfx.play("keypress")
 			_open_grand_page()
 		KEY_1:
+			Sfx.play("keypress")
 			_open_heroes_page()
 		KEY_2:
+			Sfx.play("keypress")
 			_open_events_page()
 		KEY_3:
+			Sfx.play("keypress")
 			_open_history_page()
 		KEY_4:
+			Sfx.play("keypress")
 			_open_profile_page()
 		KEY_H:
+			Sfx.play("keypress")
 			_open_art_page()
 
 

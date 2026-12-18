@@ -68,6 +68,7 @@ func close() -> void:
 ## 面板开着时 ESC 该收设置，不该顺手把选目标也取消掉。两页自己不再处理 ESC。
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
+		Sfx.play("keypress")
 		close()
 		get_viewport().set_input_as_handled()
 

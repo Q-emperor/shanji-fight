@@ -4585,18 +4585,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	match key.keycode:
 		KEY_H:
+			Sfx.play("click")
 			_on_hint_pressed()
 			get_viewport().set_input_as_handled()
 		KEY_SPACE:
 			if engine != null and engine.phase == GameEngine.GamePhase.PLAYING:
+				Sfx.play("click")
 				_on_end_turn()
 				get_viewport().set_input_as_handled()
 		KEY_ESCAPE:
 			if _menu_overlay != null and _menu_overlay.visible:
+				Sfx.play("click")
 				_close_main_menu(true)
 				get_viewport().set_input_as_handled()
 				return
 			if _victory_panel != null and is_instance_valid(_victory_panel):
+				Sfx.play("click")
 				_on_back_to_menu()
 				get_viewport().set_input_as_handled()
 

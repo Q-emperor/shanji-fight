@@ -402,7 +402,9 @@ func _build_server_page() -> void:
 	_create_box.add_child(create_mode_row)
 
 	_room_name_edit = GameTheme.make_input("新房间名", "")
-	_room_name_edit.text_submitted.connect(func(_t: String): _on_create_room())
+	_room_name_edit.text_submitted.connect(func(_t: String):
+		Sfx.play("keypress")
+		_on_create_room())
 	_create_box.add_child(_room_name_edit)
 
 	## 公开 / 私人：勾上私人房就多出一行密码，不勾密码框直接收起来。
@@ -421,7 +423,9 @@ func _build_server_page() -> void:
 	_create_password_edit.secret = true
 	_create_password_edit.max_length = 16
 	_create_password_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_create_password_edit.text_submitted.connect(func(_t: String): _on_create_room())
+	_create_password_edit.text_submitted.connect(func(_t: String):
+		Sfx.play("keypress")
+		_on_create_room())
 	_create_password_row.add_child(_create_password_edit)
 	_create_password_row.visible = false
 	_create_box.add_child(_create_password_row)
@@ -808,7 +812,9 @@ func _build_join_dialog() -> void:
 	_dialog_password = GameTheme.make_input("输入房间密码", "")
 	_dialog_password.secret = true
 	_dialog_password.max_length = 16
-	_dialog_password.text_submitted.connect(func(_t: String): _confirm_join())
+	_dialog_password.text_submitted.connect(func(_t: String):
+		Sfx.play("keypress")
+		_confirm_join())
 	box.add_child(_dialog_password)
 
 	var btns := HBoxContainer.new()
@@ -1099,6 +1105,7 @@ func _on_start_game() -> void:
 
 
 func _on_announcement_submitted(text: String) -> void:
+	Sfx.play("keypress")
 	Net.send({"type": "set_announcement", "text": text.strip_edges()})
 
 
@@ -1106,6 +1113,7 @@ func _on_chat_submitted(text: String) -> void:
 	var msg := text.strip_edges()
 	if msg == "":
 		return
+	Sfx.play("keypress")
 	Net.send({"type": "chat", "text": msg})
 	_chat_edit.text = ""
 

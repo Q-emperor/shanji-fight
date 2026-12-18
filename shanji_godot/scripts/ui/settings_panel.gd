@@ -106,6 +106,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		## 面板盖在牌桌上时 ESC 该关面板，不该顺手把选目标也取消掉。
+		Sfx.play("keypress")
 		close()
 		get_viewport().set_input_as_handled()
 
