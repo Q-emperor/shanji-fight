@@ -223,13 +223,26 @@ func _check_store(settings: Node, music: Node, sfx: Node) -> void:
 	settings.call("set_sfx_ui_volume", 0.1)
 	_near("出牌音量推到 Sfx", float(sfx.get("play_volume")), 0.42)
 	_near("按键音量推到 Sfx", float(sfx.get("ui_volume")), 0.1)
-	## 两档要真分流：同一个打底 dB 下，【肘】语音按出牌音量、点击按按键音量。
+	## 两档要真分流：同一个打底 dB 下，【肘】语音按出牌音量、点击按按键音量；
+	## 另外每个音效还会叠一层 TRIM_DB（响度拉平），比对时先把它扣掉。
+	var consts: Dictionary = (sfx.get_script() as GDScript).get_script_constant_map()
+	var trims: Dictionary = consts["TRIM_DB"]
+	var sounds: Array = consts["SOUNDS"]
+	_eq("响度拉平表覆盖全部音效", trims.size(), sounds.size())
+	for snd in sounds:
+		_true("响度拉平表缺少 %s" % String(snd), trims.has(snd))
+	_near("整体基准增益是 -14 dB", float(consts["DEFAULT_DB"]), -14.0)
+	var man_trim := float(trims["man"])
+	var click_trim := float(trims["click"])
+	var key_trim := float(trims["keypress"])
 	var man_db := _played_db(sfx, "man")
 	var click_db := _played_db(sfx, "click")
-	_near("出牌音与按键音各走各的", man_db - click_db, linear_to_db(0.42) - linear_to_db(0.1))
+	_near("出牌音与按键音各走各的", (man_db - man_trim) - (click_db - click_trim), linear_to_db(0.42) - linear_to_db(0.1))
 	## 新按键音 keypress 也走按键音档；战前按钮默认播它，牌桌按钮仍播旧 click。
+	## 它的素材峰值最高，所以 TRIM_DB 里是负的（往下压）。
 	_true("keypress 音源已加载", _played_db(sfx, "keypress") != MUTED)
-	_near("keypress 与 click 同走按键音档", _played_db(sfx, "keypress"), click_db)
+	_true("keypress 拉平修正为负（压掉过高峰值）", key_trim < 0.0)
+	_near("keypress 与 click 同走按键音档", _played_db(sfx, "keypress") - key_trim, click_db - click_trim)
 	var theme_script: GDScript = load("res://scripts/ui/theme.gd")
 	var pre_btn: Button = theme_script.make_button("战前按钮", Color(0.1, 0.1, 0.1))
 	var table_btn: Button = theme_script.make_table_button("牌桌按钮", Color(0.1, 0.1, 0.1))

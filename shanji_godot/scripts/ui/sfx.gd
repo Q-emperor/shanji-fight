@@ -5,13 +5,22 @@ extends Node
 ## 例外：man（爱给网《男人man1》），以及 2026-12-18 新增的 keypress（对战前界面按键音），
 ## 出处与授权口径见 素材出处.md。
 ## 用一小池 AudioStreamPlayer 轮转，避免连续出牌时互相掐断。
+## 音量分三层：DEFAULT_DB（整体基准） + 各音效 TRIM_DB（响度拉平） + 设置里的两档音量。
 
 const DIR := "res://assets/sfx/"
 const VOICES := 5
-const DEFAULT_DB := -8.0
+const DEFAULT_DB := -14.0
 
 const SOUNDS := ["click", "keypress", "card", "hit", "dodge", "heal", "death",
 		"turn", "skill", "win", "lose", "error", "man"]
+## 响度拉平：按各音效「最响的 20ms 短时 RMS」统一拉到同一档（约 -16.9 dBFS）所需的修正量。
+## 素材本身峰值差最大 15 dB（dodge -16.3 → keypress -1.2），这里逐个补齐，
+## 之后再用 DEFAULT_DB 统一整体下压。素材文件未改，实测数据见更新日志 0.7.1。
+const TRIM_DB := {
+	"dodge": 3.5, "skill": 3.3, "card": 2.8, "click": 2.3, "heal": 2.2,
+	"man": 1.9, "turn": 1.7, "error": -1.0, "death": -1.8, "lose": -2.3,
+	"win": -4.1, "keypress": -4.3, "hit": -4.4,
+}
 ## 界面按键音：点按钮、点牌、操作被拒时的那一声，跟对局音分开一档音量。
 ## click 是牌桌内沿用的旧短音，keypress 是对战前界面用的敲击声，error 是驳回提示。
 const UI_SOUNDS := ["click", "keypress", "error"]
@@ -79,7 +88,7 @@ func play(sound: String, volume_db: float = DEFAULT_DB) -> void:
 		return
 	var player := _take_player()
 	player.stream = stream
-	player.volume_db = volume_db + linear_to_db(level)
+	player.volume_db = volume_db + linear_to_db(level) + float(TRIM_DB.get(sound, 0.0))
 	player.play()
 
 
