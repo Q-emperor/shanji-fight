@@ -24,6 +24,11 @@ var _fails: Array[String] = []
 var _net_sent: Array[Dictionary] = []
 
 
+func _eq(what: String, got: Variant, want: Variant) -> void:
+	if got != want:
+		_fails.append("%s：期望 %s，实际 %s" % [what, str(want), str(got)])
+
+
 func _init() -> void:
 	await process_frame
 	var table := _make_table("测试谦", "刘备", 4)
@@ -152,7 +157,7 @@ func _check_keyboard_sfx() -> void:
 	if table == null:
 		return
 	await process_frame
-	var got := _table_key_stream(sfx, table, KEY_H)
+	var got: Variant = _table_key_stream(sfx, table, KEY_H)
 	_eq("牌桌 H 键提示播 click", got, click)
 	table.call("_open_main_menu")
 	_eq("牌桌菜单已打开", bool((table.get("_menu_overlay") as Control).visible), true)
