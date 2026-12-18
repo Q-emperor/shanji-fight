@@ -50,7 +50,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_phase = fmod(_phase + delta, TAU)
+	## 进度只累加、按各自周期取模：以前把 _phase 一到 TAU 就清零，
+	## 刻度圈会每隔约 6 秒倒退一截（转一圈有隔断）。现在刻度/扫描弧/呼吸
+	## 各自按自己的周期循环，首尾严丝合缝。
+	_phase += delta
 	if _switch_glow > 0.0:
 		_switch_glow = maxf(0.0, _switch_glow - delta * RIPPLE_DECAY)
 	## 定时波纹：没人切人时，每隔 RIPPLE_PERIOD 秒也扩一圈。
@@ -89,11 +92,21 @@ func _layout() -> void:
 	queue_redraw()
 
 
+## 刻度圈当前转角（0..TAU，循环取值）。
+func tick_turn() -> float:
+	return fposmod(_phase * TICK_SPEED, TAU)
+
+
+## 扫描光弧当前头部角度（0..TAU，循环取值）。
+func sweep_head() -> float:
+	return fposmod(_phase * SWEEP_SPEED, TAU)
+
+
 func _draw() -> void:
 	var s := minf(size.x, size.y)
 	var r := s * 0.40
 	var c := size * 0.5 - Vector2(0, s * 0.035)
-	var breath := sin(_phase * 1.4)
+	var breath := sin(fposmod(_phase * 1.4, TAU))
 	## 光晕：一圈圈往外淡的冷色，随呼吸明暗。
 	for i in 8:
 		var rr := r + 6.0 + i * 7.0
@@ -109,8 +122,8 @@ func _draw() -> void:
 				Color(RING_COLOR, 0.5 * _switch_glow), 2.0, true)
 	draw_arc(c, r, 0, TAU, 160, RING_COLOR, 2.5, true)
 	draw_arc(c, r - 6.0, 0, TAU, 160, Color(RING_COLOR, 0.25), 1.2, true)
-	## 刻度：整体极慢地自转。
-	var turn := _phase * TICK_SPEED
+	## 刻度：整体极慢地自转；取模后跨过 TAU 是无缝的。
+	var turn := tick_turn()
 	for i in 72:
 		var ang := TAU * float(i) / 72.0 + turn
 		var long_tick := i % 6 == 0
@@ -119,7 +132,7 @@ func _draw() -> void:
 		draw_line(c + dir * (r + 3.0), c + dir * (r + 3.0 + l),
 				Color(RING_COLOR, 0.7 if long_tick else 0.32), 1.4 if long_tick else 1.0, true)
 	## 扫描光弧：沿主环走一圈，尾巴渐隐、头部带光点。
-	var head := _phase * SWEEP_SPEED
+	var head := sweep_head()
 	var segs := 18
 	for j in segs:
 		var t := float(j + 1) / float(segs)

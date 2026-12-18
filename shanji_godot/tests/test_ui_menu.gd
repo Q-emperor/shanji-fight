@@ -31,6 +31,7 @@ func _init() -> void:
 	else:
 		await _check_background(menu, settings)
 	_check_home_layout(menu)
+	_check_ring_loops(menu)
 	await _check_art_page(menu)
 	_check_grand_modes(menu)
 	_check_mode_wiring(menu)
@@ -85,6 +86,33 @@ func _check_home_layout(menu: Node) -> void:
 		_fails.append("左下角没有台词栏")
 	else:
 		_eq("台词先写滚木", line_lbl.text, "滚木")
+
+
+## 主页刻度圈要能无限循环：越过相位周期时转角不能倒退。
+func _check_ring_loops(menu: Node) -> void:
+	var art := menu.get("_home_art") as Control
+	if art == null:
+		_fails.append("主页没有圆环舞台 _home_art")
+		return
+	if not art.has_method("tick_turn") or not art.has_method("sweep_head"):
+		_fails.append("圆环舞台缺少 tick_turn / sweep_head")
+		return
+	art.set("_phase", TAU - 0.01)
+	var t0 := float(art.call("tick_turn"))
+	var s0 := float(art.call("sweep_head"))
+	art.call("_process", 0.02)
+	var t1 := float(art.call("tick_turn"))
+	var s1 := float(art.call("sweep_head"))
+	var t_step := t1 - t0
+	if t_step < -PI:
+		t_step += TAU
+	if t_step < 0.0 or t_step > 0.05:
+		_fails.append("刻度圈跨周期时转角跳了：%.4f → %.4f" % [t0, t1])
+	var s_step := s1 - s0
+	if s_step < -PI:
+		s_step += TAU
+	if s_step < 0.0 or s_step > 0.1:
+		_fails.append("扫描光弧跨周期时跳了：%.4f → %.4f" % [s0, s1])
 
 
 ## 立绘欣赏页：换成 HoloCard 全息 3D 卡，切人后卡面与左下角名字同步，关页后清空。
