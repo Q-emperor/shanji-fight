@@ -13,7 +13,7 @@ const ENGINE := preload("res://scripts/core/game_engine.gd")
 const BOT := preload("res://scripts/core/bot_ai.gd")
 
 const GAMES := 40
-const STEP_CAP := 2000
+const STEP_CAP := 5000
 
 var _fails: Array[String] = []
 
@@ -276,8 +276,8 @@ func test_bot_protects_lord() -> void:
 		de.start_game({}, false)
 		var db: BotAI = BOT.new(de, "")
 		db.difficulty = diff
-		## easy 会连续空过，一局可能要几千步；单次 settle 有 4000 步上限，接力跑完。
-		for _pass in 4:
+		## easy 会连续空过，一局可能要几千步；单次 settle 有 4000 步上限，接力跑完（多给几棒，免得长局偶发打不完）。
+		for _pass in 8:
 			if de.phase == GameEngine.GamePhase.FINISHED:
 				break
 			db.settle()

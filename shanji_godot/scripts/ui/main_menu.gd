@@ -130,6 +130,15 @@ func _hero_sort_key(hero_name: String) -> String:
 	return "%s%s" % [HERO_ORDER.get(kingdom, 9), hero_name]
 
 
+## 体力显示：上限高于初始时写「3/7」（初始/上限），否则只写一个数。
+func _hp_text(data: Dictionary) -> String:
+	var hp := int(data.get("hp", 0))
+	var max_hp := int(data.get("max_hp", hp))
+	if max_hp > hp:
+		return "%d/%d" % [hp, max_hp]
+	return str(hp)
+
+
 func _build_background() -> void:
 	var bg := ColorRect.new()
 	bg.color = GameTheme.BG
@@ -881,8 +890,10 @@ func _open_heroes_page() -> void:
 		var data := HeroData.get_hero(String(hero))
 		var nm := Label.new()
 		## 名字和势力/体力并到一行写，列宽不够时自动省略，不会再被滚动条切掉。
-		nm.text = "%s   %s · 体力 %d" % [String(hero),
-				str(data.get("kingdom", "")), int(data.get("hp", 0))]
+		var hp_txt := _hp_text(data)
+		var done_txt := "" if HeroData.is_implemented(String(hero)) else " · 未完成"
+		nm.text = "%s   %s · 体力 %s%s" % [String(hero),
+				str(data.get("kingdom", "")), hp_txt, done_txt]
 		nm.add_theme_font_size_override("font_size", 16)
 		nm.add_theme_color_override("font_color", TEXT)
 		nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -941,7 +952,8 @@ func _select_codex_hero(hero: String) -> void:
 	nm.add_theme_color_override("font_color", GOLD)
 	head_col.add_child(nm)
 	var meta := Label.new()
-	meta.text = "%s · 体力 %d" % [str(data.get("kingdom", "")), int(data.get("hp", 0))]
+	meta.text = "%s · 体力 %s%s" % [str(data.get("kingdom", "")), _hp_text(data),
+			"" if HeroData.is_implemented(hero) else " · 未完成（暂不可上场）"]
 	meta.add_theme_font_size_override("font_size", 15)
 	meta.add_theme_color_override("font_color", TEXT_DIM)
 	head_col.add_child(meta)
@@ -1213,7 +1225,7 @@ func _on_start_single_player() -> void:
 func _show_hero_draft() -> void:
 	if is_instance_valid(_draft):
 		return
-	var choices: Array = HeroData.hero_names()
+	var choices: Array = HeroData.selectable_names()
 	choices.sort_custom(func(a, b): return _hero_sort_key(str(a)) < _hero_sort_key(str(b)))
 	if choices.is_empty():
 		_start_table("")

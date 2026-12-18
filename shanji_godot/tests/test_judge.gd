@@ -363,5 +363,7 @@ func test_judge_nullify_window() -> void:
 			break
 	var rr: Dictionary = eng.respond_nullify(who, true, hand_card)
 	check(bool(rr.get("success", false)), "打出【烦死了】（%s）" % rr.get("message", ""))
-	## 抵消后不进入流放状态。
+	## 抵消后不进入流放状态，并且回合必须接着往下走（不能停在判定里卡死）。
 	check(not bool(ps(eng, "p2").indulged), "判定被抵消，不跳过出牌阶段")
+	check(eng.turn_phase != ENGINE.TurnPhase.JUDGE and eng.phase == ENGINE.GamePhase.PLAYING,
+			"判定被抵消后回合继续（不在 JUDGE 卡住）")

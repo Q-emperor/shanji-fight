@@ -232,10 +232,10 @@ func _check_draft_then_start(menu: Node) -> void:
 		return
 	var offers: Array = draft.call("hero_choices")
 	## 单机改成随意选将：整本武将表都摆出来，不再发三张。
-	_eq("牌面张数=全部武将", offers.size(), HeroData.hero_names().size())
+	_eq("牌面张数=已实装武将", offers.size(), HeroData.selectable_names().size())
 	_eq("牌面互不重复", _distinct(offers).size(), offers.size())
 	for h in offers:
-		_eq("牌面 %s 是能用的武将" % str(h), not HeroData.get_hero(String(h)).is_empty(), true)
+		_eq("牌面 %s 是已实装的武将" % str(h), HeroData.is_implemented(String(h)), true)
 	_eq("未选时确认键不可点", bool((draft.get("_confirm") as Button).disabled), true)
 
 	## 遮罩必须吃掉点击，不然玩家会点穿到后面的菜单按钮上。

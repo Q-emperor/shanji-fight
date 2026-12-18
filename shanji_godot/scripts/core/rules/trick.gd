@@ -255,9 +255,18 @@ func _close_nullify() -> void:
 	var pa = e.pending_action
 	e.pending_action = {}
 	if not bool(pa.get("effective", true)):
+		var stage0 := str(pa.get("stage", ""))
+		## 判定生效前被抵消：这张延时锦囊进弃牌堆，然后**接着判下一个/进摸牌阶段**。
+		## 不能走 _back_to_play()：那时牌已经不在手里、回合停在判定里，整局会卡死。
+		if stage0 == "judge_effect":
+			e._log("【%s】的判定被【烦死了】抵消" % str(pa.get("trick_name", "")))
+			e._to_discard(pa.get("card", {}))
+			var who0: PlayerState = e.players.get(str(pa.get("target", "")))
+			e._judge_next(who0)
+			return
 		e._log("【%s】被【烦死了】抵消" % str(pa.get("trick_name", "")))
 		# 延时锦囊从手牌直接进判定区，被抵消时要自己收进弃牌堆
-		if str(pa.get("stage", "")) == "judge":
+		if stage0 == "judge":
 			e._to_discard(pa.get("card", {}))
 		e._back_to_play()
 		return

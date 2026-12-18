@@ -4,6 +4,8 @@ class_name HeroData
 ## 字段：name / hp / max_hp / kingdom / gender / skills / skins。
 ## skills 每项为 {name, description, is_passive}，is_passive 为 true 表示锁定技或
 ## 无需主动发动的技能，引擎据此决定是否弹出选择框。
+## implemented 为 false 表示只在图鉴里占位（名字/体力/技能文案已录入，技能未实装），
+## 选将、随机池、联机发牌都不会抽到；缺省视为 true（已实装）。
 ## max_hp 为普通角色体力上限，主公上限 +1 属于引擎逻辑，不在此表中体现。
 ## skins 每项为 {name, texture}。加皮肤只改这张表 + 往 assets/heroes/ 丢一张图，
 ## 选将、桌面玩家栏、皮肤按钮都是按数组长度自适应的，不需要动 UI 代码。
@@ -425,6 +427,841 @@ const HEROES := {
 			},
 		],
 	},
+	"施子诚": {
+		"name": "施子诚",
+		"hp": 3,
+		"max_hp": 3,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "好搬掌",
+				"description": "你的回合中（弃牌阶段除外），场上手牌总数若减少 X，你摸 X 张牌；若增加 X，你弃 X 张牌。",
+				"is_passive": false,
+			},
+			{
+				"name": "团结铜鞋",
+				"description": "每回合限 1 次，你可以操作 2 名玩家的手牌：将他们的手牌分别倒扣、任意交换位置，但最终要每人手牌相等；若有一名不足，则从牌堆底补 1 张。",
+				"is_passive": false,
+			},
+			{
+				"name": "鬼叫",
+				"description": "你阵亡后，若游戏未结束，你可以指定 1 名角色，然后所有红色牌视为目标为其的「垫脚」。",
+				"is_passive": false,
+			},
+		],
+	},
+	"叶宸哲": {
+		"name": "叶宸哲",
+		"hp": 3,
+		"max_hp": 3,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　免疫「物竞」伤害；你使用的「理综」和「文综」不计入次数。",
+				"is_passive": true,
+			},
+			{
+				"name": "米人",
+				"description": "每次你获得手牌时，获得 1 点「米」；每当你受到伤害或造成伤害时，获得 2 点「米」。当「米」达到 3 点，获得「绿尸」；6 点，获得「OUT」；9 点，「皮梭」；12 点，「皮梭王」。",
+				"is_passive": false,
+			},
+			{
+				"name": "绿尸",
+				"description": "当你成为某张牌的唯一目标时，你可以打出一张花色或点数与之相同的牌，令其无效并将此牌置于牌堆顶。",
+				"is_passive": false,
+			},
+			{
+				"name": "OUT",
+				"description": "当你成为某个技能的目标时，你可以弃置一张基本牌，使此技能本回合内对你无效。",
+				"is_passive": false,
+			},
+			{
+				"name": "皮梭",
+				"description": "（限定技）　你令一名角色的所有技能失效，直到游戏结束。",
+				"is_passive": false,
+			},
+			{
+				"name": "皮梭王",
+				"description": "（限定技）　你可以移去所有「米」，将牌堆和玩家手牌中所有的「闪」「大台北」「哟西」移出游戏，直到你阵亡。",
+				"is_passive": false,
+			},
+		],
+	},
+	"张梓昊": {
+		"name": "张梓昊",
+		"hp": 3,
+		"max_hp": 3,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の弱",
+				"description": "（锁定技）　免疫「化竞」「文肘」伤害；你使用的「文肘」不计入次数。",
+				"is_passive": true,
+			},
+			{
+				"name": "可靠",
+				"description": "你可以将一张红色手牌当作「家委会」使用；当场上有玩家使用「家委会」时，你可以选择任意名玩家使「家委会」对其失效。",
+				"is_passive": false,
+			},
+			{
+				"name": "台球",
+				"description": "当你用「肘」指定目标时，其手中的「肘」必须依座次（无视攻击距离限制）向除你以外的角色使用，每次使用一张。",
+				"is_passive": false,
+			},
+			{
+				"name": "感恩",
+				"description": "当其他角色对你使用「肘」时，须弃置一张基本牌，否则此「肘」失效。",
+				"is_passive": false,
+			},
+		],
+	},
+	"陈冠融": {
+		"name": "陈冠融",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　免疫「物竞」「数肘」「理肘」「语肘」「英肘」伤害。",
+				"is_passive": true,
+			},
+			{
+				"name": "gal高手",
+				"description": "当你攻击范围内除你以外的角色成为伤害牌的目标时，你可以展示一张点数更大的牌，代替其对该伤害牌进行响应，然后若你因此受伤害，则该角色对你好感度+2X（X为你本次受到的伤害值），若未受伤则+1；在你的回合内，你可以给一名其他角色至多2张牌，然后使其对你的好感度 +2；若你使一名濒死的角色脱离濒死，其对你好感度 +3；若你对场上一名好感度未达上限的角色造成伤害，则其对你好感度 −1。",
+				"is_passive": false,
+			},
+			{
+				"name": "好感度",
+				"description": "好感度公开。所有除你以外的角色出现好感度，上限为 9；每经过完整的一轮、各角色回合结束后，对你的好感 +1。达到上限 9 后，该角色使用伤害牌对你无效；其获得牌时，你摸一张牌。你的出牌阶段限一次，你可以向所有满好感的角色索要指定类型的牌，如果对方没有该类牌则失去一点体力。",
+				"is_passive": false,
+			},
+			{
+				"name": "天才高松灯",
+				"description": "当你给其他角色牌时，获得「石」标记；当「石」标记达到 5 时，你可以大喊一声「咕咕嘎嘎」！然后移去所有「石」标记，场上所有角色对你的好感度 +3。",
+				"is_passive": false,
+			},
+		],
+	},
+	"余嘉星": {
+		"name": "余嘉星",
+		"hp": 3,
+		"max_hp": 7,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　免疫「理肘」伤害。",
+				"is_passive": true,
+			},
+			{
+				"name": "教父",
+				"description": "对于与你计算距离不超过 2 的角色：若你的手牌数大于等于其，则其无法响应你对其使用的「肘」；若你的体力值小于等于其，则此「肘」伤害 +1。",
+				"is_passive": false,
+			},
+			{
+				"name": "孤独的教父",
+				"description": "（觉醒技）　若友方势力仅剩你一人时，你可以扣除一点体力上限并觉醒。",
+				"is_passive": false,
+			},
+			{
+				"name": "宿舍里的怨气",
+				"description": "对于与你计算距离为 1 的角色，你对其使用「肘」无次数限制。",
+				"is_passive": false,
+			},
+			{
+				"name": "球场上的意志",
+				"description": "对于与你计算距离大于 1 的角色，你每对其造成 1 点伤害，回合结束后加 1 点体力上限，出牌阶段结束后，若你因此增加过体力上限，则恢复一点体力。",
+				"is_passive": false,
+			},
+		],
+	},
+	"严晨昀": {
+		"name": "严晨昀",
+		"hp": 4,
+		"max_hp": 6,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　免疫无学科效果的「肘」。",
+				"is_passive": true,
+			},
+			{
+				"name": "颜艺",
+				"description": "（锁定技）每次你的准备阶段，你失去 1 点体力上限；此时，你的红色手牌视为无次数限制且无学科效果的「肘」，其中红桃牌伤害+1；黑色手牌可视为「小测」。",
+				"is_passive": true,
+			},
+			{
+				"name": "史黄",
+				"description": "游戏开始时，你获得一点「史」标记。出牌阶段开始时，你给一名其他角色「史」标记，获得「史」标记的角色回合开始时，可以将此标记转换为无视距离且无学科效果的肘，不计入出牌次数，然后将「史」标记移给你标记",
+				"is_passive": false,
+			},
+		],
+	},
+	"谭士桀": {
+		"name": "谭士桀",
+		"hp": 4,
+		"max_hp": 6,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "震业",
+				"description": "（锁定技）　你的体力上限 +2。",
+				"is_passive": true,
+			},
+			{
+				"name": "科技",
+				"description": "摸牌时，你改为从牌堆底摸。",
+				"is_passive": false,
+			},
+			{
+				"name": "语表",
+				"description": "当你成为「语肘」指定目标时，进行判定；若为黑色，则此「语肘」无效，并将该判定牌与此「肘」置入牌堆底。",
+				"is_passive": false,
+			},
+			{
+				"name": "版本",
+				"description": "你可以将「英肘」视为「平板」装备，但无法响应「英肘」。",
+				"is_passive": false,
+			},
+			{
+				"name": "闪击",
+				"description": "你被「英肘」指定时，若场上没有「平板」，则该肘伤害 +1，你获得此牌。",
+				"is_passive": false,
+			},
+			{
+				"name": "救球",
+				"description": "你进入濒死状态后，你可以翻开牌堆顶的一张牌，并回复至 1 点体力；你记录这些牌的点数，直到出现相同点数的牌，然后你阵亡。",
+				"is_passive": false,
+			},
+		],
+	},
+	"林韩戈": {
+		"name": "林韩戈",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "护甲上限 3。（锁定技）　你使用「语肘」不计入次数；免疫「语肘」伤害，无法响应「数肘」。",
+				"is_passive": true,
+			},
+			{
+				"name": "妙传",
+				"description": "你获得牌时，你可以将至少 2 张手牌给任意其他角色。若你给出基本牌，则增加1点护甲；若给出锦囊牌，则你失去1点体力，并增加2点护甲。",
+				"is_passive": false,
+			},
+			{
+				"name": "Mamba never out",
+				"description": "你失去一点护甲时，你可以选择失去一点体力，并摸 2 张牌；回合结束后，若你的手牌数小于体力值，则摸一张牌。",
+				"is_passive": false,
+			},
+			{
+				"name": "超跑",
+				"description": "（限定技）　你进入濒死状态后，若求救失败，你可以放弃所有护甲上限、扣除1点体力上限和失去「妙传」，将体力恢复 3 点并摸3张牌。然后三个回合内，你使用的前三张牌无法被响应。",
+				"is_passive": false,
+			},
+		],
+	},
+	"林智轩": {
+		"name": "林智轩",
+		"hp": 3,
+		"max_hp": 3,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　其他角色对你使用的「英肘」不计入次数，你免疫「数时」「数竞」伤害。",
+				"is_passive": true,
+			},
+			{
+				"name": "智马",
+				"description": "当你获得牌时，你获得 1 个「智」标记。「智」标记可以与手牌一起使用，并使手牌点数 +1；回合结束后，弃置所有「智」标记。",
+				"is_passive": false,
+			},
+			{
+				"name": "进制",
+				"description": "你记录你使用的牌的点数，将其求和并转化为二进制；二进制下的和每进位一次，你摸一张牌、失去一点「智」标记。你可用「智」标记进行补「1」，即用「智」标记视为 1，替换和中的「0」；当点数和恰为「11111」时，则失去「进制」，获得「同余」。",
+				"is_passive": false,
+			},
+			{
+				"name": "同余",
+				"description": "将你使用的最后 3 张牌的点数记为 x、y、z，若满足 x ≡ y（mod z）你摸张牌，然后获得新的出牌阶段。",
+				"is_passive": false,
+			},
+		],
+	},
+	"刘晓珲": {
+		"name": "刘晓珲",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の？",
+				"description": "（锁定技）　免疫无学科效果的「肘」。",
+				"is_passive": true,
+			},
+			{
+				"name": "爱玩",
+				"description": "当你使用的单目标锦囊牌结算完成后，或你成为单目标锦囊牌的目标时，你可以观看该锦囊牌指定目标或使用锦囊牌来源的手牌，并获得其中所有的「肘」。",
+				"is_passive": false,
+			},
+			{
+				"name": "会玩",
+				"description": "（使命技）　当你用「爱玩」获得 5 张「时」时，你可以将你的「肘」修改为无学科效果的「肘」，其中黑色「肘」无法被响应，红色「肘」无距离限制。",
+				"is_passive": false,
+			},
+			{
+				"name": "能玩",
+				"description": "若回合开始时你不是满体力，你可以扣除一点体力上限，回复 2 点体力，获得一点护甲，修改「爱玩」和「会玩」，接着失去「能玩」「会玩」。\n- 「爱玩」→「想玩」，「会玩」→「就玩」",
+				"is_passive": false,
+			},
+			{
+				"name": "想玩",
+				"description": "你可以将一张黑色手牌当「垫脚」使用；若你因此受到伤害，你获得因「想玩」使用的所有牌。",
+				"is_passive": false,
+			},
+			{
+				"name": "就玩",
+				"description": "弃牌阶段结束后，你可以选择将一名角色的一张手牌放置于牌堆顶，然后选择任意一名角色对其使用「来玩」。",
+				"is_passive": false,
+			},
+			{
+				"name": "来玩",
+				"description": "展示牌堆顶的四张牌，并对指定角色使用其中的「时」；若没有「时」，你受一点伤害。",
+				"is_passive": false,
+			},
+		],
+	},
+	"林俊熙": {
+		"name": "林俊熙",
+		"hp": 1,
+		"max_hp": 1,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "是熙熙公主叮～♡",
+				"description": "游戏开始时，你将牌堆顶的 5 张牌倒扣在角色牌上，称为「俊」；「俊」可当任意基本牌打出（除了「哟西」）。「俊」上限为 7。",
+				"is_passive": false,
+			},
+			{
+				"name": "是熙熙学姐呢～♡",
+				"description": "（锁定技）　在回合外失去手牌时，你进行判定：若结果为红色，则补充 1 个「俊」；为黑色则补充 1 张手牌。你的手牌上限为「俊」的数量。",
+				"is_passive": true,
+			},
+			{
+				"name": "还是音游达人哟～♡",
+				"description": "你进行「音游」判定时，你可以在判定牌生效前弃置一个「俊」使这张「音游」失效，并将判定牌收为手牌。",
+				"is_passive": false,
+			},
+		],
+	},
+	"神·张启杰": {
+		"name": "神·张启杰",
+		"hp": 3,
+		"max_hp": 3,
+		"kingdom": "神",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "恶氚怼獐",
+				"description": "摸牌阶段结束时，你翻开牌堆顶的一张牌进行判定，直到出现相同花色的牌；接着你拿走所有判定牌，并加上与之数量相同的体力上限。达到体力上限 9 以后，修改「恶臭对撞」为：你以此法产生的判定牌，「红色」视为「脏」，「黑色」视为「电」。",
+				"is_passive": false,
+			},
+			{
+				"name": "心黑被电击",
+				"description": "你可以将「脏」或「电」交给一名角色（每名角色只能获得一张「脏」或「电」）。",
+				"is_passive": false,
+			},
+			{
+				"name": "电",
+				"description": "获得「电」标记的角色受到来源为你的伤害时，其下家受一点视你为伤害来源的雷电伤害，然后摸一张牌；此后，场上所有「脏」变为「电」，「电」变为「脏」。",
+				"is_passive": false,
+			},
+			{
+				"name": "脏",
+				"description": "当你对获得「脏」标记的角色使用牌时，你可以扣除一点体力上限，令这张牌结算次数 +1；获得「脏」标记的角色对你使用伤害牌时，你可以移去其「脏」标记，并将此伤害牌的目标修改为另一名角色，同时扣除一点体力上限，修改伤害来源为你。此伤害结算后，所有「脏」改为「电」，「电」改为「脏」。",
+				"is_passive": false,
+			},
+			{
+				"name": "班脏",
+				"description": "当仅剩3点体力上限时，你移除所有「脏」「电」标记，并将「恶氚怼獐」恢复为原始状态。",
+				"is_passive": false,
+			},
+		],
+	},
+	"神·张子烨": {
+		"name": "神·张子烨",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": "神",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "广交友",
+				"description": "场上出现以下角色时，你获得相应技能：\n郭伟宸、卢昊、林智轩 →「M·A·T·H·O」；谢塔捷 →「S·T·U·D·Y」；叶宸哲、神·林慕远、陈日炫 →「内卷」；余嘉星、林韩戈 →「B·BALL」；叶飞扬、张启杰、施子诚 →「干部」；张梓昊、黄宇程 →「文·政」；林俊熙、陈裕宸 →「饮油」；王熠、谢仕桀 →「V·BALL」；刘晓珲、严晨昀、余力钧 →「ABMT仔」；林昊 →「磅FANS」；神·薛祺畅 →「周P」；陈子谦 →「AW」。",
+				"is_passive": false,
+			},
+		],
+	},
+	"叶飞扬": {
+		"name": "叶飞扬",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　免疫「数肘」伤害，「数肘」伤害 +1。",
+				"is_passive": true,
+			},
+			{
+				"name": "管理",
+				"description": "回合内限 1 次，你可以取用一张手牌但不展示，令指定角色翻面，此时其可「质疑」；若猜中花色，则无视其「管理」，你摸一张牌；若未猜中，其翻面并获得此牌，你可以再使用一次「管理」。",
+				"is_passive": false,
+			},
+			{
+				"name": "强权",
+				"description": "在角色发起「质疑」前，你可以弃置一张手牌，使「管理」生效。",
+				"is_passive": false,
+			},
+		],
+	},
+	"余力钧": {
+		"name": "余力钧",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　免疫无学科效果「时」伤害。",
+				"is_passive": true,
+			},
+			{
+				"name": "尖身难",
+				"description": "当你失去装备区中的牌时，你摸 2 张牌。",
+				"is_passive": false,
+			},
+			{
+				"name": "超进化",
+				"description": "（觉醒技）　当你装备 1 次装备时，你获得 1 个「练」标记；当标记达到 3 个时，你可以扣除一点体力上限并获得「精准」「muscle」「淡定」",
+				"is_passive": false,
+			},
+			{
+				"name": "精准",
+				"description": "你的「肘」可指定攻击范围内除你以外的任意名角色。",
+				"is_passive": false,
+			},
+			{
+				"name": "muscle",
+				"description": "对其他角色造成伤害时，你可弃1点「练」，在此伤害牌结算完成后收回此牌。",
+				"is_passive": false,
+			},
+			{
+				"name": "淡定",
+				"description": "当你的装备区中全为黑色时，你的「肘」伤害 +1；全为红色时，你的「肘」要用2 张「闪」响应。",
+				"is_passive": false,
+			},
+		],
+	},
+	"张启杰": {
+		"name": "张启杰",
+		"hp": 4,
+		"max_hp": 4,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の弱",
+				"description": "（锁定技）免疫「数竞」「数肘」伤害；「数肘」伤害 +1；其他人对你使用的「英肘」不计入次数。",
+				"is_passive": true,
+			},
+			{
+				"name": "班脏",
+				"description": "你对其他角色使用「肘」后，若判定结果为黑色，则附加 1 点雷电伤害。",
+				"is_passive": false,
+			},
+			{
+				"name": "恶氚怼脏",
+				"description": "摸牌阶段，你多摸 1 张牌，手牌上限 +1。",
+				"is_passive": false,
+			},
+			{
+				"name": "心黑被电击",
+				"description": "你使用「闪」后，可对目标进行判定：若为黑桃，则对目标造成 2 点雷电伤害。",
+				"is_passive": false,
+			},
+		],
+	},
+	"谢塔捷": {
+		"name": "谢塔捷",
+		"hp": 3,
+		"max_hp": 3,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　免疫「理肘」「英肘」伤害；你使用的英肘」不计入次数，且要 2 张「闪」才能响应。",
+				"is_passive": true,
+			},
+			{
+				"name": "博学",
+				"description": "你可以将无学科效果的「肘」改为任意学科效果的「肘」。",
+				"is_passive": false,
+			},
+			{
+				"name": "人善被人欺",
+				"description": "当你受到伤害，你摸 2 张牌并交出其中 1～2 张给任意一名角色。",
+				"is_passive": false,
+			},
+			{
+				"name": "速成",
+				"description": "（限定技）　当你仅剩 1 点体力时，你可扣除 1 点体力上限或废除自己一个装备栏，然后获得场上任意一名角色的 1个技能。",
+				"is_passive": false,
+			},
+		],
+	},
+	"里·张子烨": {
+		"name": "里·张子烨",
+		"hp": 3,
+		"max_hp": 7,
+		"kingdom": "星",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　免疫「化竞」「理肘」伤害。",
+				"is_passive": true,
+			},
+			{
+				"name": "PenBeater",
+				"description": "（觉醒技）　你每对其他角色造成 1 点伤害，获得 1 个「P」标记；当标记达到 3 个时，可扣除 1 点体力上限并获得「Pen」「Beat」「er」。",
+				"is_passive": false,
+			},
+			{
+				"name": "Pen",
+				"description": "准备阶段，弃置 1 点标记；摸牌阶段多摸 1 张牌，本回合「肘」伤害 +1，你的恢复效果 −1。",
+				"is_passive": false,
+			},
+			{
+				"name": "Beat",
+				"description": "出牌阶段，弃置 2 点标记，从上家或下家抽取至多2张牌，并对另一名他角色造成 1 点伤害。",
+				"is_passive": false,
+			},
+			{
+				"name": "er",
+				"description": "出牌阶段限 1 次，弃置 1 点标记，本回合手牌上限 +1，与其他角色距离 −1。",
+				"is_passive": false,
+			},
+		],
+	},
+	"林昊": {
+		"name": "林昊",
+		"hp": 3,
+		"max_hp": 7,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）「数肘」伤害 +1，免疫「数肘」伤害。",
+				"is_passive": true,
+			},
+			{
+				"name": "理论",
+				"description": "摸牌阶段，少摸 1 张牌，可以发动：\n- 你的手牌数大于体力值时：① 对牌数少于你的玩家发动「理论」，若你的「肘」被其「闪」响应后，你可以弃置与这张「闪」相同花色的手牌，将这张「肘」的伤害转移给其攻击范围内的 1 名角色，不可重复发动；② 对牌数大于你的玩家发动「理论」，目标为该名角色的「肘」无次数、距离限制，不可重复发动。\n- 你的手牌数小于体力值时：① 对牌数少于你的角色发动，你可以将手牌倒扣在该角色的角色牌上；其下一回合对你伤害 -1、计算距离 +1、回复效果 −1，其回合结束后获得这 1 张牌，不可重复发动；② 对牌数大于你的玩家发动，你可以将累计至多4张手牌倒扣在其角色牌上，当该角色死亡后，你获得与之相等数量的牌。",
+				"is_passive": false,
+			},
+			{
+				"name": "偶像",
+				"description": "你进入濒死状态后，任意一名玩家可以将手牌倒扣在你的角色牌上（此后只能由这名玩家进行此操作），此时你的体力视为 1；对你造成致命伤害的玩家回合结束后，救你的玩家获得所有倒扣在你角色牌上的牌，并从你处获得 1 张手牌，你的体力为 1 并继续游戏。",
+				"is_passive": false,
+			},
+		],
+	},
+	"郭伟宸": {
+		"name": "郭伟宸",
+		"hp": 3,
+		"max_hp": 7,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　免疫「数肘」、「数竞」伤害；无法响应「语肘」。",
+				"is_passive": true,
+			},
+			{
+				"name": "郭伟宸谁都不怕",
+				"description": "（锁定技）　其他角色在你的回合外首次使用的目标为你的牌和技能对你无效；若为牌，则你弃置一张手牌并获得这张牌；若为技能，则你与该角色各摸一张牌。",
+				"is_passive": true,
+			},
+			{
+				"name": "你为什么要欺负 wòwèi啊！！！",
+				"description": "（锁定技）　你的体力减少 X 点后，你可以对你看不顺眼的一名角色多使用 X 张「肘」；你以此法对其中 1 名角色使用 2 次「肘」后，可以在你的回合结束时恢复一点体力。",
+				"is_passive": true,
+			},
+			{
+				"name": "还要学数学呢",
+				"description": "场上有人使用锦囊牌时，你可以记录牌名（上限为5）；当记录牌名的牌再次被使用时，你可以摸一张牌。游戏开始时，你记录「数杀」「物竞」「化竞」。记录牌名的牌对你无效。你可以移除记录的牌名，视为使用一次此牌。",
+				"is_passive": false,
+			},
+		],
+	},
+	"陈裕宸": {
+		"name": "陈裕宸",
+		"hp": 3,
+		"max_hp": 4,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　全学科竞赛伤害免疫；受语「时」伤害 +1。",
+				"is_passive": true,
+			},
+			{
+				"name": "大洋の彼岸",
+				"description": "你不能成为「音游」「融侨楼办公室」和「融侨楼废墟」的目标；你与其他人的计算距离 +1，其他人与你的计算距离 +2。",
+				"is_passive": false,
+			},
+			{
+				"name": "学長の祝福",
+				"description": "当你使用手牌和为 9 的因数或倍数时，你摸 1 张牌；然后可多使用一张由使用次数限制的基本牌，并重新计数。",
+				"is_passive": false,
+			},
+		],
+	},
+	"狗牌策划·卢昊": {
+		"name": "狗牌策划·卢昊",
+		"hp": 1,
+		"max_hp": 1,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "场外人",
+				"description": "角色体力 ≤0后，你亦结算为「场外人」，并弃置所有牌；接着进入下一个你的回合时，你摸牌数与弃置牌数相同的手牌，但仅能使用基本牌；若你无牌可出时，你即进入濒死。在「场外人」期间，其他角色的所有牌与技能均对你无效，你仍享有装备效果。",
+				"is_passive": false,
+			},
+		],
+	},
+	"陈日炫": {
+		"name": "陈日炫",
+		"hp": 4,
+		"max_hp": 8,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　全免疫任意学科效果「肘」；「物竞」伤害 +1，免疫「物竞」「数竞」伤害。",
+				"is_passive": true,
+			},
+			{
+				"name": "勤奋",
+				"description": "（锁定技）　你的锦囊牌无距离限制。",
+				"is_passive": true,
+			},
+			{
+				"name": "专注",
+				"description": "（锁定技）   你使用 1 张普通锦囊牌后可摸 1 张牌。",
+				"is_passive": true,
+			},
+			{
+				"name": "你真日炫",
+				"description": "你使用 1 张学科「肘」时获得 1 点「炫」标记；当有角色使用「肘」时你可以弃置 1 点「炫」标记，使这张「肘」不计入次数并不享有学科效果；若此「肘」为红色，你摸一张牌。",
+				"is_passive": false,
+			},
+		],
+	},
+	"黄宇程": {
+		"name": "黄宇程",
+		"hp": 8,
+		"max_hp": 11,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "学习の殇",
+				"description": "（锁定技）　「文肘」伤害 +1，免疫「文肘」伤害。",
+				"is_passive": true,
+			},
+			{
+				"name": "裁决",
+				"description": "当角色判定牌生效前，你可以使用一张牌替换之。",
+				"is_passive": false,
+			},
+			{
+				"name": "天籁之音",
+				"description": "回合内，你可以弃置 1 张黑色手牌为一名角色恢复一点体力；回合外，你可以将红色手牌当「大台北」使用。",
+				"is_passive": false,
+			},
+			{
+				"name": "大清洗",
+				"description": "回合内限 1 次，你可以展示一张红桃牌。然后其他角色可将 1 张手牌扣置在其武将牌上，视为「忠」；获得「忠」的角色在下一个自己的回合中不能对你使用「杀」，所有非延时性锦囊牌对其无效；其回合结束后，你获得其「忠」并收为手牌。若你本回合发动过「大清洗」，没有「忠」的角色在你回合结束后受到 1 点伤害。",
+				"is_passive": false,
+			},
+		],
+	},
+	"张子烨": {
+		"name": "张子烨",
+		"hp": 8,
+		"max_hp": 12,
+		"kingdom": "友",
+		"gender": "男",
+		"implemented": false,
+		"skins": [
+			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+		],
+		"skills": [
+			{
+				"name": "待补充",
+				"description": "总览表列有此角色，整理稿正文中没有对应的技能内容。",
+				"is_passive": true,
+			},
+		],
+	},
 }
 
 
@@ -435,11 +1272,27 @@ static func get_hero(hero_name: String) -> Dictionary:
 	return (HEROES[hero_name] as Dictionary).duplicate(true)
 
 
-## 全部武将名，按 HEROES 声明顺序。
+## 全部武将名，按 HEROES 声明顺序（图鉴、资料展示用，包含未实装的占位角色）。
 static func hero_names() -> Array[String]:
 	var names: Array[String] = []
 	for key in HEROES.keys():
 		names.append(String(key))
+	return names
+
+
+## 是否已实装（可上场）。缺省 true。
+static func is_implemented(hero_name: String) -> bool:
+	if not HEROES.has(hero_name):
+		return false
+	return bool((HEROES[hero_name] as Dictionary).get("implemented", true))
+
+
+## 可选用武将名：只含已实装的，选将 / 随机 / 发牌统一走这里。
+static func selectable_names() -> Array[String]:
+	var names: Array[String] = []
+	for key in HEROES.keys():
+		if bool((HEROES[key] as Dictionary).get("implemented", true)):
+			names.append(String(key))
 	return names
 
 
@@ -451,11 +1304,11 @@ const OFFER_COUNT := 3
 ## 将池 16 张，够 5 个座位各发 3 张且彼此不撞；座位更多时把将池重洗一轮接着发，
 ## 于是可能两个人拿到同一张——不影响规则，start_game 会给后选的人随机补位。
 static func deal_offers(seat_count: int, per_seat: int = OFFER_COUNT) -> Array:
-	var rest := hero_names()
+	var rest := selectable_names()
 	var offers: Array = []
 	for i in maxi(0, seat_count):
 		if rest.size() < per_seat:
-			rest = hero_names()
+			rest = selectable_names()
 		rest.shuffle()
 		var hand: Array[String] = []
 		for j in per_seat:

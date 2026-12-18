@@ -1035,7 +1035,7 @@ func _set_offers(raw: Variant, msg: Dictionary = {}) -> void:
 	for c in (raw as Array):
 		var hero_name := String(c)
 		## 服务器可能比客户端新：认不出来的名字不摆牌。
-		if not HeroData.get_hero(hero_name).is_empty():
+		if not HeroData.get_hero(hero_name).is_empty() and HeroData.is_implemented(hero_name):
 			_offers.append(hero_name)
 
 

@@ -182,7 +182,7 @@ func _dispatch(req: Dictionary) -> Dictionary:
 			out["rooms"] = _rooms.keys()
 		"heroes":
 			## 选将牌池：服务器发牌面、验点名都读这一份，Python 那本武将表从此退役。
-			out["names"] = HERO.hero_names()
+			out["names"] = HERO.selectable_names()
 			out["offer_count"] = HERO.OFFER_COUNT
 		"room_open":
 			var name := String(req.get("room", ""))

@@ -67,7 +67,7 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 	e.turn_number = 1
 	e.phase = e.GamePhase.PLAYING
 
-	var pool: Array[String] = HeroData.hero_names()
+	var pool: Array[String] = HeroData.selectable_names()
 	e._shuffle(pool)
 	## 点名要的武将先一律从随机池里摘出去，再逐座位发牌（和 game.py 的先摘后发一致）。
 	## 边发边摘会出问题：排在前头的座位随机补牌时，有概率正好补走后面那位点名的那张，
@@ -75,7 +75,7 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 	var picks: Array[String] = []
 	for want in hero_choices.values():
 		var want_name = String(want)
-		if pool.has(want_name):
+		if HeroData.is_implemented(want_name) and pool.has(want_name):
 			pool.erase(want_name)
 			picks.append(want_name)
 	var taken: Array[String] = []
