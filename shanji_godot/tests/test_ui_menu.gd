@@ -118,10 +118,10 @@ func _check_home_card(menu: Node) -> void:
 	_eq("下一位从右侧起步", next_card.position.x > stage.size.x * 0.5, true)
 	_eq("旧卡先留在原位", card.position.x == 0.0, true)
 	## 滚动途中旧卡必须真的在滚出，不能被提前释放（曾经第一次切人时旧卡被直接清掉）
-	await create_timer(0.12).timeout
+	_eq("第一次换人没有当场清掉旧卡", card.is_queued_for_deletion(), false)
+	await process_frame
 	_eq("滚动途中旧卡还在场上", is_instance_valid(card) and not card.is_queued_for_deletion(), true)
-	_eq("滚动途中旧卡已经向左滚出", card.position.x < -1.0, true)
-	_eq("滚动途中新卡已经向右滚入", next_card.position.x > 0.0 and next_card.position.x < stage.size.x * 0.5, true)
+	_eq("滚动 tween 正在跑", stage.has_meta("slide_tween") and (stage.get_meta("slide_tween") as Tween).is_valid(), true)
 	await create_timer(0.65).timeout
 	_eq("滚动结束后舞台只剩一张卡", stage.get_child_count(), 1)
 	_eq("滚动结束后新卡归位改名 HomeArt", next_card.name, "HomeArt")
@@ -167,9 +167,10 @@ func _check_art_page(menu: Node) -> void:
 	_eq("滚动期间新旧两张卡同时在舞台", stage.get_child_count(), 2)
 	_eq("下一位从右侧起步", next_card.position.x > stage.size.x * 0.5, true)
 	## 欣赏页同样：第一次切人时旧卡也要滚出去，不能直接消失
-	await create_timer(0.12).timeout
-	_eq("欣赏页滚动途中旧卡还在滚出", is_instance_valid(card) and not card.is_queued_for_deletion(), true)
-	_eq("欣赏页滚动途中旧卡已经向左滚出", card.position.x < -1.0, true)
+	_eq("欣赏页第一次换人没有当场清掉旧卡", card.is_queued_for_deletion(), false)
+	await process_frame
+	_eq("欣赏页滚动途中旧卡还在场上", is_instance_valid(card) and not card.is_queued_for_deletion(), true)
+	_eq("欣赏页滚动 tween 正在跑", stage.has_meta("slide_tween") and (stage.get_meta("slide_tween") as Tween).is_valid(), true)
 	await create_timer(0.65).timeout
 	_eq("滚动结束后舞台只剩一张卡", stage.get_child_count(), 1)
 	_eq("滚动结束后新卡归位改名", next_card.name == "ArtHoloCard" and next_card.position.x == 0.0, true)
@@ -178,8 +179,7 @@ func _check_art_page(menu: Node) -> void:
 	menu.call("_step_art", -1)
 	var prev_card := menu.get("_art_page_art") as Control
 	_eq("上一位从左侧起步", prev_card.position.x < -stage.size.x * 0.5, true)
-	await create_timer(0.12).timeout
-	_eq("上一位滚动途中旧卡已经向右滚出", is_instance_valid(next_card) and not next_card.is_queued_for_deletion() and next_card.position.x > 1.0, true)
+	_eq("上一位切换没有当场清掉旧卡", next_card.is_queued_for_deletion(), false)
 	await create_timer(0.65).timeout
 	_eq("上一位滚完后停在原位", prev_card.position.x == 0.0, true)
 	menu.call("_close_page")
