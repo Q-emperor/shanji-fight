@@ -351,7 +351,8 @@ func _sync_art_page_cards() -> void:
 
 
 ## 收尾（或中断）舞台上的滚动：杀掉 tween，清掉其余卡，把当前卡归位并改名。
-func _settle_stage_slide(stage: Control, base_name: String, kill_tween: bool) -> HoloCard:
+## 舞台 meta 里没有当前卡时（第一次切换）用 fallback 指向的卡，不能把它一起清掉。
+func _settle_stage_slide(stage: Control, base_name: String, kill_tween: bool, fallback: HoloCard = null) -> HoloCard:
 	if stage == null or not is_instance_valid(stage):
 		return null
 	if stage.has_meta("slide_tween"):
@@ -364,13 +365,15 @@ func _settle_stage_slide(stage: Control, base_name: String, kill_tween: bool) ->
 		var m = stage.get_meta("slide_card")
 		if m != null and is_instance_valid(m):
 			live = m as HoloCard
-		stage.remove_meta("slide_card")
+	if live == null and fallback != null and is_instance_valid(fallback):
+		live = fallback
 	for child in stage.get_children():
 		if child is HoloCard and child != live:
 			child.queue_free()
 	if live != null:
 		live.position = Vector2.ZERO
 		live.name = base_name
+		stage.set_meta("slide_card", live)
 	return live
 
 
@@ -379,9 +382,7 @@ func _settle_stage_slide(stage: Control, base_name: String, kill_tween: bool) ->
 func _slide_stage_card(stage: Control, current: HoloCard, hero: String, dir: int, base_name: String) -> HoloCard:
 	if stage == null or not is_instance_valid(stage):
 		return current
-	var live := _settle_stage_slide(stage, base_name, true)
-	if live == null:
-		live = current
+	var live := _settle_stage_slide(stage, base_name, true, current)
 	if live == null or not is_instance_valid(live):
 		return current
 	var step := float(dir)
