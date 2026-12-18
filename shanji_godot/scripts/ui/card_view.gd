@@ -25,6 +25,25 @@ var shen_tag := ""
 
 var _bg_color := GameTheme.CARD_BG
 
+## 扇形手牌的静态姿态：绕底边中点倾斜多少弧度、比基准线往下沉多少像素、视觉上左右让开多少像素。
+## 只通过 draw_set_transform_matrix 改绘制，不动 Control 的 position/rotation，
+## 这样测试里对所有牌 global_position 的断言仍然成立。
+var _base_rot := 0.0
+var _base_drop := 0.0
+var _spread_x := 0.0
+var _cur_rot := 0.0
+var _cur_drop := 0.0
+var _cur_spread := 0.0
+var _cur_lift := 0.0
+var _cur_scale := 1.0
+var _hovered := false
+var _glow := 0.0
+var _press := 0.0
+var _pop := 0.0
+var _ripples: Array[float] = []
+
+const RIPPLE_TIME := 0.42
+
 
 func _init() -> void:
 	custom_minimum_size = Vector2(W, H)
@@ -34,6 +53,7 @@ func _init() -> void:
 	mouse_entered.connect(_on_hover_in)
 	mouse_exited.connect(_on_hover_out)
 	gui_input.connect(_on_gui_input)
+	set_process(false)
 
 
 ## 父容器背景色，用于圆角外的遮罩补色。
@@ -47,7 +67,6 @@ func setup(p_card: Dictionary, p_selected: bool = false, p_playable: bool = true
 	card = p_card
 	selected = p_selected
 	playable = p_playable
-	scale = Vector2(1.16, 1.16) if selected else Vector2.ONE
 	z_index = Z_SELECTED if selected else 0
 	## 悬停即出详细说明：改名过的牌光看牌面猜不出用途，不能逼玩家右键试。
 	tooltip_text = CardData.describe(card)
@@ -62,6 +81,77 @@ func set_shen_tag(tag: String) -> void:
 		return
 	shen_tag = tag
 	queue_redraw()
+
+
+## 扇形手牌摆位：倾斜弧度 / 下沉像素 / 视觉左右偏移，由 _layout_hand 计算。
+func set_fan_pose(rot: float, drop: float, spread: float) -> void:
+	if is_equal_approx(_base_rot, rot) and is_equal_approx(_base_drop, drop) and is_equal_approx(_spread_x, spread):
+		return
+	_base_rot = rot
+	_base_drop = drop
+	_spread_x = spread
+	_kick()
+
+
+## 神模式逐张弹一下用的「顶一下」。
+func pop() -> void:
+	_pop = 1.0
+	_kick()
+
+
+func _kick() -> void:
+	if not card.is_empty():
+		set_process(true)
+
+
+func _target_values() -> Array:
+	var rot := _base_rot
+	var lift := 0.0
+	var scale_t := 1.0
+	var glow_t := 0.0
+	if _hovered:
+		rot = 0.0
+		lift = -22.0
+		scale_t = 1.12
+		glow_t = 0.9
+	elif selected:
+		rot = 0.0
+		lift = -17.0
+		scale_t = 1.12
+		glow_t = 0.55
+	return [rot, _base_drop, _spread_x, lift, scale_t, glow_t]
+
+
+func _process(delta: float) -> void:
+	if card.is_empty():
+		set_process(false)
+		return
+	var tg := _target_values()
+	var k := 1.0 - exp(-18.0 * delta)
+	_cur_rot = lerpf(_cur_rot, float(tg[0]), k)
+	_cur_drop = lerpf(_cur_drop, float(tg[1]), k)
+	_cur_spread = lerpf(_cur_spread, float(tg[2]), k)
+	_cur_lift = lerpf(_cur_lift, float(tg[3]), k)
+	_cur_scale = lerpf(_cur_scale, float(tg[4]), k)
+	_glow = lerpf(_glow, float(tg[5]), k)
+	_press = maxf(0.0, _press - delta * 6.0)
+	_pop = maxf(0.0, _pop - delta * 5.0)
+	var i := _ripples.size() - 1
+	while i >= 0:
+		_ripples[i] += delta / RIPPLE_TIME
+		if _ripples[i] >= 1.0:
+			_ripples.remove_at(i)
+		i -= 1
+	queue_redraw()
+	var settled := _ripples.is_empty() and _press <= 0.0 and _pop <= 0.0
+	settled = settled and absf(_cur_rot - float(tg[0])) < 0.001
+	settled = settled and absf(_cur_drop - float(tg[1])) < 0.12
+	settled = settled and absf(_cur_spread - float(tg[2])) < 0.12
+	settled = settled and absf(_cur_lift - float(tg[3])) < 0.12
+	settled = settled and absf(_cur_scale - float(tg[4])) < 0.001
+	settled = settled and absf(_glow - float(tg[5])) < 0.01
+	if settled:
+		set_process(false)
 
 
 func card_id() -> int:
@@ -98,6 +188,13 @@ func _paper() -> Dictionary:
 func _draw() -> void:
 	if card.is_empty():
 		return
+	## 扇形倾角/悬停抬起/选中放大/按压缩放都走绘制变换，底边中点作轴。
+	var pivot := Vector2(W * 0.5, H)
+	var sc := _cur_scale * (1.0 - 0.08 * _press) + 0.14 * _pop
+	var xf := Transform2D(0.0, Vector2.ONE, 0.0, pivot + Vector2(_cur_spread, _cur_lift + _cur_drop))
+	xf = xf * Transform2D(_cur_rot, Vector2(sc, sc), 0.0, Vector2.ZERO)
+	xf = xf * Transform2D(0.0, Vector2.ONE, 0.0, -pivot)
+	draw_set_transform_matrix(xf)
 	var th := _paper()
 	var border_col: Color = th["border"]
 	var top_col: Color = th["top"]
@@ -173,6 +270,20 @@ func _draw() -> void:
 	if not playable:
 		GameTheme.fill_round_rect(self, rect, RADIUS, Color(0.12, 0.12, 0.16, 0.5))
 
+	## 蓝白辉光与圆环动效同色系：悬停/选中时外圈发光，按下时扩散一圈波纹。
+	var glow := GameTheme.FX_GLOW
+	if _glow > 0.01:
+		GameTheme.stroke_round_rect(self, rect.grow(2.0), RADIUS + 2.0,
+				Color(glow.lightened(0.35), 0.55 * _glow), 2.0)
+		GameTheme.stroke_round_rect(self, rect.grow(5.0), RADIUS + 5.0,
+				Color(glow, 0.24 * _glow), 2.5)
+	for t in _ripples:
+		var p := clampf(t, 0.0, 1.0)
+		var grow_px := 4.0 + 22.0 * p
+		var fade := (1.0 - p) * (1.0 - p)
+		GameTheme.stroke_round_rect(self, rect.grow(grow_px), RADIUS + grow_px,
+				Color(glow.lightened(0.25), 0.6 * fade), 2.2)
+
 
 func _rank_label(number: int) -> String:
 	if number == 1:
@@ -229,14 +340,21 @@ func _font(size: int) -> Font:
 
 
 func _on_hover_in() -> void:
-	if not selected:
-		scale = Vector2(1.10, 1.10)
+	_hovered = true
 	z_index = Z_HOVER
+	_kick()
 
 
 func _on_hover_out() -> void:
-	scale = Vector2(1.16, 1.16) if selected else Vector2.ONE
+	_hovered = false
 	z_index = Z_SELECTED if selected else 0
+	_kick()
+
+
+func _press_fx() -> void:
+	_press = 1.0
+	_ripples.append(0.0)
+	_kick()
 
 
 func _on_gui_input(event: InputEvent) -> void:
@@ -245,10 +363,12 @@ func _on_gui_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				## 只发 clicked：这版 Godot 的 InputEventMouseButton 没有 click_count，
 				## 读它会让整次按下当场报错、一个信号也发不出去。双击由桌面掐表。
+				_press_fx()
 				if not playable:
 					blocked.emit(card_id())
 				else:
 					clicked.emit(card_id())
 			MOUSE_BUTTON_RIGHT:
 				## 查牌不受回合限制：暂时打不出的牌也总得让人看清牌面。
+				_press_fx()
 				right_clicked.emit(card_id())

@@ -133,6 +133,15 @@ func screenshot() -> void:
 	## 截图前把鼠标挪到角落：窗口里留着真实光标时，悬停牌义浮层会盖住牌桌，截出来不干净。
 	t.get_viewport().warp_mouse(Vector2(4, 4))
 	await t.get_tree().create_timer(0.25).timeout
+	## --hovercard：把第一张手牌的悬停态钉住，截扇形抬起 + 邻居让位的效果。
+	if OS.get_cmdline_user_args().has("--hovercard") and t._hand_box != null and t._hand_box.get_child_count() > 0:
+		var hv := t._hand_box.get_child(1) as Control if t._hand_box.get_child_count() > 1 else t._hand_box.get_child(0) as Control
+		if hv != null and hv.has_method("_on_hover_in"):
+			if t._bot_timer != null:
+				t._bot_timer.stop()
+			hv.call("_on_hover_in")
+			t.call("_layout_hand")
+			await t.get_tree().create_timer(0.45).timeout
 	var img: Image = t.get_viewport().get_texture().get_image()
 	img.save_png("user://table_shot.png")
 	print("截图已存 ", OS.get_user_data_dir(), "/table_shot.png")

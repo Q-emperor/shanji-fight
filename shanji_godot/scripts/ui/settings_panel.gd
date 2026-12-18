@@ -152,6 +152,7 @@ func _skin_row(caption: String, ids: Array, bucket: Dictionary, is_table: bool) 
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.add_theme_font_size_override("font_size", GameTheme.FONT_SIZE_SMALL)
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		GameTheme.attach_click_fx(btn)
 		btn.pressed.connect(_on_skin_pressed.bind(id, is_table))
 		bucket[id] = btn
 		row.add_child(btn)
@@ -273,6 +274,7 @@ func _prompt_row() -> Control:
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.add_theme_font_size_override("font_size", GameTheme.FONT_SIZE_SMALL)
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		GameTheme.attach_click_fx(btn)
 		btn.pressed.connect(_on_prompt_pressed.bind(int(secs)))
 		_prompt_buttons[int(secs)] = btn
 		row.add_child(btn)

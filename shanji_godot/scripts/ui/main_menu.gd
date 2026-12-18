@@ -380,6 +380,7 @@ func _build_enter_button() -> void:
 	_enter_btn.add_theme_color_override("font_hover_color", Color("#fff3c4"))
 	_enter_btn.add_theme_color_override("font_pressed_color", GOLD)
 	_enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	GameTheme.attach_click_fx(_enter_btn)
 	_enter_btn.pressed.connect(func():
 		Sfx.play("click")
 		_open_grand_page())
@@ -402,6 +403,7 @@ func _menu_row(kind: String, title: String, en: String, on_press: Callable, node
 	btn.add_theme_stylebox_override("normal", empty)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", pressed)
+	GameTheme.attach_click_fx(btn)
 	btn.pressed.connect(func():
 		Sfx.play("click")
 		on_press.call())
@@ -513,6 +515,7 @@ func _ghost_button(text: String, on_press: Callable, font_size: int = 14) -> But
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_stylebox_override("pressed", h)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	GameTheme.attach_click_fx(btn)
 	btn.pressed.connect(func():
 		Sfx.play("click")
 		on_press.call())
@@ -741,6 +744,7 @@ func _battle_card(title: String, en: String, desc: String, tag: String,
 		hover.bg_color = Color(1, 1, 1, 0.04)
 		btn.add_theme_stylebox_override("hover", hover)
 		btn.add_theme_stylebox_override("pressed", hover)
+		GameTheme.attach_click_fx(btn)
 		panel.add_child(btn)
 		btn.pressed.connect(func():
 			Sfx.play("click")
@@ -771,6 +775,7 @@ func _open_single_page() -> void:
 		btn.add_theme_stylebox_override("normal", _panel_box(false))
 		btn.add_theme_stylebox_override("hover", _panel_box(false, true))
 		btn.add_theme_stylebox_override("pressed", _panel_box(true))
+		GameTheme.attach_click_fx(btn)
 		btn.pressed.connect(func():
 			Sfx.play("click")
 			_select_mode(key))
@@ -882,6 +887,7 @@ func _open_heroes_page() -> void:
 		btn.add_theme_stylebox_override("normal", _panel_box(false))
 		btn.add_theme_stylebox_override("hover", _panel_box(false, true))
 		btn.add_theme_stylebox_override("pressed", _panel_box(true))
+		GameTheme.attach_click_fx(btn)
 		btn.pressed.connect(func():
 			Sfx.play("click")
 			_select_codex_hero(String(hero)))

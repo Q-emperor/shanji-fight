@@ -2089,6 +2089,7 @@ func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) 
 		info_btn.add_theme_color_override("font_color", GameTheme.ACCENT)
 		info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		info_btn.tooltip_text = "查看 %s 的武将介绍" % hero_name
+		GameTheme.attach_click_fx(info_btn)
 		info_btn.pressed.connect(func(): _show_hero_intro(hero_name))
 		title_row.add_child(info_btn)
 	fresh.add_child(title_row)
@@ -2539,29 +2540,63 @@ func _update_hand(state: Dictionary) -> void:
 	_layout_hand()
 
 
-## 手牌排布：放得下就居中不重叠，放不下就等距叠压（经典手牌观感）。
+## 手牌排布：杀戮尖塔式扇形——中间最高、两侧下沉并向外倾。
+## 倾角/下沉/让位都走 CardView 的绘制变换，Control 位置仍是递增整齐的（测试断言依赖这一点）。
 func _layout_hand() -> void:
+	if _hand_box == null:
+		return
 	var kids := _hand_box.get_children()
 	var n := kids.size()
 	var avail := _hand_box.size.x
 	if n == 0 or avail <= 0:
 		return
 	var card_w := float(GameTheme.CARD_W)
-	var gap := 5.0
+	var gap := 6.0
 	var needed := float(n) * card_w + float(n - 1) * gap
 	var step: float
 	if needed <= avail:
 		step = card_w + gap
 	else:
-		var usable := avail - card_w
-		step = clampf(usable / float(maxi(1, n - 1)), card_w * 0.22, card_w + gap)
+		var usable := maxf(avail - card_w, 1.0)
+		step = clampf(usable / float(maxi(1, n - 1)), card_w * 0.26, card_w + gap)
 	var row_w := step * float(n - 1) + card_w
 	var start := maxf(0.0, (avail - row_w) / 2.0)
-	var y := maxf(0.0, (_hand_box.size.y - GameTheme.CARD_H) / 2.0)
+	var mid := float(n - 1) * 0.5
+	## 扇面角度：外牌最多 ±16°；牌越多扇面越开，单张时是平的。
+	var max_tilt := deg_to_rad(clampf(3.4 * float(n - 1), 0.0, 16.0))
+	## 两翼下沉：最多 24px；整排基准线上提一点，外牌底边不出面板。
+	var edge_drop := clampf(3.4 * float(n - 1), 0.0, 24.0)
+	var base_y := maxf(2.0, (_hand_box.size.y - GameTheme.CARD_H) * 0.5 - edge_drop * 0.38)
+	## 悬停优先，其次选中：邻居按距离往两侧让开。
+	var focus_i := -1
+	var push := 14.0
 	for i in n:
-		var c := kids[i] as Control
-		if c != null:
-			c.position = Vector2(start + step * float(i), y)
+		var v := kids[i] as CardView
+		if v != null and v._hovered:
+			focus_i = i
+			break
+	if focus_i < 0:
+		push = 9.0
+		for i in n:
+			var v := kids[i] as CardView
+			if v != null and v.selected:
+				focus_i = i
+				break
+	for i in n:
+		var c := kids[i] as CardView
+		if c == null:
+			continue
+		var t := 0.0 if mid <= 0.0 else (float(i) - mid) / mid
+		var rot := max_tilt * t
+		var drop := edge_drop * t * t
+		var spread := 0.0
+		if focus_i >= 0 and i != focus_i:
+			var d := float(i - focus_i)
+			var dir := -1.0 if d < 0.0 else 1.0
+			var falloff := clampf(1.0 - (absf(d) - 1.0) / 5.0, 0.0, 1.0)
+			spread = dir * push * falloff
+		c.position = Vector2(start + step * float(i), base_y)
+		c.set_fan_pose(rot, drop, spread)
 
 
 func _hand_area_info() -> Label:
@@ -3586,11 +3621,13 @@ func _shen_hand_pulse() -> void:
 		var view := kids[i] as Control
 		if view == null:
 			continue
-		var base := view.scale
+		if not view.has_method("pop"):
+			continue
 		var tw := create_tween()
 		tw.tween_interval(0.05 * i)
-		tw.tween_property(view, "scale", base * 1.16, 0.10)
-		tw.tween_property(view, "scale", base, 0.16)
+		tw.tween_callback(func():
+			if is_instance_valid(view):
+				view.call("pop"))
 
 
 ## 神模式下一张牌会被当成什么：红桃→大台北、梅花→肘；其余返回空串按原牌打。
@@ -4395,10 +4432,12 @@ func _on_hand_card_hovered(card: Dictionary) -> void:
 	_info_float.visible = true
 	## 尺寸要等这一帧排完才知道，定位推到下一帧：先显示再量，框子才不会歪一半。
 	_place_card_float.call_deferred()
+	_layout_hand()
 
 
 func _on_hand_card_left() -> void:
 	_clear_card_info()
+	_layout_hand()
 
 
 func _clear_card_info() -> void:
