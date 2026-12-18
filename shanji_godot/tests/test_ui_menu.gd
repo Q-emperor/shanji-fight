@@ -66,7 +66,7 @@ func _check_background(menu: Node, settings: Node) -> void:
 		_eq("悬浮石碑层在压暗层下面", floats.get_index() < dim.get_index(), true)
 
 
-## 主页左栏：破局者+ID 收作副标题；新增山鸡往事入口；左右箭头去掉，换成左下角随机切换+台词。
+## 主页左栏：破局者+ID 收作副标题；山鸡往事入口；左下角是左右切换按钮+台词。
 func _check_home_layout(menu: Node) -> void:
 	var sub := menu.find_child("BrandSubtitle", true, false) as Label
 	if sub == null:
@@ -75,12 +75,13 @@ func _check_home_layout(menu: Node) -> void:
 		_eq("副标题带破局者", sub.text.contains("破局者"), true)
 		_eq("副标题带 ID", sub.text.contains("ID. 0001"), true)
 	_eq("山鸡往事入口在", menu.find_child("MenuHistory", true, false) != null, true)
-	var arrows := 0
-	for b in menu.find_children("*", "Button", true, false):
-		if (b as Button).text in ["‹", "›"]:
-			arrows += 1
-	_eq("不再有立绘左右切换按钮", arrows, 0)
-	_eq("左下角随机切换按钮在", menu.find_child("ArtRandomButton", true, false) != null, true)
+	var prev := menu.find_child("ArtPrevButton", true, false) as Button
+	var next := menu.find_child("ArtNextButton", true, false) as Button
+	_eq("左下角有上一位按钮", prev != null, true)
+	_eq("左下角有下一位按钮", next != null, true)
+	_eq("上一位按钮是左箭头", prev != null and prev.text == "‹", true)
+	_eq("下一位按钮是右箭头", next != null and next.text == "›", true)
+	_eq("随机切换按钮已去掉", menu.find_child("ArtRandomButton", true, false) == null, true)
 	var line_lbl := menu.find_child("VoiceLine", true, false) as Label
 	if line_lbl == null:
 		_fails.append("左下角没有台词栏")
@@ -134,28 +135,46 @@ func _check_home_card(menu: Node) -> void:
 	_eq("连续切换后卡停在原位", (menu.get("_home_art") as Control).position.x == 0.0, true)
 
 
-## 立绘欣赏页：换成 HoloCard 全息 3D 卡，切人后卡面与左下角名字同步，关页后清空。
+## 立绘欣赏页：换成 HoloCard 全息 3D 卡，换人左右滚动，关页后清空。
 func _check_art_page(menu: Node) -> void:
 	menu.call("_open_art_page")
 	await process_frame
-	var card := menu.find_child("ArtHoloCard", true, false)
+	var card := menu.get("_art_page_art") as Control
 	if card == null:
-		_fails.append("立绘欣赏页没有摆出全息卡 ArtHoloCard")
+		_fails.append("立绘欣赏页没有摆出全息卡")
 		return
+	var stage := menu.get("_art_page_stage") as Control
+	if stage == null:
+		_fails.append("立绘欣赏页缺少滚动舞台 _art_page_stage")
+		return
+	_eq("欣赏页卡名字是 ArtHoloCard", card.name, "ArtHoloCard")
 	var script_path := String((card.get_script() as Script).resource_path)
 	_eq("全息卡挂的是 holo_card.gd 脚本", script_path.ends_with("holo_card.gd"), true)
 	_eq("全息卡有 ShaderMaterial", card.get("_mat") != null, true)
+	_eq("欣赏页舞台开了裁剪", stage.clip_contents, true)
 	var before := String(card.get("hero_name"))
-	menu.call("_step_art", 1)
-	await process_frame
 	var gallery := menu.get("_art_gallery") as Array
+	menu.call("_step_art", 1)
+	var next_card := menu.get("_art_page_art") as Control
 	var want := String(gallery[int(menu.get("_art_index"))])
-	_eq("全息卡切人后换了立绘", String(card.get("hero_name")), want)
+	_eq("全息卡切人后换了立绘", String(next_card.get("hero_name")), want)
 	_eq("切人确实换到了下一位", want != before, true)
-	_eq("立绘欣赏页用全息卡而不是旧圆环", menu.get("_art_page_art") == card, true)
+	_eq("滚动期间新旧两张卡同时在舞台", stage.get_child_count(), 2)
+	_eq("下一位从右侧起步", next_card.position.x > stage.size.x * 0.5, true)
+	await create_timer(0.65).timeout
+	_eq("滚动结束后舞台只剩一张卡", stage.get_child_count(), 1)
+	_eq("滚动结束后新卡归位改名", next_card.name == "ArtHoloCard" and next_card.position.x == 0.0, true)
+	_eq("立绘欣赏页用全息卡而不是旧圆环", menu.get("_art_page_art") == next_card, true)
+	## 上一位：从左侧滚进来
+	menu.call("_step_art", -1)
+	var prev_card := menu.get("_art_page_art") as Control
+	_eq("上一位从左侧起步", prev_card.position.x < -stage.size.x * 0.5, true)
+	await create_timer(0.65).timeout
+	_eq("上一位滚完后停在原位", prev_card.position.x == 0.0, true)
 	menu.call("_close_page")
 	await process_frame
 	_eq("关页后立绘欣赏页清空", menu.get("_art_page_art"), null)
+	_eq("关页后欣赏页舞台引用清空", menu.get("_art_page_stage"), null)
 
 
 ## 大模式独立页：纸上谈兵（现役，唯一可点）+ 两个筹备占位。

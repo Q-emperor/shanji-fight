@@ -323,86 +323,107 @@ func _step_art(delta: int) -> void:
 	_refresh_art_view(delta)
 
 
-func _random_art() -> void:
-	var old := _art_index
-	if _art_gallery.size() > 1:
-		while _art_index == old:
-			_art_index = randi() % _art_gallery.size()
-	var step := _art_index - old
-	if step < 0:
-		step += _art_gallery.size()
-	var dir := 1
-	if step == _art_gallery.size() - 1:
-		dir = -1
-	elif step != 1:
-		dir = 1 if randi() % 2 == 0 else -1
-	_refresh_art_view(dir)
+## 左下角左右切换按钮：text 是箭头，delta=-1 上一位 / +1 下一位。
+func _art_step_button(text: String, delta: int, node_name: String, tip: String) -> Button:
+	var btn := _ghost_button(text, func(): _step_art(delta), 16)
+	btn.name = node_name
+	btn.custom_minimum_size = Vector2(34, 30)
+	btn.tooltip_text = tip
+	return btn
 
 
 ## 让 HomeStage 里的全息卡铺满舞台；舞台尺寸变化时同步。
 func _sync_home_cards() -> void:
-	if _home_stage == null:
+	if _home_stage == null or not is_instance_valid(_home_stage):
 		return
 	for child in _home_stage.get_children():
 		if child is HoloCard:
 			(child as HoloCard).size = _home_stage.size
 
 
-## 大厅换人滚动结束（或被下一次切换打断）后收尾：旧的出场卡清掉，新卡归位改名。
-func _finish_home_slide() -> void:
-	if _home_stage != null and is_instance_valid(_home_stage):
-		for child in _home_stage.get_children():
-			if child is HoloCard and child != _home_art:
-				child.queue_free()
-		if _home_art != null and is_instance_valid(_home_art):
-			_home_art.position = Vector2.ZERO
-			_home_art.name = "HomeArt"
-	_home_slide = null
-
-
-## 大厅换人：旧卡向 dir 的反方向滚出，新卡从 dir 一侧滚进来（dir=+1 表示下一位，从右侧进）。
-func _slide_home_hero(hero: String, dir: int) -> void:
-	if _home_stage == null or _home_art == null or not is_instance_valid(_home_art):
+## 让立绘欣赏页舞台里的全息卡铺满舞台；舞台尺寸变化时同步。
+func _sync_art_page_cards() -> void:
+	if _art_page_stage == null or not is_instance_valid(_art_page_stage):
 		return
-	if _home_slide != null and _home_slide.is_valid():
-		_home_slide.kill()
-	_finish_home_slide()
+	for child in _art_page_stage.get_children():
+		if child is HoloCard:
+			(child as HoloCard).size = _art_page_stage.size
+
+
+## 收尾（或中断）舞台上的滚动：杀掉 tween，清掉其余卡，把当前卡归位并改名。
+func _settle_stage_slide(stage: Control, base_name: String, kill_tween: bool) -> HoloCard:
+	if stage == null or not is_instance_valid(stage):
+		return null
+	if stage.has_meta("slide_tween"):
+		var tw = stage.get_meta("slide_tween")
+		if kill_tween and tw is Tween and (tw as Tween).is_valid():
+			(tw as Tween).kill()
+		stage.remove_meta("slide_tween")
+	var live: HoloCard = null
+	if stage.has_meta("slide_card"):
+		var m = stage.get_meta("slide_card")
+		if m != null and is_instance_valid(m):
+			live = m as HoloCard
+		stage.remove_meta("slide_card")
+	for child in stage.get_children():
+		if child is HoloCard and child != live:
+			child.queue_free()
+	if live != null:
+		live.position = Vector2.ZERO
+		live.name = base_name
+	return live
+
+
+## 通用：在裁剪舞台里把当前卡向 dir 的反方向滚出，新角色卡从 dir 一侧滚入（dir=+1 下一位，从右侧进）。
+## 返回新卡；舞台用 meta 记录滚动中的 tween 与当前卡，结束后旧卡释放、新卡归位并改名 base_name。
+func _slide_stage_card(stage: Control, current: HoloCard, hero: String, dir: int, base_name: String) -> HoloCard:
+	if stage == null or not is_instance_valid(stage):
+		return current
+	var live := _settle_stage_slide(stage, base_name, true)
+	if live == null:
+		live = current
+	if live == null or not is_instance_valid(live):
+		return current
 	var step := float(dir)
 	if step == 0.0:
 		step = 1.0
-	var w := maxf(_home_stage.size.x, 1.0)
-	var old := _home_art
+	var w := maxf(stage.size.x, 1.0)
 	var incoming := HoloCard.new()
-	incoming.name = "HomeArtNext"
+	incoming.name = base_name + "Next"
 	incoming.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	incoming.size = _home_stage.size
+	incoming.size = stage.size
 	incoming.position = Vector2(step * w, 0.0)
-	_home_stage.add_child(incoming)
+	stage.add_child(incoming)
 	incoming.set_hero(hero)
-	old.name = "HomeArtOut"
-	_home_art = incoming
+	live.position = Vector2.ZERO
+	live.name = base_name + "Out"
+	stage.set_meta("slide_card", incoming)
 
-	var tw := create_tween()
+	var tw := stage.create_tween()
 	tw.set_parallel(true)
 	tw.set_trans(Tween.TRANS_CUBIC)
 	tw.set_ease(Tween.EASE_OUT)
-	tw.tween_property(old, "position:x", -step * w, HOME_SLIDE_SEC)
+	tw.tween_property(live, "position:x", -step * w, HOME_SLIDE_SEC)
 	tw.tween_property(incoming, "position:x", 0.0, HOME_SLIDE_SEC)
-	tw.chain().tween_callback(_finish_home_slide)
-	_home_slide = tw
+	tw.chain().tween_callback(func(): _settle_stage_slide(stage, base_name, false))
+	stage.set_meta("slide_tween", tw)
+	return incoming
 
 
 func _refresh_art_view(dir: int = 0) -> void:
 	var hero := String(_art_gallery[_art_index])
 	if _home_art != null and is_instance_valid(_home_art):
-		if dir != 0:
-			_slide_home_hero(hero, dir)
+		if dir != 0 and _home_stage != null and is_instance_valid(_home_stage):
+			_home_art = _slide_stage_card(_home_stage, _home_art, hero, dir, "HomeArt")
 		else:
 			_home_art.set_hero(hero)
 	if _home_voice_hero != null and is_instance_valid(_home_voice_hero):
 		_home_voice_hero.text = hero
 	if _art_page_art != null and is_instance_valid(_art_page_art):
-		_art_page_art.set_hero(hero)
+		if dir != 0 and _art_page_stage != null and is_instance_valid(_art_page_stage):
+			_art_page_art = _slide_stage_card(_art_page_stage, _art_page_art, hero, dir, "ArtHoloCard")
+		else:
+			_art_page_art.set_hero(hero)
 	if _art_page_voice_hero != null and is_instance_valid(_art_page_voice_hero):
 		_art_page_voice_hero.text = hero
 
@@ -689,6 +710,7 @@ func _clear_page() -> void:
 	_codex_detail = null
 	_profile_box = null
 	_bot_dropdown = null
+	_art_page_stage = null
 	_art_page_art = null
 	_art_page_voice_hero = null
 	_page_kind = ""
@@ -1269,14 +1291,24 @@ func _open_art_page() -> void:
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(holder)
+	## 裁剪舞台：换人时新旧卡在这里左右滚动。
+	var stage := Control.new()
+	stage.name = "ArtStage"
+	stage.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stage.offset_top = -4.0
+	stage.offset_bottom = -10.0
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.clip_contents = true
+	holder.add_child(stage)
+	_art_page_stage = stage
+	stage.resized.connect(_sync_art_page_cards)
 	var art := HoloCard.new()
 	art.name = "ArtHoloCard"
-	art.set_anchors_preset(Control.PRESET_FULL_RECT)
-	art.offset_top = -4.0
-	art.offset_bottom = -10.0
-	holder.add_child(art)
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(art)
 	art.set_hero(String(_art_gallery[_art_index]))
 	_art_page_art = art
+	_sync_art_page_cards()
 
 	## 左下角：角色名 + 左右切换 + 台词（和主页同一套）
 	var voice_row := HBoxContainer.new()
