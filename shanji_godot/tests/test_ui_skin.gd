@@ -227,6 +227,19 @@ func _check_store(settings: Node, music: Node, sfx: Node) -> void:
 	var man_db := _played_db(sfx, "man")
 	var click_db := _played_db(sfx, "click")
 	_near("出牌音与按键音各走各的", man_db - click_db, linear_to_db(0.42) - linear_to_db(0.1))
+	## 新按键音 keypress 也走按键音档；战前按钮默认播它，牌桌按钮仍播旧 click。
+	_true("keypress 音源已加载", _played_db(sfx, "keypress") != MUTED)
+	_near("keypress 与 click 同走按键音档", _played_db(sfx, "keypress"), click_db)
+	var theme_script: GDScript = load("res://scripts/ui/theme.gd")
+	var pre_btn: Button = theme_script.make_button("战前按钮", Color(0.1, 0.1, 0.1))
+	var table_btn: Button = theme_script.make_table_button("牌桌按钮", Color(0.1, 0.1, 0.1))
+	_host.add_child(pre_btn)
+	_host.add_child(table_btn)
+	var streams: Dictionary = sfx.get("_streams")
+	_eq("战前按钮点下去播 keypress", _btn_stream(sfx, pre_btn), streams.get("keypress"))
+	_eq("牌桌按钮点下去仍是旧 click", _btn_stream(sfx, table_btn), streams.get("click"))
+	pre_btn.queue_free()
+	table_btn.queue_free()
 	settings.call("set_sfx_play_volume", 0.0)
 	_eq("出牌音量归零后语音一声不出", _played_db(sfx, "man"), MUTED)
 	_near("出牌音量归零不牵连按键音", _played_db(sfx, "click"), click_db)
@@ -266,6 +279,18 @@ func _played_db(sfx: Node, sound: String) -> float:
 	if first.get("stream") == null:
 		return MUTED
 	return float(first.get("volume_db"))
+
+
+## 按一下按钮，看 Sfx 第一路播放器落到的流；没出声返回 null。
+func _btn_stream(sfx: Node, btn: Button) -> Variant:
+	sfx.call("stop_all")
+	var players: Array = sfx.get("_players")
+	for p in players:
+		(p as Node).set("stream", null)
+	sfx.set("_next", 0)
+	btn.emit_signal("pressed")
+	var first: Node = players[0]
+	return first.get("stream")
 
 
 ## 控件取色：牌面皮肤换纸色和墨色，但类型色带必须原地不动。
