@@ -15,6 +15,13 @@ const CARD_VIEW_SCRIPT := "res://scripts/ui/card_view.gd"
 const CARD_PILE_SCRIPT := "res://scripts/ui/card_pile.gd"
 const SURFACE_SCRIPT := "res://scripts/ui/table_surface.gd"
 const GAME_TABLE_SCENE := "res://scenes/ui/game_table.tscn"
+const UI_FONT_PATH := "res://assets/fonts/YeZiGongChangZuiHanJiangXingCao.ttf"
+const UI_FONT_DRAW_SCRIPTS := ["res://scripts/ui/card_view.gd", "res://scripts/ui/card_pile.gd",
+		"res://scripts/ui/equip_slots.gd", "res://scripts/ui/fx_layer.gd",
+		"res://scripts/ui/mini_strip.gd", "res://scripts/ui/holo_card.gd"]
+const UI_FONT_THEME_ITEM := {"Label": "font", "Button": "font", "LineEdit": "font",
+		"OptionButton": "font", "ItemList": "font", "PopupMenu": "font", "TextEdit": "font",
+		"RichTextLabel": "normal_font"}
 
 const TABLE_KEYS := ["texture", "tint_center", "tint_edge", "grad_base",
 		"grad_top", "grad_bottom", "emblem", "trim", "pattern"]
@@ -65,6 +72,7 @@ func _init() -> void:
 	_check_hero_skins()
 	await _check_store(settings, music, sfx)
 	_check_palette(settings)
+	_check_font()
 	await _check_panel(settings, music, sfx)
 	await _check_keyboard_sfx(sfx)
 	_check_music(music)
@@ -357,6 +365,43 @@ func _check_palette(settings: Node) -> void:
 
 
 ## 面板：按钮铺齐皮肤名，点一下立刻生效，滑条/开关推到模块，恢复默认能整体回位。
+## 全局界面字体（也字工厂醉寒江行草）：工程默认字体 + 每一类控件都拿到书法体，
+## 代码创建的按钮/标签/输入框/悬停提示显式覆盖，自绘文字走 GameTheme.ui_font()。
+func _check_font() -> void:
+	var font := load(UI_FONT_PATH) as FontFile
+	_true("界面字体能加载为 FontFile", font != null)
+	if font == null:
+		return
+	_eq("工程默认字体指向书法字体",
+			String(ProjectSettings.get_setting("gui/theme/custom_font", "")), UI_FONT_PATH)
+	_true("字体缺字允许回退系统字体", font.allow_system_fallback)
+	for ch in ["山", "鸡", "杀", "牌", "武", "将", "血", "防"]:
+		_true("字体包含「%s」" % ch, font.has_char(ch.unicode_at(0)))
+	_true("字体缺的符号（‹）走系统回退后仍有宽度",
+			font.get_char_size("‹".unicode_at(0), 15).x > 0.0)
+	for cls in UI_FONT_THEME_ITEM:
+		var c: Control = ClassDB.instantiate(cls)
+		_true("%s 默认字体是书法体" % cls,
+				c.get_theme_font(String(UI_FONT_THEME_ITEM[cls])) == font)
+		c.free()
+	var theme_script = load("res://scripts/ui/theme.gd")
+	var btn: Button = theme_script.call("make_button", "开始", Color("#4a7c59"))
+	_true("make_button 显式挂书法体", btn.get_theme_font("font") == font)
+	btn.free()
+	var lbl: Label = theme_script.call("label", "标题", 20, Color("#f0c040"))
+	_true("label 显式挂书法体", lbl.get_theme_font("font") == font)
+	lbl.free()
+	var edit: LineEdit = theme_script.call("make_input", "昵称")
+	_true("make_input 显式挂书法体", edit.get_theme_font("font") == font)
+	edit.free()
+	var tip: Theme = theme_script.call("tooltip_theme")
+	_true("悬停提示主题用书法体", tip.default_font == font)
+	for path in UI_FONT_DRAW_SCRIPTS:
+		var src := FileAccess.get_file_as_string(String(path))
+		_true("%s 自绘字体走 GameTheme.ui_font()" % String(path).get_file(),
+				src.contains("GameTheme.ui_font()") and not src.contains("ThemeDB.fallback_font"))
+
+
 func _check_panel(settings: Node, music: Node, sfx: Node) -> void:
 	settings.call("set_table_skin", "ink")
 	settings.call("set_card_skin", "cream")

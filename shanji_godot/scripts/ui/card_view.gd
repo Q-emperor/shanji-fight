@@ -340,7 +340,7 @@ func _text_w(text: String, size: int) -> float:
 
 
 func _font(size: int) -> Font:
-	return ThemeDB.fallback_font
+	return GameTheme.ui_font()
 
 
 func _on_hover_in() -> void:

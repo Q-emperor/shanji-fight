@@ -6,6 +6,15 @@ class_name GameTheme
 ## 调试版 Godot 二进制会在窗口标题后自动追加 " (DEBUG)"，运行时统一覆盖回产品名。
 const WINDOW_TITLE := "山鸡杀"
 
+## 全局界面字体：也字工厂醉寒江行草（行草书法体）。
+## 控件文字靠 project.godot 的 gui/theme/custom_font 全局生效，这里再给
+## 代码创建的按钮/标签/输入框/提示挂显式覆盖，自绘文字统一走 ui_font()；
+## 字体缺的字与符号由导入项 allow_system_fallback=true 自动回退系统字体。
+const UI_FONT_PATH := "res://assets/fonts/YeZiGongChangZuiHanJiangXingCao.ttf"
+
+static func ui_font() -> Font:
+	return load(UI_FONT_PATH) as Font
+
 const BG := Color("#1a1a2e")
 const PANEL := Color("#16213e")
 const CARD_BG := Color("#0f1626")
@@ -73,6 +82,7 @@ static func make_button(text: String, bg: Color, font_size: int = FONT_SIZE_BODY
 		h_pad: int = 22, ui_sound: String = "keypress") -> Button:
 	var btn := Button.new()
 	btn.text = text
+	btn.add_theme_font_override("font", ui_font())
 	btn.add_theme_font_size_override("font_size", font_size)
 	btn.custom_minimum_size = Vector2(0, 42)
 
@@ -167,6 +177,7 @@ static func make_input(placeholder: String, initial: String = "") -> LineEdit:
 	var edit := LineEdit.new()
 	edit.placeholder_text = placeholder
 	edit.text = initial
+	edit.add_theme_font_override("font", ui_font())
 	edit.add_theme_font_size_override("font_size", FONT_SIZE_BODY)
 	edit.custom_minimum_size = Vector2(200, 36)
 
@@ -203,6 +214,7 @@ static func make_panel(bg: Color = PANEL, radius: int = 8) -> PanelContainer:
 static func label(text: String, size: int = FONT_SIZE_BODY, color: Color = TEXT) -> Label:
 	var lbl := Label.new()
 	lbl.text = text
+	lbl.add_theme_font_override("font", ui_font())
 	lbl.add_theme_font_size_override("font_size", size)
 	lbl.add_theme_color_override("font_color", color)
 	return lbl
@@ -212,6 +224,7 @@ static func label(text: String, size: int = FONT_SIZE_BODY, color: Color = TEXT)
 ## 而牌义动辄两三行，不放大根本读不动。挂到界面根控件上，子控件自动继承。
 static func tooltip_theme() -> Theme:
 	var t := Theme.new()
+	t.default_font = ui_font()
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color("#0b111cf5")
 	box.border_color = Color(GOLD, 0.5)

@@ -25,6 +25,10 @@ Music="*res://scripts/ui/music.gd"
 Net="*res://scripts/net/net_client.gd"
 Profile="*res://scripts/ui/profile.gd"
 
+[gui]
+
+theme/custom_font="res://assets/fonts/YeZiGongChangZuiHanJiangXingCao.ttf"
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

@@ -32,7 +32,7 @@ func _width() -> float:
 func _draw() -> void:
 	var th: Dictionary = GameTheme.TYPE_THEME.get(_kind, GameTheme.TYPE_THEME["装备"])
 	var face: Color = (th["top"] as Color).lerp(th["bottom"] as Color, 0.55)
-	var f := ThemeDB.fallback_font
+	var f := GameTheme.ui_font()
 	if _cards.is_empty():
 		## 一条空槽：说清这一格是留给什么的，不然玩家会以为渲染漏了一块。
 		var empty := Rect2(0.0, 0.0, TILE_W, TILE_H)
@@ -64,7 +64,7 @@ func _draw() -> void:
 
 
 func _centered(text: String, rect: Rect2, size: int, color: Color) -> void:
-	var f := ThemeDB.fallback_font
+	var f := GameTheme.ui_font()
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	draw_string(f, Vector2(rect.position.x + (rect.size.x - w) / 2.0,
 			rect.position.y + rect.size.y * 0.5 + size * 0.34), text,

@@ -240,7 +240,7 @@ func float_number(text: String, color: Color, at: Vector2, font_size: int = 26) 
 	lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	lbl.add_theme_constant_override("outline_size", 6)
 
-	var f := ThemeDB.fallback_font
+	var f := GameTheme.ui_font()
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 10.0
 	lbl.size = Vector2(w, font_size + 10)
 	lbl.position = at - Vector2(w / 2.0, 0)

@@ -175,7 +175,7 @@ func _draw() -> void:
 
 	## 卡名写在卡下方，沿用 LobbyArt 的位置与字号。
 	if hero_name != "":
-		var font := ThemeDB.fallback_font
+		var font := GameTheme.ui_font()
 		var fs := 15
 		var tw := font.get_string_size(hero_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var by := c.y + ch * 0.5 + 26.0

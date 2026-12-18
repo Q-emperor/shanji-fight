@@ -214,21 +214,21 @@ func _draw_card(rect: Rect2) -> void:
 	GameTheme.fill_round_rect(self, bottom, RADIUS - 2.0, Color(0, 0, 0, 0.05), DETAIL)
 	if _top_name == "":
 		## 联机只给数量时面上什么都不写：宁可是一摞看不清的牌，也别贴一张早就被压走的旧牌名。
-		var f := ThemeDB.fallback_font
+		var f := GameTheme.ui_font()
 		draw_circle(rect.get_center(), minf(rect.size.x, rect.size.y) * 0.20,
 				Color(accent, 0.18))
 		_stamp(f, rect, String(th["badge"]), accent)
 		return
 	_draw_corner(rect, accent)
 	_draw_name(rect, accent)
-	_stamp(ThemeDB.fallback_font, rect, String(th["badge"]), accent)
+	_stamp(GameTheme.ui_font(), rect, String(th["badge"]), accent)
 
 
 ## 左上角点数 + 花色：弃牌堆上这张离手牌最远，字号仍要给够，不然只能靠猜。
 func _draw_corner(rect: Rect2, accent: Color) -> void:
 	if not _top.has("suit") or not _top.has("number"):
 		return
-	var f := ThemeDB.fallback_font
+	var f := GameTheme.ui_font()
 	var suit := int(_top.get("suit", -1))
 	var ink := GameTheme.SUIT_RED if suit == CardData.Suit.HEARTS or suit == CardData.Suit.DIAMONDS \
 			else GameTheme.SUIT_BLACK
@@ -242,7 +242,7 @@ func _draw_corner(rect: Rect2, accent: Color) -> void:
 
 ## 牌名塞在中央：一两个字横着写最大，三四个字先收字号，收不动就折成两行。
 func _draw_name(rect: Rect2, accent: Color) -> void:
-	var f := ThemeDB.fallback_font
+	var f := GameTheme.ui_font()
 	var n := _top_name.length()
 	var max_w := rect.size.x - 9.0
 	var size_px := clampi(int(max_w / float(n) * 1.5), 9, 19)
@@ -337,7 +337,7 @@ func _rank_label(number: int) -> String:
 
 ## 数字钉在牌摞下沿：牌背再花也不挡计数。
 func _draw_badge() -> void:
-	var f := ThemeDB.fallback_font
+	var f := GameTheme.ui_font()
 	var text := str(_shown)
 	var size_px := GameTheme.FONT_SIZE_SMALL
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x + 12.0

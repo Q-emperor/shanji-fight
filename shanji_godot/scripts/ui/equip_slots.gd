@@ -128,7 +128,7 @@ func _draw_card(rect: Rect2, card: Dictionary) -> void:
 	var suit := int(card.get("suit", 0))
 	var is_red := suit == CardData.Suit.HEARTS or suit == CardData.Suit.DIAMONDS
 	var ink := GameTheme.SUIT_RED if is_red else GameTheme.SUIT_BLACK
-	var f := ThemeDB.fallback_font
+	var f := GameTheme.ui_font()
 
 	## 牌名最长五个字（青龙偃月刀），字号跟着字数收，宁可小一点也不出格。
 	var name := String(card.get("name", "?"))
@@ -151,7 +151,7 @@ func _draw_card(rect: Rect2, card: Dictionary) -> void:
 
 
 func _centered(text: String, rect: Rect2, size: int, color: Color) -> void:
-	var f := ThemeDB.fallback_font
+	var f := GameTheme.ui_font()
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	draw_string(f, Vector2(rect.position.x + (rect.size.x - w) / 2.0,
 			rect.position.y + rect.size.y * 0.5 + size * 0.34), text,
