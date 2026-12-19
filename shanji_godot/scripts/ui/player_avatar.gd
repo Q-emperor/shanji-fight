@@ -16,7 +16,13 @@ var _hero_crop := true
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	## enable_click() 可能在 add_child 之前调：_ready 不能把 MOUSE_FILTER_STOP 盖回 IGNORE，
+	## 否则大厅/档案里的头像点了没反应。
+	if clickable:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	else:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if custom_minimum_size == Vector2.ZERO:
 		custom_minimum_size = Vector2(48, 48)
 	if not Profile.profile_changed.is_connected(refresh):

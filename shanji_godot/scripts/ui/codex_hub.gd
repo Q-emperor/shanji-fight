@@ -34,9 +34,12 @@ func _build() -> void:
 	center.add_child(row)
 
 	var entries := [
-		{"kind": "heroes", "title": "角色图鉴", "en": "PERSONNEL", "icon": "codex", "node": "CodexCardHeroes"},
-		{"kind": "cards", "title": "牌意一览", "en": "CARD GUIDE", "icon": "cards", "node": "CodexCardCards"},
-		{"kind": "events", "title": "事件", "en": "FIELD GUIDE", "icon": "events", "node": "CodexCardEvents"},
+		{"kind": "heroes", "title": "角色图鉴", "en": "PERSONNEL", "icon": "codex",
+			"type": "基本", "badge": "鉴", "node": "CodexCardHeroes"},
+		{"kind": "cards", "title": "牌意一览", "en": "CARD GUIDE", "icon": "cards",
+			"type": "锦囊", "badge": "牌", "node": "CodexCardCards"},
+		{"kind": "events", "title": "事件", "en": "FIELD GUIDE", "icon": "events",
+			"type": "装备", "badge": "事", "node": "CodexCardEvents"},
 	]
 	for e in entries:
 		var card := CodexFlashCard.new()
@@ -44,6 +47,8 @@ func _build() -> void:
 		card.title = String(e["title"])
 		card.en = String(e["en"])
 		card.icon_kind = String(e["icon"])
+		card.card_type = String(e["type"])
+		card.badge_text = String(e["badge"])
 		card.chosen.connect(func(): chosen.emit(String(e["kind"])))
 		row.add_child(card)
 		_cards.append(card)

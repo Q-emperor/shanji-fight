@@ -87,14 +87,23 @@ func _build() -> void:
 
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 3)
+	list.add_theme_constant_override("separation", 10)
 	scroll.add_child(list)
 
 	var groups := _group_by_type()
+	## 图鉴页（嵌在大厅页面里）横向很宽，排两列；对局中的弹窗只有 640，排一列。
+	var columns := 2 if embedded else 1
 	for group in groups.keys():
 		list.add_child(_section_header(String(group)))
+		var grid := GridContainer.new()
+		grid.name = "CardGrid"
+		grid.columns = columns
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_theme_constant_override("h_separation", 16)
+		grid.add_theme_constant_override("v_separation", 10)
+		list.add_child(grid)
 		for entry in groups[group]:
-			list.add_child(_entry_row(entry as Dictionary))
+			grid.add_child(_entry_row(entry as Dictionary))
 	add_child(_footer())
 
 
@@ -135,21 +144,43 @@ func _section_header(group: String) -> Control:
 	return bar
 
 
-## 一行一张牌：牌名（原名）｜张数｜规则正文。
+## 一张牌的一格：左侧是手牌同款的牌面图片，右侧是牌名（原名）、张数与规则正文。
 func _entry_row(entry: Dictionary) -> Control:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 10)
+
+	var sample: Dictionary = entry.get("sample", {})
+	if not sample.is_empty():
+		var preview := CardView.new()
+		preview.name = "CardPreview"
+		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		preview.focus_mode = Control.FOCUS_NONE
+		preview.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		preview.setup(sample, false, true)
+		preview.tooltip_text = ""
+		row.add_child(preview)
+
 	var card_name := String(entry["name"])
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
+	row.add_child(col)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
+	col.add_child(head)
 	var title := GameTheme.label(CardData.titled(card_name), GameTheme.FONT_SIZE_BODY, GameTheme.TEXT)
-	title.custom_minimum_size = Vector2(168, 0)
-	row.add_child(title)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head.add_child(title)
 	var count := GameTheme.label("×%d" % int(entry["count"]), GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	count.custom_minimum_size = Vector2(34, 0)
-	row.add_child(count)
+	count.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	head.add_child(count)
+
 	var desc := GameTheme.label(CardData.desc_of(card_name), GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	row.add_child(desc)
+	col.add_child(desc)
 	return row
 
 
@@ -178,7 +209,7 @@ func _group_by_type() -> Dictionary:
 		if seen.has(card_name):
 			seen[card_name]["count"] = int(seen[card_name]["count"]) + 1
 			continue
-		var entry := {"name": card_name, "count": 1}
+		var entry := {"name": card_name, "count": 1, "sample": card}
 		seen[card_name] = entry
 		if not groups.has(group):
 			groups[group] = []

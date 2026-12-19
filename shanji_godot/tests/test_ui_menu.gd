@@ -127,6 +127,10 @@ func _check_codex_pages(menu: Node) -> void:
 			String((cards[0] as Node).get_script().resource_path).ends_with("codex_flash_card.gd"), true)
 	_eq("牌面中心有图标",
 			(cards[0] as Node).find_child("CodexCardIcon", true, false) != null, true)
+	_eq("三张牌使用手牌类型配色", [String(cards[0].get("card_type")), String(cards[1].get("card_type")),
+			String(cards[2].get("card_type"))], ["基本", "锦囊", "装备"])
+	_eq("三张牌带手牌式角标", [String(cards[0].get("badge_text")), String(cards[1].get("badge_text")),
+			String(cards[2].get("badge_text"))], ["鉴", "牌", "事"])
 
 	## 角色图鉴：头像格子，点开全息立绘详情
 	(cards[0] as Node).emit_signal("chosen")
@@ -178,6 +182,8 @@ func _check_codex_pages(menu: Node) -> void:
 	_eq("牌意页嵌的是 CardCodex", codex != null, true)
 	if codex != null:
 		_eq("牌意面板设为嵌入态", codex.embedded, true)
+		await process_frame
+		_eq("牌意一览展示牌的图片", codex.find_children("*", "CardView", true, false).size() >= 1, true)
 	menu.call("_on_page_back")
 	await process_frame
 	_eq("牌意页返回图鉴入口", String(menu.get("_page_kind")), "codex")
@@ -203,7 +209,8 @@ func _check_codex_pages(menu: Node) -> void:
 func _check_profile_page(menu: Node) -> void:
 	var avatar := menu.find_child("HomeAvatar", true, false) as Control
 	if avatar != null:
-		avatar.clicked.emit()
+		_eq("大厅头像可接收鼠标点击", avatar.mouse_filter == Control.MOUSE_FILTER_STOP, true)
+		_click_control(avatar)
 		await process_frame
 		var picker := menu.find_child("AvatarPickerOverlay", true, false)
 		_eq("点大厅头像弹出头像选择器", picker != null, true)
@@ -218,7 +225,8 @@ func _check_profile_page(menu: Node) -> void:
 	var pv := menu.find_child("ProfileAvatar", true, false) as Control
 	_eq("个人档案徽章里是玩家头像", pv != null, true)
 	if pv != null:
-		pv.clicked.emit()
+		_eq("档案头像可接收鼠标点击", pv.mouse_filter == Control.MOUSE_FILTER_STOP, true)
+		_click_control(pv)
 		await process_frame
 		var picker2 := menu.find_child("AvatarPickerOverlay", true, false)
 		_eq("点档案头像弹出选择器", picker2 != null, true)
@@ -226,17 +234,70 @@ func _check_profile_page(menu: Node) -> void:
 		if pnode2 != null:
 			pnode2.call("close")
 		await process_frame
-	## 改名后主页标题与档案同步
-	var old_name: String = String(menu.get_node("/root/Profile").get("player_name"))
-	menu.get_node("/root/Profile").call("set_player_name", "山鸡测试")
+	## 选内置头像：点选择器里的一条，Profile 与存档文件都要跟着变。
+	var profile := menu.get_node("/root/Profile")
+	var old_name: String = String(profile.get("player_name"))
+	var old_hero: String = String(profile.get("avatar_hero"))
+	var old_custom: bool = bool(profile.get("avatar_custom"))
+	var old_custom_bytes := PackedByteArray()
+	if old_custom:
+		old_custom_bytes = FileAccess.get_file_as_bytes("user://avatar_custom.png")
+	_click_control(avatar)
+	await process_frame
+	var picker3 := menu.find_child("AvatarPicker", true, false)
+	var picked_hero := "赵云" if old_hero != "赵云" else "关羽"
+	if picker3 != null:
+		var option: Button = null
+		for node in picker3.find_children("*", "Button", true, false):
+			if String((node as Button).get_meta("hero", "")) == picked_hero:
+				option = node as Button
+				break
+		if option != null:
+			option.pressed.emit()
+			await process_frame
+	_eq("选了内置头像后 Profile 更新", String(profile.get("avatar_hero")), picked_hero)
+	_eq("选了内置头像后自定义开关关闭", bool(profile.get("avatar_custom")), false)
+	var cfg := ConfigFile.new()
+	var cfg_ok := cfg.load("user://profile.cfg") == OK
+	_eq("头像存档文件写入成功", cfg_ok, true)
+	if cfg_ok:
+		_eq("存档里记下所选头像", String(cfg.get_value("profile", "avatar_hero", "")), picked_hero)
+	profile.call("load_profile")
+	_eq("重读存档后头像仍是所选武将", String(profile.get("avatar_hero")), picked_hero)
+
+	## 改名后主页标题与档案同步，并写进存档
+	profile.call("set_player_name", "山鸡测试")
 	await process_frame
 	var name_lbl := menu.find_child("BrandName", true, false) as Label
 	_eq("改名后主页标题跟着变", name_lbl.text if name_lbl != null else "", "山鸡测试")
 	_eq("改名后档案页还在", String(menu.get("_page_kind")), "profile")
-	menu.get_node("/root/Profile").call("set_player_name", old_name)
+	var cfg2 := ConfigFile.new()
+	var cfg2_ok := cfg2.load("user://profile.cfg") == OK
+	if cfg2_ok:
+		_eq("存档里记下新名字", String(cfg2.get_value("profile", "player_name", "")), "山鸡测试")
+	profile.call("load_profile")
+	_eq("重读存档后名字仍是新名字", String(profile.get("player_name")), "山鸡测试")
+
+	## 还原测试前的档案，避免污染测试存档。
+	profile.call("set_player_name", old_name)
+	if old_custom and not old_custom_bytes.is_empty():
+		var old_img := Image.new()
+		if old_img.load_png_from_buffer(old_custom_bytes) == OK:
+			profile.call("set_avatar_image", old_img)
+	else:
+		profile.call("set_avatar_hero", old_hero)
 	await process_frame
 	menu.call("_close_page")
 	await process_frame
+
+
+## 真正走控件的点击路径（mouse_filter + _gui_input），不只发信号。
+func _click_control(ctrl: Control) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ev.position = ctrl.size * 0.5
+	ctrl.call("_gui_input", ev)
 
 
 ## 键盘快捷键：1 图鉴 / 2 山鸡往事 / 3 个人档案 / ENTER 进入对战；ESC 返回。
@@ -497,6 +558,9 @@ func _check_draft_then_start(menu: Node) -> void:
 				first_row.find_children("*", "Label", true, false).size() >= 1, true)
 	var reroll := draft.find_child("DraftReroll", true, false) as Button
 	_eq("自由选将隐藏重抽键", reroll == null or not reroll.visible, true)
+	var hint_lbl := draft.find_child("DraftHint", true, false) as Label
+	if hint_lbl != null:
+		_eq("选将底部提示再次点击看详细", hint_lbl.text.contains("再次点击查看"), true)
 	## 旧的逐格网格没了，列表是竖着的 VBox。
 	_eq("列表是纵向容器", cards_root is VBoxContainer, true)
 

@@ -197,15 +197,15 @@ func _sync_reroll() -> void:
 	_reroll.tooltip_text = "换一批三张武将牌重新挑，每人 %d 次" % REROLLS_MAX
 
 
-## 没选之前把第一张的详情摊开，省得玩家对着几条猜技能。
+## 底部只留操作提示：选将横条不再摊开技能描述，详情统一在立绘浮层里看。
 func _preview_hint() -> String:
 	if _choices.is_empty():
 		return "没有可选的武将。"
 	if _selected != "":
-		return "已选 %s\n%s" % [_selected, _hero_detail(_selected)]
+		return "已选 %s · 再次点击查看详细" % _selected
 	if _free:
-		return "全部武将都在这里：点一条选中，再点一次看立绘与详情，详情里可直接选将。"
-	return "%s\n点一条武将选中，再点一次看立绘与详情，详情里可直接选将。" % _hero_detail(_choices[0])
+		return "点一条选中，再次点击查看立绘与详细；详情里可直接选将。"
+	return "点一条武将选中，再次点击查看立绘与详细；详情里可直接选将。"
 
 
 func _make_card(hero_name: String) -> Button:
@@ -224,7 +224,6 @@ func _make_card(hero_name: String) -> Button:
 	btn.set_meta("accent", kcol)
 	btn.tooltip_text = "%s · %s\n再点一次看立绘与详情" % [kingdom, hero_name]
 	btn.pressed.connect(_on_card_pressed.bind(hero_name))
-	btn.mouse_entered.connect(_on_card_hover.bind(hero_name))
 	_apply_row_style(btn, kcol, false)
 
 	var row := HBoxContainer.new()
@@ -268,14 +267,6 @@ func _make_card(hero_name: String) -> Button:
 	meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(meta)
-
-	var intro := _hero_intro(hero)
-	var intro_lbl := GameTheme.label(intro, 13, GameTheme.TEXT)
-	intro_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro_lbl.max_lines_visible = 2
-	intro_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	intro_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(intro_lbl)
 	return btn
 
 
@@ -400,11 +391,9 @@ func _sync_pressed() -> void:
 		_apply_row_style(btn, accent, hero_name == _selected)
 
 
-## 还没决定时，鼠标划过哪条就先看哪条怎么打；选完就不再被 hover 带走。
-func _on_card_hover(hero_name: String) -> void:
-	if _selected != "":
-		return
-	_hint.text = _preview_hint() + "\n（预览：%s）" % hero_name
+## 选将横条的悬停只负责样式；技能描述统一进详情浮层，底部不再跟着鼠标换字。
+func _on_card_hover(_hero_name: String) -> void:
+	pass
 
 
 func _on_random() -> void:
