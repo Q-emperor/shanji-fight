@@ -78,7 +78,16 @@ def check_version() -> str:
     return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
+def import_assets():
+    """先把新同步进来的资源（字体/音效/贴图）导入，再跑闸门。
+    否则 pull 到新资源后，.godot/imported 还没生成，UI 自检会因字体/音效加载为空而整片挂掉。"""
+    run([GODOT, "--headless", "--path", str(PROJ), "--import"],
+        timeout=1800, env=godot_env())
+
+
 def gate():
+    # 闸门里的 Godot 自检依赖导入产物；每次先 import 一次。
+    import_assets()
     run([sys.executable, "tools/verify.py"], timeout=7200)
 
 
@@ -86,8 +95,8 @@ def export_pck() -> Path:
     BUILD_DIR.mkdir(exist_ok=True)
     TMP.mkdir(exist_ok=True)
     # README 的硬要求：先 --import 再导出，否则 pck 会缺资源导入产物。
-    run([GODOT, "--headless", "--path", str(PROJ), "--import"],
-        timeout=1800, env=godot_env())
+    # gate() 里已 import 过一次；--skip-gate 或单独调用导出时这里兜底。
+    import_assets()
     tmp_pck = TMP / "山鸡杀.pck"
     if tmp_pck.exists():
         tmp_pck.unlink()
