@@ -31,9 +31,17 @@ func _init() -> void:
 	else:
 		await _check_background(menu, settings)
 	_check_home_layout(menu)
-	await _check_home_card(menu)
-	await _check_art_page(menu)
+	var profile := root.get_node_or_null("Profile")
+	if profile == null:
+		_fails.append("Profile autoload 没有起来")
+		print("==== ui menu: 1 failures ====")
+		quit(1)
+		return
+	menu.set("_player_name", profile.get("player_name"))
+	await _check_codex_pages(menu)
+	await _check_profile_page(menu)
 	await _check_keyboard_sfx(menu)
+	_check_settings(menu)
 	_check_grand_modes(menu)
 	_check_mode_wiring(menu)
 	await _check_identity_floor(menu)
@@ -67,130 +75,171 @@ func _check_background(menu: Node, settings: Node) -> void:
 		_eq("悬浮石碑层在压暗层下面", floats.get_index() < dim.get_index(), true)
 
 
-## 主页左栏：破局者+ID 收作副标题；山鸡往事入口；左下角是左右切换按钮+台词。
+## 主页左上：玩家头像（可点换）+ 玩家名称；大厅不再有立绘卡/立绘欣赏/语音行/左右切换。
 func _check_home_layout(menu: Node) -> void:
+	var name_lbl := menu.find_child("BrandName", true, false) as Label
+	if name_lbl == null:
+		_fails.append("主菜单没有把玩家名称做成标题")
+	else:
+		_eq("标题是玩家名称", name_lbl.text, menu.get_node("/root/Profile").get("player_name"))
+	var avatar := menu.find_child("HomeAvatar", true, false) as Control
+	_eq("左上角是玩家头像", avatar != null, true)
+	if avatar != null:
+		_eq("头像可点击", avatar.clickable, true)
 	var sub := menu.find_child("BrandSubtitle", true, false) as Label
 	if sub == null:
 		_fails.append("主菜单没有把破局者/ID 做成副标题")
 	else:
 		_eq("副标题带破局者", sub.text.contains("破局者"), true)
-		_eq("副标题带 ID", sub.text.contains("ID. 0001"), true)
+	_eq("图鉴入口在", menu.find_child("MenuCodex", true, false) != null, true)
 	_eq("山鸡往事入口在", menu.find_child("MenuHistory", true, false) != null, true)
-	var prev := menu.find_child("ArtPrevButton", true, false) as Button
-	var next := menu.find_child("ArtNextButton", true, false) as Button
-	_eq("左下角有上一位按钮", prev != null, true)
-	_eq("左下角有下一位按钮", next != null, true)
-	_eq("上一位按钮是左箭头", prev != null and prev.text == "‹", true)
-	_eq("下一位按钮是右箭头", next != null and next.text == "›", true)
-	_eq("随机切换按钮已去掉", menu.find_child("ArtRandomButton", true, false) == null, true)
-	var line_lbl := menu.find_child("VoiceLine", true, false) as Label
-	if line_lbl == null:
-		_fails.append("左下角没有台词栏")
+	_eq("个人档案入口在", menu.find_child("MenuProfile", true, false) != null, true)
+	_eq("旧的事件入口已合并进图鉴", menu.find_child("MenuEvents", true, false), null)
+	_eq("左上角不再写山鸡杀", menu.find_child("BrandTitle", true, false), null)
+	_eq("主页不再摆全息卡", menu.get("_home_art"), null)
+	_eq("主页不再摆滚动舞台", menu.get("_home_stage"), null)
+	_eq("立绘欣赏按钮已移除", menu.find_child("ArtButton", true, false), null)
+	_eq("上一位按钮已移除", menu.find_child("ArtPrevButton", true, false), null)
+	_eq("下一位按钮已移除", menu.find_child("ArtNextButton", true, false), null)
+	_eq("台词栏已移除", menu.find_child("VoiceLine", true, false), null)
+
+
+## 图鉴：入口三张闪光牌 → 角色图鉴（头像格+全息详情）/ 牌意一览 / 事件。
+func _check_codex_pages(menu: Node) -> void:
+	menu.call("_open_codex_hub")
+	await process_frame
+	_eq("图鉴入口页已打开", String(menu.get("_page_kind")), "codex")
+	var page := menu.get("_page") as Control
+	if page == null:
+		_fails.append("图鉴入口页没挂出来")
+		return
+	var hub := page.find_child("CodexHub", true, false) as Node
+	if hub == null:
+		_fails.append("图鉴入口页没有 CodexHub")
+		return
+	var cards: Array = hub.call("cards")
+	_eq("图鉴入口三张闪光牌", cards.size(), 3)
+	var titles: Array = []
+	for c in cards:
+		titles.append(String((c as Node).get("title")))
+	_eq("三张牌名称是角色图鉴/牌意一览/事件", titles, ["角色图鉴", "牌意一览", "事件"])
+	_eq("三张牌都挂了闪光牌脚本",
+			String((cards[0] as Node).get_script().resource_path).ends_with("codex_flash_card.gd"), true)
+	_eq("牌面中心有图标",
+			(cards[0] as Node).find_child("CodexCardIcon", true, false) != null, true)
+
+	## 角色图鉴：头像格子，点开全息立绘详情
+	(cards[0] as Node).emit_signal("chosen")
+	await process_frame
+	_eq("点角色图鉴进角色页", String(menu.get("_page_kind")), "heroes")
+	page = menu.get("_page") as Control
+	var grid := page.find_child("CodexGrid", true, false) if page != null else null
+	if grid == null:
+		_fails.append("角色图鉴页没有头像网格 CodexGrid")
 	else:
-		_eq("台词先写滚木", line_lbl.text, "滚木")
-
-
-## 大厅主页右侧：全息 3D 卡取代圆环；换人时新旧两张卡左右滚动，结束后旧的清掉。
-func _check_home_card(menu: Node) -> void:
-	var card := menu.get("_home_art") as Control
-	if card == null:
-		_fails.append("大厅主页没有全息卡 _home_art")
-		return
-	var stage := menu.get("_home_stage") as Control
-	if stage == null:
-		_fails.append("大厅主页缺少滚动舞台 _home_stage")
-		return
-	_eq("大厅卡挂的是 holo_card.gd 脚本", String((card.get_script() as Script).resource_path).ends_with("holo_card.gd"), true)
-	_eq("大厅卡有 ShaderMaterial", card.get("_mat") != null, true)
-	_eq("滚动舞台开了裁剪", stage.clip_contents, true)
-	_eq("大厅卡名字是 HomeArt", card.name, "HomeArt")
-	_eq("大厅不再用旧圆环 LobbyArt", card is LobbyArt, false)
-	var gallery := menu.get("_art_gallery") as Array
-	_eq("大厅卡初始是当前角色", String(card.get("hero_name")), String(gallery[int(menu.get("_art_index"))]))
-
-	## 下一位：新卡从右侧滚进来，滚动期间旧卡还在舞台里
-	var before := String(card.get("hero_name"))
-	menu.call("_step_art", 1)
-	var want := String(gallery[int(menu.get("_art_index"))])
-	var next_card := menu.get("_home_art") as Control
-	_eq("大厅换人后新卡立刻挂上新角色", String(next_card.get("hero_name")), want)
-	_eq("换人确实换了角色", want != before, true)
-	_eq("滚动期间新旧两张卡同时在舞台", stage.get_child_count(), 2)
-	_eq("下一位从右侧起步", next_card.position.x > stage.size.x * 0.5, true)
-	_eq("旧卡先留在原位", card.position.x == 0.0, true)
-	## 滚动途中旧卡必须真的在滚出，不能被提前释放（曾经第一次切人时旧卡被直接清掉）
-	_eq("第一次换人没有当场清掉旧卡", card.is_queued_for_deletion(), false)
+		_eq("角色图鉴头像数=全部武将", grid.get_child_count(), HeroData.hero_names().size())
+		var first_btn := grid.get_child(0) as Button
+		_eq("头像格是按钮", first_btn != null, true)
+		if first_btn != null:
+			_eq("头像格有头像控件",
+					first_btn.find_children("*", "HeroPortrait", true, false).size() >= 1, true)
+			_eq("头像格有名称文字",
+					first_btn.find_children("*", "Label", true, false).size() >= 1, true)
+			first_btn.pressed.emit()
+			await process_frame
+			var detail := menu.get("_detail_overlay") as Node
+			if detail == null:
+				_fails.append("点头像没弹出武将详情")
+			else:
+				_eq("图鉴详情不允许直接选将", bool(detail.get("allow_pick")), false)
+				var holo := detail.get("_card") as Node
+				_eq("详情里是全息卡", holo != null and String(holo.get_script().resource_path).ends_with("holo_card.gd"), true)
+				_eq("详情卡角色匹配", String(holo.get("hero_name")) == String(first_btn.get_meta("hero", "")), true)
+				detail.call("close")
+				await process_frame
+	## ESC 从角色图鉴回图鉴入口，再 ESC 回大厅
+	menu.call("_on_page_back")
 	await process_frame
-	_eq("滚动途中旧卡还在场上", is_instance_valid(card) and not card.is_queued_for_deletion(), true)
-	_eq("滚动 tween 正在跑", stage.has_meta("slide_tween") and (stage.get_meta("slide_tween") as Tween).is_valid(), true)
-	await create_timer(0.65).timeout
-	_eq("滚动结束后舞台只剩一张卡", stage.get_child_count(), 1)
-	_eq("滚动结束后新卡归位改名 HomeArt", next_card.name, "HomeArt")
-	_eq("滚动结束后新卡停在原位", next_card.position.x == 0.0, true)
-	_eq("旧卡已释放", is_instance_valid(card), false)
-
-	## 上一位：从左侧滚进来
-	menu.call("_step_art", -1)
-	var prev_card := menu.get("_home_art") as Control
-	_eq("上一位从左侧起步", prev_card.position.x < -stage.size.x * 0.5, true)
-	## 滚动途中再切一次：先收掉被中断的卡，不能叠出第三张
-	menu.call("_step_art", 1)
-	await create_timer(0.65).timeout
-	_eq("连续切换后舞台仍只有一张卡", stage.get_child_count(), 1)
-	_eq("连续切换后卡与当前角色一致", String((menu.get("_home_art") as Control).get("hero_name")), String(gallery[int(menu.get("_art_index"))]))
-	_eq("连续切换后卡停在原位", (menu.get("_home_art") as Control).position.x == 0.0, true)
-
-
-## 立绘欣赏页：换成 HoloCard 全息 3D 卡，换人左右滚动，关页后清空。
-func _check_art_page(menu: Node) -> void:
-	menu.call("_open_art_page")
+	_eq("角色图鉴返回图鉴入口", String(menu.get("_page_kind")), "codex")
+	menu.call("_on_page_back")
 	await process_frame
-	var card := menu.get("_art_page_art") as Control
-	if card == null:
-		_fails.append("立绘欣赏页没有摆出全息卡")
-		return
-	var stage := menu.get("_art_page_stage") as Control
-	if stage == null:
-		_fails.append("立绘欣赏页缺少滚动舞台 _art_page_stage")
-		return
-	_eq("欣赏页卡名字是 ArtHoloCard", card.name, "ArtHoloCard")
-	var script_path := String((card.get_script() as Script).resource_path)
-	_eq("全息卡挂的是 holo_card.gd 脚本", script_path.ends_with("holo_card.gd"), true)
-	_eq("全息卡有 ShaderMaterial", card.get("_mat") != null, true)
-	_eq("欣赏页舞台开了裁剪", stage.clip_contents, true)
-	var before := String(card.get("hero_name"))
-	var gallery := menu.get("_art_gallery") as Array
-	menu.call("_step_art", 1)
-	var next_card := menu.get("_art_page_art") as Control
-	var want := String(gallery[int(menu.get("_art_index"))])
-	_eq("全息卡切人后换了立绘", String(next_card.get("hero_name")), want)
-	_eq("切人确实换到了下一位", want != before, true)
-	_eq("滚动期间新旧两张卡同时在舞台", stage.get_child_count(), 2)
-	_eq("下一位从右侧起步", next_card.position.x > stage.size.x * 0.5, true)
-	## 欣赏页同样：第一次切人时旧卡也要滚出去，不能直接消失
-	_eq("欣赏页第一次换人没有当场清掉旧卡", card.is_queued_for_deletion(), false)
+	_eq("图鉴入口返回大厅", String(menu.get("_page_kind")), "")
+
+	## 牌意一览
+	menu.call("_open_codex_hub")
 	await process_frame
-	_eq("欣赏页滚动途中旧卡还在场上", is_instance_valid(card) and not card.is_queued_for_deletion(), true)
-	_eq("欣赏页滚动 tween 正在跑", stage.has_meta("slide_tween") and (stage.get_meta("slide_tween") as Tween).is_valid(), true)
-	await create_timer(0.65).timeout
-	_eq("滚动结束后舞台只剩一张卡", stage.get_child_count(), 1)
-	_eq("滚动结束后新卡归位改名", next_card.name == "ArtHoloCard" and next_card.position.x == 0.0, true)
-	_eq("立绘欣赏页用全息卡而不是旧圆环", menu.get("_art_page_art") == next_card, true)
-	## 上一位：从左侧滚进来，旧卡向右侧滚出
-	menu.call("_step_art", -1)
-	var prev_card := menu.get("_art_page_art") as Control
-	_eq("上一位从左侧起步", prev_card.position.x < -stage.size.x * 0.5, true)
-	_eq("上一位切换没有当场清掉旧卡", next_card.is_queued_for_deletion(), false)
-	await create_timer(0.65).timeout
-	_eq("上一位滚完后停在原位", prev_card.position.x == 0.0, true)
+	page = menu.get("_page") as Control
+	hub = page.find_child("CodexHub", true, false)
+	cards = hub.call("cards")
+	(cards[1] as Node).emit_signal("chosen")
+	await process_frame
+	_eq("点牌意一览进牌意页", String(menu.get("_page_kind")), "cards")
+	var codex := (menu.get("_page") as Control).find_child("PageCardCodex", true, false)
+	_eq("牌意页嵌的是 CardCodex", codex != null, true)
+	if codex != null:
+		_eq("牌意面板设为嵌入态", codex.embedded, true)
+	menu.call("_on_page_back")
+	await process_frame
+	_eq("牌意页返回图鉴入口", String(menu.get("_page_kind")), "codex")
+	menu.call("_on_page_back")
+
+	## 事件
+	menu.call("_open_codex_hub")
+	await process_frame
+	page = menu.get("_page") as Control
+	hub = page.find_child("CodexHub", true, false)
+	cards = hub.call("cards")
+	(cards[2] as Node).emit_signal("chosen")
+	await process_frame
+	_eq("点事件进事件页", String(menu.get("_page_kind")), "events")
+	menu.call("_on_page_back")
+	await process_frame
+	_eq("事件页返回图鉴入口", String(menu.get("_page_kind")), "codex")
+	menu.call("_on_page_back")
+	await process_frame
+
+
+## 头像自定义：点大厅头像弹选择器；个人档案左侧头像同样可换。
+func _check_profile_page(menu: Node) -> void:
+	var avatar := menu.find_child("HomeAvatar", true, false) as Control
+	if avatar != null:
+		avatar.clicked.emit()
+		await process_frame
+		var picker := menu.find_child("AvatarPickerOverlay", true, false)
+		_eq("点大厅头像弹出头像选择器", picker != null, true)
+		var pnode := menu.find_child("AvatarPicker", true, false)
+		if pnode != null:
+			pnode.call("close")
+		await process_frame
+	_eq("选择器关闭后清掉", menu.find_child("AvatarPickerOverlay", true, false), null)
+
+	menu.call("_open_profile_page")
+	await process_frame
+	var pv := menu.find_child("ProfileAvatar", true, false) as Control
+	_eq("个人档案徽章里是玩家头像", pv != null, true)
+	if pv != null:
+		pv.clicked.emit()
+		await process_frame
+		var picker2 := menu.find_child("AvatarPickerOverlay", true, false)
+		_eq("点档案头像弹出选择器", picker2 != null, true)
+		var pnode2 := menu.find_child("AvatarPicker", true, false)
+		if pnode2 != null:
+			pnode2.call("close")
+		await process_frame
+	## 改名后主页标题与档案同步
+	var old_name: String = String(menu.get_node("/root/Profile").get("player_name"))
+	menu.get_node("/root/Profile").call("set_player_name", "山鸡测试")
+	await process_frame
+	var name_lbl := menu.find_child("BrandName", true, false) as Label
+	_eq("改名后主页标题跟着变", name_lbl.text if name_lbl != null else "", "山鸡测试")
+	_eq("改名后档案页还在", String(menu.get("_page_kind")), "profile")
+	menu.get_node("/root/Profile").call("set_player_name", old_name)
+	await process_frame
 	menu.call("_close_page")
 	await process_frame
-	_eq("关页后立绘欣赏页清空", menu.get("_art_page_art"), null)
-	_eq("关页后欣赏页舞台引用清空", menu.get("_art_page_stage"), null)
 
 
-## 键盘快捷键也要出声：主菜单页签键、欣赏页左右键、ESC 返回都该播 keypress；
-## 没绑定的键不该乱响。顺带守住「键按下去真的生效」。
+## 键盘快捷键：1 图鉴 / 2 山鸡往事 / 3 个人档案 / ENTER 进入对战；ESC 返回。
 func _check_keyboard_sfx(menu: Node) -> void:
 	var sfx := root.get_node_or_null("Sfx")
 	if sfx == null:
@@ -199,8 +248,8 @@ func _check_keyboard_sfx(menu: Node) -> void:
 	var keypress: Variant = (sfx.get("_streams") as Dictionary).get("keypress")
 	menu.call("_close_page")
 	var cases := [
-		[KEY_ENTER, "grand"], [KEY_1, "heroes"], [KEY_2, "events"],
-		[KEY_3, "history"], [KEY_4, "profile"], [KEY_H, "art"],
+		[KEY_ENTER, "grand"], [KEY_1, "codex"],
+		[KEY_2, "history"], [KEY_3, "profile"],
 	]
 	for c in cases:
 		var key := int(c[0])
@@ -212,16 +261,6 @@ func _check_keyboard_sfx(menu: Node) -> void:
 		_eq("ESC 从 %s 页返回大厅" % kind, String(menu.get("_page_kind")), "")
 		_eq("ESC 关闭 %s 页播 keypress" % kind, back, keypress)
 		_eq("ESC 返回后页面层收起", bool((menu.get("_page_layer") as Control).visible), false)
-	## 立绘欣赏页：左右键换人也要出声。
-	menu.call("_open_art_page")
-	var gallery := menu.get("_art_gallery") as Array
-	var before := int(menu.get("_art_index"))
-	var right: Variant = _key_stream(sfx, menu, KEY_RIGHT)
-	_eq("欣赏页右方向键切到下一位", int(menu.get("_art_index")), (before + 1) % gallery.size())
-	_eq("欣赏页右方向键播 keypress", right, keypress)
-	var left: Variant = _key_stream(sfx, menu, KEY_LEFT)
-	_eq("欣赏页左方向键切回上一位", int(menu.get("_art_index")), before)
-	_eq("欣赏页左方向键播 keypress", left, keypress)
 	_eq("没绑定的按键不出声", _key_stream(sfx, menu, KEY_Z), null)
 	menu.call("_close_page")
 	await process_frame
@@ -240,6 +279,24 @@ func _key_stream(sfx: Node, menu: Node, keycode: int) -> Variant:
 	ev.pressed = true
 	menu.call("_unhandled_key_input", ev)
 	return (players[0] as Node).get("stream")
+
+
+## 设置里不再有牌意一览页签。
+func _check_settings(menu: Node) -> void:
+	menu.call("_on_open_settings")
+	await process_frame
+	var hub := menu.get("_settings") as Node
+	if hub == null:
+		_fails.append("设置面板没打开")
+		return
+	var codex := hub.find_child("CardCodex", true, false)
+	_eq("设置里不再嵌牌意一览", codex, null)
+	var tabs: Array = hub.get("_tabs")
+	_eq("设置只剩外观声音一个页签", tabs.size(), 1)
+	if tabs.size() == 1:
+		_eq("页签叫外观·声音", (tabs[0] as Button).text, "外观 · 声音")
+	hub.call("close")
+	await process_frame
 
 
 ## 大模式独立页：纸上谈兵（现役，唯一可点）+ 两个筹备占位。
@@ -425,11 +482,23 @@ func _check_draft_then_start(menu: Node) -> void:
 	_eq("遮罩挡住下层", overlay.mouse_filter == Control.MOUSE_FILTER_STOP, true)
 	var free_mode := bool(draft.get("_free"))
 	_eq("单机走自由选将", free_mode, true)
-	var cards_root: Control = draft.get("_grid") if free_mode else draft.get("_cards_box")
+	var cards_root: Control = draft.get("_list") as Control
+	if cards_root == null:
+		cards_root = draft.get("_grid") as Control
 	_eq("牌面摆满整个将池", cards_root.get_child_count(), offers.size())
-	## 自由选将不再有次数限制，重抽按钮收起来。
+	## 选将每条是横条（左头像右简介），不再是大卡片。
+	var first_row := cards_root.get_child(0) as Button
+	if first_row != null:
+		_eq("选择条是横的", float(first_row.custom_minimum_size.x) > float(first_row.custom_minimum_size.y) * 4.0, true)
+		_eq("选择条高 96", int(first_row.custom_minimum_size.y), 96)
+		_eq("选择条左侧有方形头像",
+				first_row.find_children("*", "HeroPortrait", true, false).size() >= 1, true)
+		_eq("选择条右侧有文字",
+				first_row.find_children("*", "Label", true, false).size() >= 1, true)
 	var reroll := draft.find_child("DraftReroll", true, false) as Button
 	_eq("自由选将隐藏重抽键", reroll == null or not reroll.visible, true)
+	## 旧的逐格网格没了，列表是竖着的 VBox。
+	_eq("列表是纵向容器", cards_root is VBoxContainer, true)
 
 	## 重抽之后牌面是新的，挑牌要按换过的这批来。
 	offers = draft.call("hero_choices")
@@ -437,9 +506,22 @@ func _check_draft_then_start(menu: Node) -> void:
 	draft.call("_on_card_pressed", want)
 	_eq("点牌面记下选中武将", String(draft.call("selected")), want)
 	_eq("选中后确认键可点", bool((draft.get("_confirm") as Button).disabled), false)
-	draft.call("_on_confirm")
+	## 再点一次已选中的条目：打开详情浮层，详情里可直接选将。
+	draft.call("_on_card_pressed", want)
 	await process_frame
-	await process_frame
+	var detail := draft.get("_detail") as Node
+	if detail == null:
+		_fails.append("再点已选中的武将没有打开详情")
+	else:
+		_eq("选将详情允许直接选将", bool(detail.get("allow_pick")), true)
+		var holo := detail.get("_card") as Node
+		_eq("选将详情里是全息立绘", holo != null and String(holo.get_script().resource_path).ends_with("holo_card.gd"), true)
+		var pick := detail.find_child("HeroDetailPick", true, false) as Button
+		_eq("详情里有选择该武将按钮", pick != null, true)
+		if pick != null:
+			pick.pressed.emit()
+			await process_frame
+			await process_frame
 
 	var table := root.get_node_or_null("GameTable")
 	if table == null:

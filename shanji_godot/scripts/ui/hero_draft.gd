@@ -1,43 +1,48 @@
 extends VBoxContainer
 class_name HeroDraft
 
-## 选将面板：把发到的三张武将牌横排铺开，点中一张再确认。
+## 选将面板：横条式武将列表（左头像、右简介）。
 ## 单人（主菜单自己发牌）和联机（服务器下发牌面）共用这一个控件，
 ## 差别只在牌面从哪来。皮肤不进选将界面，进桌面后点立绘换。
 ##
-## 每人有两次「重抽」：换一批三张牌面重新挑。次数归调用方管
-## （联机是服务器数着，单人由主菜单数），面板只按 rerolls_left 画按钮。
+## 交互：点一条 = 选中；再点已选中的同一条 = 打开全息立绘详情，
+## 详情里「选择该武将」直接确认。每人有两次「重抽」，次数归调用方管。
 
 signal picked(hero_name: String)
 signal cancelled
 ## 玩家点了重抽：调用方负责发一批新牌面回来（set_choices + rerolls_left）。
 signal reroll_requested
 
-const CARD_W := 176
-const CARD_H := 222
-const HINT_W := 560
-## 随意选将：单机把全部武将铺成四列，玩家自己挑，不再发三张。
-const FREE_COLS := 4
+const CARD_W := 760
+const CARD_H := 96
+const AVATAR := 76
+const HINT_W := 620
+## 随意选将：单机把全部武将铺成一列，玩家自己挑，不再发三张。
+const FREE_COLS := 1
 ## 重抽次数上限，服务器下发时没带数字就按这个兜底。
 const REROLLS_MAX := 2
+const ROW_SEP := 10
 
 ## 返回按钮：主菜单要能退回设置表单，联机大厅不需要（不换将也能开局）。
 var show_cancel := true
 
 var _choices: Array[String] = []
-var _title := "选将 · 三张里挑一张"
+var _title := "选将"
 var _selected := ""
 var _built := false
 var _title_lbl: Label
-var _cards_box: HBoxContainer
+var _list: VBoxContainer
+## 兼容旧字段名（测试 / online_demo 用）。
+var _cards_box: VBoxContainer
+var _grid: VBoxContainer
 var _hint: Label
 var _confirm: Button
 var _reroll: Button
 var _rerolls_left := REROLLS_MAX
-var _group := ButtonGroup.new()
 var _overlay: Control
+var _host: Control
+var _detail: HeroDetailOverlay
 var _free := false
-var _grid: GridContainer
 var _scroll: ScrollContainer
 
 
@@ -50,12 +55,11 @@ var rerolls_left: int:
 		_sync_reroll()
 
 
-## 弹出式选将：在 parent 上铺一层吃点击的遮罩，把三张牌居中端出来。
-## 返回控件本身，picked / cancelled 之后调用方 close() 整体收起。
+## 弹出式选将：在 parent 上铺一层吃点击的遮罩，把列表居中端出来。
 static func popup(parent: Control, choices: Array, title: String, free := false) -> HeroDraft:
 	var overlay := ColorRect.new()
 	overlay.name = "DraftOverlay"
-	## 随意选将是一整屏列表，底下的主菜单透出来会乱；单机这一层压得更暗。
+	## 随意选将是整屏列表，底下的主菜单透出来会乱；单机这一层压得更暗。
 	overlay.color = Color(0, 0, 0, 0.96 if free else 0.72)
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -63,12 +67,14 @@ static func popup(parent: Control, choices: Array, title: String, free := false)
 
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(center)
 
 	var draft := HeroDraft.new()
 	## show_cancel 要在挂树前定：_ready 里就决定要不要生成返回按钮。
 	draft.show_cancel = true
 	draft._free = free
+	draft._host = parent
 	center.add_child(draft)
 	draft._overlay = overlay
 	draft.set_choices(choices, title)
@@ -87,7 +93,7 @@ func set_choices(cs: Array, title := "") -> void:
 	_choices.clear()
 	for c in cs:
 		var hero_name := String(c)
-		## 服务器可能比客户端新：认不出来的名字直接丢掉，别画一张空牌。
+		## 服务器可能比客户端新：认不出来的名字直接丢掉，别画一条空栏。
 		if HeroData.get_hero(hero_name).is_empty():
 			continue
 		_choices.append(hero_name)
@@ -116,25 +122,20 @@ func _ready() -> void:
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_title_lbl)
 
-	if _free:
-		## 全部武将一屏摆不下，给四列网格套一层滚动：滑一下就能看到所有人。
-		_scroll = ScrollContainer.new()
-		_scroll.name = "DraftScroll"
-		_scroll.custom_minimum_size = Vector2(CARD_W * FREE_COLS + 16 * (FREE_COLS - 1) + 8, 470)
-		_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		add_child(_scroll)
-		_grid = GridContainer.new()
-		_grid.name = "DraftCards"
-		_grid.columns = FREE_COLS
-		_grid.add_theme_constant_override("h_separation", 16)
-		_grid.add_theme_constant_override("v_separation", 14)
-		_scroll.add_child(_grid)
-	else:
-		_cards_box = HBoxContainer.new()
-		_cards_box.name = "DraftCards"
-		_cards_box.alignment = BoxContainer.ALIGNMENT_CENTER
-		_cards_box.add_theme_constant_override("separation", 14)
-		add_child(_cards_box)
+	## 列表：三选一给不算高的滚动框，随意选将给 470 高的滚动框。
+	_scroll = ScrollContainer.new()
+	_scroll.name = "DraftScroll"
+	_scroll.custom_minimum_size = Vector2(CARD_W + 8, 470 if _free else (CARD_H + ROW_SEP) * 3 + 8)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(_scroll)
+	_list = VBoxContainer.new()
+	_list.name = "DraftCards"
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", ROW_SEP)
+	_scroll.add_child(_list)
+	## 旧代码里的两个名字都并到这个列表上。
+	_cards_box = _list
+	_grid = _list
 
 	_hint = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	_hint.name = "DraftHint"
@@ -174,11 +175,12 @@ func _ready() -> void:
 func _rebuild() -> void:
 	if not _built:
 		return
-	var box: Node = _grid if _free else _cards_box
-	GameTheme.clear_children_sync(box)
+	GameTheme.clear_children_sync(_list)
 	_selected = ""
+	if is_instance_valid(_detail):
+		_detail.close()
 	for h in _choices:
-		box.add_child(_make_card(String(h)))
+		_list.add_child(_make_card(String(h)))
 	if _confirm != null:
 		_confirm.disabled = true
 	_hint.text = _preview_hint()
@@ -195,82 +197,123 @@ func _sync_reroll() -> void:
 	_reroll.tooltip_text = "换一批三张武将牌重新挑，每人 %d 次" % REROLLS_MAX
 
 
-## 没选之前把第一张的详情摊开，省得玩家对着三张牌猜技能。
+## 没选之前把第一张的详情摊开，省得玩家对着几条猜技能。
 func _preview_hint() -> String:
 	if _choices.is_empty():
 		return "没有可选的武将。"
 	if _selected != "":
 		return "已选 %s\n%s" % [_selected, _hero_detail(_selected)]
 	if _free:
-		return "全部武将都在这里，点一张选中，再点「确认选将」。"
-	return "%s\n点一张武将牌选中，再点「确认选将」。" % _hero_detail(_choices[0])
+		return "全部武将都在这里：点一条选中，再点一次看立绘与详情，详情里可直接选将。"
+	return "%s\n点一条武将选中，再点一次看立绘与详情，详情里可直接选将。" % _hero_detail(_choices[0])
 
 
 func _make_card(hero_name: String) -> Button:
 	var hero: Dictionary = HeroData.get_hero(hero_name)
 	var kingdom := String(hero.get("kingdom", ""))
 	var kcol: Color = GameTheme.KINGDOM_COLOR.get(kingdom, GameTheme.TEXT_DIM)
+	var hp_txt := _hp_text(hero)
+	var done_txt := "" if HeroData.is_implemented(hero_name) else " · 未完成"
 
 	var btn := GameTheme.make_button("", GameTheme.CARD_BG, GameTheme.FONT_SIZE_BODY, 6)
 	btn.name = "DraftCard"
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.custom_minimum_size = Vector2(CARD_W, CARD_H)
-	btn.toggle_mode = true
-	btn.button_group = _group
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.set_meta("hero", hero_name)
-	btn.tooltip_text = "%s · %s\n%s" % [kingdom, hero_name, _hero_detail(hero_name)]
+	btn.set_meta("accent", kcol)
+	btn.tooltip_text = "%s · %s\n再点一次看立绘与详情" % [kingdom, hero_name]
 	btn.pressed.connect(_on_card_pressed.bind(hero_name))
 	btn.mouse_entered.connect(_on_card_hover.bind(hero_name))
-	_style_card(btn, kcol)
+	_apply_row_style(btn, kcol, false)
+
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 14)
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 10.0
+	row.offset_right = -14.0
+	row.offset_top = 8.0
+	row.offset_bottom = -8.0
+	btn.add_child(row)
+
+	var art := HeroPortrait.try_make(hero_name, float(AVATAR), float(AVATAR), PlayerAvatar.HERO_FOCUS)
+	if art != null:
+		art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(art)
+	else:
+		var ph := Control.new()
+		ph.custom_minimum_size = Vector2(AVATAR, AVATAR)
+		row.add_child(ph)
 
 	var col := VBoxContainer.new()
-	## 按钮自己不做子节点排版，套一层满幅 VBox 让内容跟着牌面走。
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_theme_constant_override("separation", 3)
-	col.set_anchors_preset(Control.PRESET_FULL_RECT)
-	btn.add_child(col)
+	row.add_child(col)
 
-	var art := HeroPortrait.try_make(hero_name, float(CARD_W - 16), 122.0, 0.26)
-	if art != null:
-		art.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		col.add_child(art)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(top)
+	var nm := GameTheme.label(hero_name, 20, kcol.lightened(0.42))
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.clip_text = true
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(nm)
+	var meta := GameTheme.label("%s · 体力 %s%s" % [kingdom, hp_txt, done_txt],
+			12, GameTheme.TEXT_DIM)
+	meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(meta)
 
-	var caption := GameTheme.label("%s · %s" % [kingdom, hero_name],
-			GameTheme.FONT_SIZE_HERO, kcol.lightened(0.42))
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(caption)
-
-	## 项目字体没有 ♂/♀ 这两个字形，画出来是个方框，所以性别不上牌面。
-	var stats := GameTheme.label("体力 %d" % int(hero.get("max_hp", 4)),
-			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(stats)
-
-	var names := ""
-	for s in hero.get("skills", []):
-		var sd: Dictionary = s
-		names += "【%s%s】" % [String(sd.get("name", "")),
-				"·锁" if bool(sd.get("is_passive", false)) else ""]
-	if names == "":
-		names = "无技能"
-	var skill_lbl := GameTheme.label(names, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT)
-	skill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	skill_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(skill_lbl)
+	var intro := _hero_intro(hero)
+	var intro_lbl := GameTheme.label(intro, 13, GameTheme.TEXT)
+	intro_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro_lbl.max_lines_visible = 2
+	intro_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	intro_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(intro_lbl)
 	return btn
 
 
-## 选中态要一眼看出来：整张牌换成势力色描边 + 亮底。
-func _style_card(btn: Button, accent: Color) -> void:
+## 简介：技能名 + 第一条技能说明（太长就由 Label 截两行）。
+func _hero_intro(hero: Dictionary) -> String:
+	var names := ""
+	var first_desc := ""
+	for s in hero.get("skills", []):
+		var sd: Dictionary = s
+		if names != "":
+			names += " / "
+		names += String(sd.get("name", ""))
+		if first_desc == "":
+			first_desc = String(sd.get("description", ""))
+	if names == "":
+		return "暂无技能说明。"
+	return "技能：%s　%s" % [names, first_desc]
+
+
+func _hp_text(data: Dictionary) -> String:
+	var hp := int(data.get("hp", 0))
+	var max_hp := int(data.get("max_hp", hp))
+	if max_hp > hp:
+		return "%d/%d" % [hp, max_hp]
+	return str(hp)
+
+
+## 选中态要一眼看出来：整条换成金色描边 + 亮底；hover 用势力色。
+func _apply_row_style(btn: Button, accent: Color, chosen: bool) -> void:
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = GameTheme.CARD_BG
 	normal.border_color = Color(0.32, 0.32, 0.44)
 	normal.set_border_width_all(1)
 	normal.set_corner_radius_all(6)
-	normal.content_margin_left = 6
-	normal.content_margin_right = 6
-	normal.content_margin_top = 6
-	normal.content_margin_bottom = 6
+	normal.content_margin_left = 0
+	normal.content_margin_right = 0
+	normal.content_margin_top = 0
+	normal.content_margin_bottom = 0
 
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = GameTheme.PANEL
@@ -281,13 +324,23 @@ func _style_card(btn: Button, accent: Color) -> void:
 	active.border_color = GameTheme.GOLD
 	active.set_border_width_all(2)
 
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	## 选中后再把鼠标移上去，金色描边不能被 hover 色盖掉。
-	btn.add_theme_stylebox_override("hover_pressed", active)
+	btn.add_theme_stylebox_override("normal", active if chosen else normal)
+	btn.add_theme_stylebox_override("hover", active if chosen else hover)
 	btn.add_theme_stylebox_override("pressed", active)
+	btn.add_theme_stylebox_override("hover_pressed", active)
 	btn.add_theme_stylebox_override("pressed_disabled", active)
 	btn.add_theme_color_override("font_color", GameTheme.TEXT)
+	if btn.get_child_count() > 0:
+		var row := btn.get_child(0) as HBoxContainer
+		if row != null:
+			for top in row.get_children():
+				var col := top as VBoxContainer
+				if col == null:
+					continue
+				for c in col.get_children():
+					if c is Label and (c as Label).get_theme_font_size("font_size") >= 20:
+						(c as Label).add_theme_color_override("font_color",
+								GameTheme.GOLD if chosen else accent.lightened(0.42))
 
 
 func _hero_detail(hero_name: String) -> String:
@@ -302,23 +355,52 @@ func _hero_detail(hero_name: String) -> String:
 
 
 func _on_card_pressed(hero_name: String) -> void:
+	## 已选中的同一条再点一次：打开立绘详情（详情里可直接选将）。
+	if _selected == hero_name:
+		_open_detail(hero_name)
+		return
 	_selected = hero_name
 	_confirm.disabled = false
 	_hint.text = _preview_hint()
 	_sync_pressed()
 
 
+## 鼠标点在已选中的条目上时也要能弹出详情：Button 的 pressed 就够用。
+func _open_detail(hero_name: String) -> void:
+	if is_instance_valid(_detail):
+		return
+	var host: Control = _host
+	if host == null:
+		host = get_tree().current_scene as Control
+	if host == null:
+		return
+	_detail = HeroDetailOverlay.popup(host, hero_name, true)
+	_detail.picked.connect(_on_detail_picked)
+	_detail.closed.connect(func(): _detail = null)
+
+
+func _on_detail_picked(hero_name: String) -> void:
+	_selected = hero_name
+	_confirm.disabled = false
+	_hint.text = _preview_hint()
+	_sync_pressed()
+	picked.emit(hero_name)
+
+
 ## 选中态由 _selected 说了算：鼠标点的和「随机一个」选出来的得长一个样。
 func _sync_pressed() -> void:
-	if _cards_box == null:
+	if _list == null:
 		return
-	for child in _cards_box.get_children():
+	for child in _list.get_children():
 		var btn := child as Button
-		if btn != null:
-			btn.button_pressed = String(btn.get_meta("hero", "")) == _selected
+		if btn == null:
+			continue
+		var hero_name := String(btn.get_meta("hero", ""))
+		var accent: Color = btn.get_meta("accent", GameTheme.TEXT_DIM)
+		_apply_row_style(btn, accent, hero_name == _selected)
 
 
-## 还没决定时，鼠标划过哪张就先看哪张的技能；选完就不再被 hover 带走。
+## 还没决定时，鼠标划过哪条就先看哪条怎么打；选完就不再被 hover 带走。
 func _on_card_hover(hero_name: String) -> void:
 	if _selected != "":
 		return

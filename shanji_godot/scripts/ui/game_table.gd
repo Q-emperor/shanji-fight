@@ -127,6 +127,7 @@ var _table_area: Control
 var _deck_pile: CardPile
 var _discard_pile: CardPile
 var _settings_hub: SettingsHub
+var _codex_panel: CardCodex
 ## 暂停：联机读服务器的 pause_state，单机用 _local_paused 顶住机器人节拍。
 var _pause_btn: Button
 var _pause_state := {}
@@ -966,11 +967,11 @@ func _on_open_settings() -> void:
 ## 图鉴入口留在方法里：牌义并进了设置面板的那一页，旧调用点（快捷键/自检）
 ## 不用改，落到的还是同一层。
 func _on_open_codex() -> void:
-	if is_instance_valid(_settings_hub):
-		_settings_hub.show_tab(SettingsHub.TAB_CODEX)
+	## 牌义一览从设置里独立出来了，直接铺一层牌义面板；连点两下只留一层。
+	if is_instance_valid(_codex_panel):
 		return
-	_settings_hub = SettingsHub.popup(self, SettingsHub.TAB_CODEX)
-	_settings_hub.closed.connect(func(): _settings_hub = null)
+	_codex_panel = CardCodex.popup(self)
+	_codex_panel.closed.connect(func(): _codex_panel = null)
 
 
 # ---------------------------------------------------------------------------
@@ -2572,14 +2573,14 @@ func _layout_hand() -> void:
 	if n == 0 or avail <= 0:
 		return
 	var card_w := float(GameTheme.CARD_W)
-	var gap := 6.0
-	var needed := float(n) * card_w + float(n - 1) * gap
-	var step: float
-	if needed <= avail:
-		step = card_w + gap
-	else:
-		var usable := maxf(avail - card_w, 1.0)
-		step = clampf(usable / float(maxi(1, n - 1)), card_w * 0.26, card_w + gap)
+	## 默认允许相邻两张叠 18px（左牌露出 72px，牌名与左上角点数都能读清）。
+	## 牌多到放不下时才继续收间距，但每张至少露出 62% 宽度，不能影响读牌。
+	var overlap := 18.0
+	var step := card_w - overlap
+	var usable := maxf(avail - card_w, 1.0)
+	if n > 1:
+		var fit := usable / float(n - 1)
+		step = minf(step, maxf(fit, card_w * 0.62))
 	var row_w := step * float(n - 1) + card_w
 	var start := maxf(0.0, (avail - row_w) / 2.0)
 	## 左下角是牌堆/弃牌堆：牌一多、牌又变大后，整排会压到牌堆上。
@@ -2587,9 +2588,9 @@ func _layout_hand() -> void:
 	var pile_reserve := 132.0
 	if start < pile_reserve and avail > pile_reserve + card_w:
 		start = pile_reserve
-		if start + row_w > avail:
-			step = clampf((avail - start - card_w) / float(maxi(1, n - 1)),
-					card_w * 0.26, card_w + gap)
+		if start + row_w > avail and n > 1:
+			var fit2 := maxf((avail - start - card_w) / float(n - 1), card_w * 0.55)
+			step = minf(step, fit2)
 			row_w = step * float(n - 1) + card_w
 		if start + row_w > avail:
 			start = maxf(0.0, (avail - row_w) / 2.0)
@@ -2599,16 +2600,16 @@ func _layout_hand() -> void:
 	## 两翼下沉：最多 24px；整排基准线上提一点，外牌底边不出面板。
 	var edge_drop := clampf(3.4 * float(n - 1), 0.0, 24.0)
 	var base_y := maxf(2.0, (_hand_box.size.y - GameTheme.CARD_H) * 0.5 - edge_drop * 0.38)
-	## 悬停优先，其次选中：邻居按距离往两侧让开。
+	## 悬停优先，其次选中：邻居往两侧让开，让当前这张完整露出来（不被邻牌压住边）。
 	var focus_i := -1
-	var push := 14.0
+	var push := 28.0
 	for i in n:
 		var v := kids[i] as CardView
 		if v != null and v._hovered:
 			focus_i = i
 			break
 	if focus_i < 0:
-		push = 9.0
+		push = 24.0
 		for i in n:
 			var v := kids[i] as CardView
 			if v != null and v.selected:

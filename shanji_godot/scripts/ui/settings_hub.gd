@@ -1,7 +1,7 @@
 extends VBoxContainer
 class_name SettingsHub
 
-## 设置总入口：外观与音量、牌意一览都收进这一层。
+## 设置总入口：外观与音量都收进这一层；牌意一览挪去了图鉴页。
 ## 主菜单和牌桌都只留一颗「设置」，主体让给模式和牌桌本身——以前这两项
 ## 各占一颗大按钮，菜单还没开始游戏就先摆了一屏设置。
 ## 结构沿用选将/外观面板：遮罩 + CenterContainer + 面板本体，close() 收的是遮罩。
@@ -10,9 +10,7 @@ class_name SettingsHub
 signal closed
 
 const TAB_APPEARANCE := 0
-const TAB_CODEX := 1
 
-## 740 比牌义那一页的 640 宽出两侧留白；530 是两页里较高的那一页，
 ## 内容再长就在页面内部滚，面板本身不跟着长高（720 高的窗口才放得下）。
 const W := 740.0
 const CONTENT_H := 500.0
@@ -24,7 +22,7 @@ var _current := TAB_APPEARANCE
 
 
 ## 铺一层遮罩把面板摆在正中；重复调用会铺出独立的一层，调用方自己挡一下。
-## tab 决定打开时停在哪一页：牌桌上点「设置」走外观，图鉴入口直接翻到牌义。
+## 都落在外观与音量这一页。
 static func popup(host: Control, tab := TAB_APPEARANCE) -> SettingsHub:
 	var overlay := ColorRect.new()
 	overlay.name = "SettingsHubOverlay"
@@ -89,7 +87,7 @@ func _title_row() -> Control:
 	box.add_theme_constant_override("separation", 2)
 	var title := GameTheme.label("设置", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
 	box.add_child(title)
-	var hint := GameTheme.label("外观与音量、牌意一览都在这里；对局中随时可以打开。",
+	var hint := GameTheme.label("外观与音量都在这里；对局中随时可以打开。",
 			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hint)
@@ -102,11 +100,11 @@ func _title_row() -> Control:
 	return row
 
 
-## 两颗页签平分一行：选中项描金边，和外观页里的皮肤按钮同一套「选中」语义。
+## 页签：选中项描金边，和外观页里的皮肤按钮同一套「选中」语义。
 func _tab_row() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	var labels := ["外观 · 声音", "牌义一览"]
+	var labels := ["外观 · 声音"]
 	for i in labels.size():
 		var btn := GameTheme.make_button(String(labels[i]), GameTheme.PANEL,
 				GameTheme.FONT_SIZE_BODY)
@@ -118,7 +116,7 @@ func _tab_row() -> Control:
 	return row
 
 
-## 两页叠在同一块滚动区里，只露当前这一页：窗口矮的时候在面板内部滚，
+## 页面放在滚动区里：窗口矮的时候在面板内部滚，
 ## 不把整块设置面板顶出屏幕。
 func _body() -> Control:
 	var scroll := ScrollContainer.new()
@@ -131,7 +129,7 @@ func _body() -> Control:
 	box.add_theme_constant_override("separation", 8)
 	scroll.add_child(box)
 
-	## 两页都按「嵌进壳子」的方式建：不铺自己的遮罩、不画标题栏，
+	## 页面按「嵌进壳子」的方式建：不铺自己的遮罩、不画标题栏，
 	## 收口交回壳子；不然 ESC 会被里外两层各关一次。
 	var appearance := SettingsPanel.new()
 	appearance.name = "AppearancePage"
@@ -140,14 +138,6 @@ func _body() -> Control:
 	appearance.close_hook = close
 	box.add_child(appearance)
 	_pages.append(appearance)
-
-	var codex := CardCodex.new()
-	codex.name = "CodexPage"
-	codex.embedded = true
-	codex.show_title = false
-	codex.close_hook = close
-	box.add_child(codex)
-	_pages.append(codex)
 	return scroll
 
 

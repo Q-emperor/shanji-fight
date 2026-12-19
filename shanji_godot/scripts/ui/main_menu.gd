@@ -2,7 +2,7 @@ extends Control
 
 ## 主界面（大厅）：参考《极之零境》的左侧菜单 + 右侧立绘风格，分页独立绘制。
 ## 页面层级：大厅 → 大模式 → 单机/联机 → 单机小模式（或联机大厅）。
-## 其余入口：角色图鉴 / 事件（留空）/ 山鸡往事（留空）/ 个人档案（单机战绩）/ 立绘欣赏。
+## 其余入口：图鉴（角色图鉴 / 牌意一览 / 事件合一）/ 山鸡往事（留空）/ 个人档案（单机战绩）。
 ## 背景用一张图（Backdrop），不再分白天/夜晚，也没有左下角切换按钮。
 
 const GAME_TABLE_SCENE := "res://scenes/ui/game_table.tscn"
@@ -14,8 +14,6 @@ const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
 ## 左侧栏宽度 = 屏幕宽度 × 黄金分割的一半（0.618 / 2 ≈ 0.309）。
 ## 左菜单列和立绘左缘都读这一个数。
 const LEFT_FRAC := 0.30901699437494745
-## 大厅主页换人时全息卡左右滚动的时长（秒）。
-const HOME_SLIDE_SEC := 0.45
 
 ## 单人小模式表（规则与引擎一致；key 与服务器/桌面共用）。
 const MODES := [
@@ -66,12 +64,13 @@ var _bot_dropdown: OptionButton
 var _lobby: Node
 var _draft: HeroDraft
 var _settings: SettingsHub
+var _detail_overlay: HeroDetailOverlay
 var _enter_btn: Button
 var _top_buttons: HBoxContainer
 
 var _home: Control
-var _home_stage: Control
-var _home_art: HoloCard
+var _home_avatar: PlayerAvatar
+var _brand_name: Label
 var _page_layer: Control
 var _page: Control
 var _page_kind := ""
@@ -84,13 +83,6 @@ var _codex_detail: VBoxContainer
 var _profile_box: VBoxContainer
 
 var _gallery: Array = []
-var _art_gallery: Array = []
-var _art_index := 0
-var _home_voice_hero: Label
-var _home_voice_line: Label
-var _art_page_stage: Control
-var _art_page_art: HoloCard
-var _art_page_voice_hero: Label
 
 
 func _ready() -> void:
@@ -101,11 +93,6 @@ func _ready() -> void:
 	_gallery = _sorted_heroes()
 	if _gallery.is_empty():
 		_gallery = [""]
-	## 客厅右侧立绘只轮换已实装的角色（未完成的先留在图鉴里）。
-	var art_names: Array = HeroData.selectable_names()
-	_art_gallery = _sorted_names(art_names)
-	if _art_gallery.is_empty():
-		_art_gallery = _gallery.duplicate()
 	_build_background()
 	_build_home()
 	_top_buttons = _build_top_buttons()
@@ -177,27 +164,7 @@ func _build_home() -> void:
 	_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_home)
 
-	## 右侧全息 3D 卡（与立绘欣赏同款）；换人时新旧两张卡左右滚动切换。
-	_home_stage = Control.new()
-	_home_stage.name = "HomeStage"
-	_home_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_home_stage.anchor_left = LEFT_FRAC
-	_home_stage.offset_left = 16.0
-	_home_stage.offset_top = 40.0
-	_home_stage.offset_right = -24.0
-	_home_stage.offset_bottom = -44.0
-	_home_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_home_stage.clip_contents = true
-	_home.add_child(_home_stage)
-	_home_stage.resized.connect(_sync_home_cards)
-	_home_art = HoloCard.new()
-	_home_art.name = "HomeArt"
-	_home_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_home_stage.add_child(_home_art)
-	_sync_home_cards()
-	_home_art.set_hero(String(_art_gallery[_art_index]))
-
-	## 左列：标题 → 破局者 → 菜单 → 底部
+	## 左列：头像+玩家名 → 菜单 → 底部
 	var margin := MarginContainer.new()
 	margin.anchor_left = 0.0
 	margin.anchor_right = LEFT_FRAC
@@ -214,29 +181,28 @@ func _build_home() -> void:
 	col.add_theme_constant_override("separation", 0)
 	margin.add_child(col)
 
-	## 标题：既有 logo 图标 + 「山鸡杀」
+	## 标题：玩家头像（点一下可换）+ 玩家名称
 	var brand := HBoxContainer.new()
 	brand.add_theme_constant_override("separation", 14)
 	col.add_child(brand)
-	var icon := TextureRect.new()
-	icon.custom_minimum_size = Vector2(48, 48)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var icon_tex := load("res://assets/icon.svg") as Texture2D
-	if icon_tex != null:
-		icon.texture = icon_tex
-	brand.add_child(icon)
+	_home_avatar = PlayerAvatar.new()
+	_home_avatar.name = "HomeAvatar"
+	_home_avatar.custom_minimum_size = Vector2(52, 52)
+	_home_avatar.enable_click()
+	_home_avatar.tooltip_text = "点击更换头像"
+	_home_avatar.clicked.connect(_open_avatar_picker)
+	brand.add_child(_home_avatar)
 	var brand_col := VBoxContainer.new()
 	brand_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	brand_col.add_theme_constant_override("separation", 0)
 	brand.add_child(brand_col)
 	var title := Label.new()
-	title.text = "山鸡杀"
-	title.add_theme_font_size_override("font_size", 36)
+	title.name = "BrandName"
+	title.text = Profile.player_name
+	title.add_theme_font_size_override("font_size", 34)
 	title.add_theme_color_override("font_color", Color("#f2f5f9"))
 	brand_col.add_child(title)
-	## 副标题：破局者 + ID（原先单独一行，现在收在「山鸡杀」下面）
+	_brand_name = title
 	var title_en := Label.new()
 	title_en.name = "BrandSubtitle"
 	title_en.text = "破局者  ·  ID. 0001"
@@ -246,9 +212,8 @@ func _build_home() -> void:
 
 	col.add_child(_hline(18.0, 20.0))
 
-	## 菜单：角色图鉴 / 事件 / 山鸡往事 / 个人档案
-	col.add_child(_menu_row("codex", "角色图鉴", "PERSONNEL", func(): _open_heroes_page(), "MenuCodex"))
-	col.add_child(_menu_row("events", "事件", "FIELD GUIDE", func(): _open_events_page(), "MenuEvents"))
+	## 菜单：图鉴（角色图鉴/牌意一览/事件合一）/ 山鸡往事 / 个人档案
+	col.add_child(_menu_row("codex", "图鉴", "CODEX", func(): _open_codex_hub(), "MenuCodex"))
 	col.add_child(_menu_row("history", "山鸡往事", "CHRONICLE", func(): _open_history_page(), "MenuHistory"))
 	col.add_child(_menu_row("profile", "个人档案", "PROFILE", func(): _open_profile_page(), "MenuProfile"))
 
@@ -256,55 +221,8 @@ func _build_home() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
 
-	## 左下角：角色名 + 左右切换 + 台词（台词还没做，先写「滚木」）
-	var voice_row := HBoxContainer.new()
-	voice_row.name = "VoiceRow"
-	voice_row.add_theme_constant_override("separation", 10)
-	col.add_child(voice_row)
-	var note := Label.new()
-	note.text = "♪"
-	note.add_theme_font_size_override("font_size", 18)
-	note.add_theme_color_override("font_color", CYAN)
-	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	voice_row.add_child(note)
-	var hero_lbl := Label.new()
-	hero_lbl.name = "VoiceHero"
-	hero_lbl.text = String(_art_gallery[_art_index])
-	hero_lbl.add_theme_font_size_override("font_size", 18)
-	hero_lbl.add_theme_color_override("font_color", TEXT)
-	hero_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_home_voice_hero = hero_lbl
-	voice_row.add_child(hero_lbl)
-	var row_grow := Control.new()
-	row_grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	voice_row.add_child(row_grow)
-	voice_row.add_child(_art_step_button("‹", -1, "ArtPrevButton", "上一位角色"))
-	voice_row.add_child(_art_step_button("›", 1, "ArtNextButton", "下一位角色"))
-
-	var line_row := HBoxContainer.new()
-	line_row.name = "VoiceLineRow"
-	line_row.add_theme_constant_override("separation", 8)
-	col.add_child(line_row)
-	var q_icon := Label.new()
-	q_icon.text = "❯"
-	q_icon.add_theme_font_size_override("font_size", 12)
-	q_icon.add_theme_color_override("font_color", ORANGE)
-	q_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	line_row.add_child(q_icon)
-	var quote := Label.new()
-	quote.name = "VoiceLine"
-	quote.text = "滚木"
-	quote.add_theme_font_size_override("font_size", 14)
-	quote.add_theme_color_override("font_color", Color(0.86, 0.90, 0.96, 0.92))
-	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	quote.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_home_voice_line = quote
-	line_row.add_child(quote)
-
-	col.add_child(_spacer(12))
-
 	var hint := Label.new()
-	hint.text = "ENTER 进入对战  ·  1 图鉴  2 事件  3 往事  4 档案  ·  H 立绘欣赏"
+	hint.text = "ENTER 进入对战  ·  1 图鉴  2 往事  3 档案"
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.65))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -318,138 +236,29 @@ func _build_home() -> void:
 	col.add_child(quit)
 
 
-func _step_art(delta: int) -> void:
-	_art_index = wrapi(_art_index + delta, 0, _art_gallery.size())
-	_refresh_art_view(delta)
-
-
-## 左下角左右切换按钮：text 是箭头，delta=-1 上一位 / +1 下一位。
-func _art_step_button(text: String, delta: int, node_name: String, tip: String) -> Button:
-	var btn := _ghost_button(text, func(): _step_art(delta), 16)
-	btn.name = node_name
-	btn.custom_minimum_size = Vector2(34, 30)
-	btn.tooltip_text = tip
-	return btn
-
-
-## 让 HomeStage 里的全息卡铺满舞台；舞台尺寸变化时同步。
-func _sync_home_cards() -> void:
-	if _home_stage == null or not is_instance_valid(_home_stage):
-		return
-	for child in _home_stage.get_children():
-		if child is HoloCard:
-			(child as HoloCard).size = _home_stage.size
-
-
-## 让立绘欣赏页舞台里的全息卡铺满舞台；舞台尺寸变化时同步。
-func _sync_art_page_cards() -> void:
-	if _art_page_stage == null or not is_instance_valid(_art_page_stage):
-		return
-	for child in _art_page_stage.get_children():
-		if child is HoloCard:
-			(child as HoloCard).size = _art_page_stage.size
-
-
-## 收尾（或中断）舞台上的滚动：杀掉 tween，清掉其余卡，把当前卡归位并改名。
-## 舞台 meta 里没有当前卡时（第一次切换）用 fallback 指向的卡，不能把它一起清掉。
-func _settle_stage_slide(stage: Control, base_name: String, kill_tween: bool, fallback: HoloCard = null) -> HoloCard:
-	if stage == null or not is_instance_valid(stage):
-		return null
-	if stage.has_meta("slide_tween"):
-		var tw = stage.get_meta("slide_tween")
-		if kill_tween and tw is Tween and (tw as Tween).is_valid():
-			(tw as Tween).kill()
-		stage.remove_meta("slide_tween")
-	var live: HoloCard = null
-	if stage.has_meta("slide_card"):
-		var m = stage.get_meta("slide_card")
-		if m != null and is_instance_valid(m):
-			live = m as HoloCard
-	if live == null and fallback != null and is_instance_valid(fallback):
-		live = fallback
-	for child in stage.get_children():
-		if child is HoloCard and child != live:
-			child.queue_free()
-	if live != null:
-		live.position = Vector2.ZERO
-		live.name = base_name
-		stage.set_meta("slide_card", live)
-	return live
-
-
-## 通用：在裁剪舞台里把当前卡向 dir 的反方向滚出，新角色卡从 dir 一侧滚入（dir=+1 下一位，从右侧进）。
-## 返回新卡；舞台用 meta 记录滚动中的 tween 与当前卡，结束后旧卡释放、新卡归位并改名 base_name。
-func _slide_stage_card(stage: Control, current: HoloCard, hero: String, dir: int, base_name: String) -> HoloCard:
-	if stage == null or not is_instance_valid(stage):
-		return current
-	var live := _settle_stage_slide(stage, base_name, true, current)
-	if live == null or not is_instance_valid(live):
-		return current
-	var step := float(dir)
-	if step == 0.0:
-		step = 1.0
-	var w := maxf(stage.size.x, 1.0)
-	var incoming := HoloCard.new()
-	incoming.name = base_name + "Next"
-	incoming.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	incoming.size = stage.size
-	incoming.position = Vector2(step * w, 0.0)
-	stage.add_child(incoming)
-	incoming.set_hero(hero)
-	live.position = Vector2.ZERO
-	live.name = base_name + "Out"
-	stage.set_meta("slide_card", incoming)
-
-	var tw := stage.create_tween()
-	tw.set_parallel(true)
-	tw.set_trans(Tween.TRANS_CUBIC)
-	tw.set_ease(Tween.EASE_OUT)
-	tw.tween_property(live, "position:x", -step * w, HOME_SLIDE_SEC)
-	tw.tween_property(incoming, "position:x", 0.0, HOME_SLIDE_SEC)
-	tw.chain().tween_callback(func(): _settle_stage_slide(stage, base_name, false))
-	stage.set_meta("slide_tween", tw)
-	return incoming
-
-
-func _refresh_art_view(dir: int = 0) -> void:
-	var hero := String(_art_gallery[_art_index])
-	if _home_art != null and is_instance_valid(_home_art):
-		if dir != 0 and _home_stage != null and is_instance_valid(_home_stage):
-			_home_art = _slide_stage_card(_home_stage, _home_art, hero, dir, "HomeArt")
-		else:
-			_home_art.set_hero(hero)
-	if _home_voice_hero != null and is_instance_valid(_home_voice_hero):
-		_home_voice_hero.text = hero
-	if _art_page_art != null and is_instance_valid(_art_page_art):
-		if dir != 0 and _art_page_stage != null and is_instance_valid(_art_page_stage):
-			_art_page_art = _slide_stage_card(_art_page_stage, _art_page_art, hero, dir, "ArtHoloCard")
-		else:
-			_art_page_art.set_hero(hero)
-	if _art_page_voice_hero != null and is_instance_valid(_art_page_voice_hero):
-		_art_page_voice_hero.text = hero
+## 点左上角头像：弹头像选择器；选了会在 Profile 里落盘。
+func _open_avatar_picker() -> void:
+	Sfx.play("keypress")
+	var picker := AvatarPicker.popup(self)
+	picker.closed.connect(func(): pass)
 
 
 func _build_top_buttons() -> HBoxContainer:
-	## 右上角：立绘欣赏 + 设置（设置里还有外观/声音、牌义一览两页签）。
+	## 右上角只剩「设置」（立绘欣赏去掉了，立绘在角色图鉴里点开看）。
 	var box := HBoxContainer.new()
 	box.name = "TopButtons"
 	box.add_theme_constant_override("separation", 10)
 	box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	box.offset_left = -320.0
+	box.offset_left = -140.0
 	box.offset_top = 20.0
 	box.offset_right = -28.0
 	box.offset_bottom = 58.0
 	add_child(box)
 
-	var art_btn := _ghost_button("立绘欣赏", func(): _open_art_page())
-	art_btn.name = "ArtButton"
-	art_btn.tooltip_text = "全屏看当前角色的立绘"
-	art_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(art_btn)
-
 	var set_btn := _ghost_button("设置", func(): _on_open_settings())
 	set_btn.name = "MenuSettingsButton"
-	set_btn.tooltip_text = "外观与声音、牌意一览"
+	set_btn.tooltip_text = "外观与声音"
+	set_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	set_btn.custom_minimum_size = Vector2(92, 38)
 	box.add_child(set_btn)
 	return box
@@ -711,9 +520,6 @@ func _clear_page() -> void:
 	_codex_detail = null
 	_profile_box = null
 	_bot_dropdown = null
-	_art_page_stage = null
-	_art_page_art = null
-	_art_page_voice_hero = null
 	_page_kind = ""
 	_page_back = Callable()
 	_page = null
@@ -958,140 +764,119 @@ func _refresh_mode_boxes() -> void:
 		_single_mode_desc.text = _mode_hint_text()
 
 
-func _open_heroes_page() -> void:
-	var body := _make_page("heroes", "角色图鉴", "PERSONNEL", "大厅", _close_page)
-	var row := HBoxContainer.new()
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 24)
-	body.add_child(row)
+## 图鉴入口页：三张闪光牌（角色图鉴 / 牌意一览 / 事件）。
+func _open_codex_hub() -> void:
+	var body := _make_page("codex", "图鉴", "CODEX", "大厅", _close_page)
+	var hub := CodexHub.new()
+	hub.name = "CodexHub"
+	body.add_child(hub)
+	hub.chosen.connect(_on_codex_chosen)
 
+
+func _on_codex_chosen(kind: String) -> void:
+	match kind:
+		"heroes":
+			_open_heroes_page(true)
+		"cards":
+			_open_cards_page()
+		"events":
+			_open_events_page(true)
+
+
+## 角色图鉴：一格格正方形头像（头部附近裁切），点开看全息立绘 + 详细信息。
+func _open_heroes_page(from_hub := true) -> void:
+	var body := _make_page("heroes", "角色图鉴", "PERSONNEL",
+			"图鉴" if from_hub else "大厅",
+			_open_codex_hub if from_hub else _close_page)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(370, 0)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	row.add_child(scroll)
-	var list := VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 8)
-	scroll.add_child(list)
+	body.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.name = "CodexGrid"
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.columns = 8
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	scroll.add_child(grid)
 	for hero in _gallery:
-		var btn := Button.new()
-		btn.text = ""
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(0, 58)
-		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		btn.add_theme_stylebox_override("normal", _panel_box(false))
-		btn.add_theme_stylebox_override("hover", _panel_box(false, true))
-		btn.add_theme_stylebox_override("pressed", _panel_box(true))
-		GameTheme.attach_click_fx(btn)
-		btn.pressed.connect(func():
-			Sfx.play("keypress")
-			_select_codex_hero(String(hero)))
-		var h := HBoxContainer.new()
-		h.set_anchors_preset(Control.PRESET_FULL_RECT)
-		h.offset_left = 14.0
-		## 列表滚动条会盖住右沿 12px，信息列多留一点，别让「体力 3」被切掉。
-		h.offset_right = 28.0
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		btn.add_child(h)
-		var data := HeroData.get_hero(String(hero))
-		var nm := Label.new()
-		## 名字和势力/体力并到一行写，列宽不够时自动省略，不会再被滚动条切掉。
-		var hp_txt := _hp_text(data)
-		var done_txt := "" if HeroData.is_implemented(String(hero)) else " · 未完成"
-		nm.text = "%s   %s · 体力 %s%s" % [String(hero),
-				str(data.get("kingdom", "")), hp_txt, done_txt]
-		nm.add_theme_font_size_override("font_size", 16)
-		nm.add_theme_color_override("font_color", TEXT)
-		nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		nm.clip_text = true
-		h.add_child(nm)
-		list.add_child(btn)
-		_codex_buttons[String(hero)] = btn
-
-	var detail_scroll := ScrollContainer.new()
-	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	row.add_child(detail_scroll)
-	_codex_detail = VBoxContainer.new()
-	_codex_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_codex_detail.add_theme_constant_override("separation", 14)
-	detail_scroll.add_child(_codex_detail)
-	if not _gallery.is_empty():
-		_select_codex_hero(String(_gallery[0]))
+		var tile := _codex_hero_tile(String(hero))
+		grid.add_child(tile)
+		_codex_buttons[String(hero)] = tile
 
 
-func _select_codex_hero(hero: String) -> void:
-	for key in _codex_buttons.keys():
-		var b: Button = _codex_buttons[key]
-		if b != null:
-			b.add_theme_stylebox_override("normal", _panel_box(key == hero))
-			b.add_theme_stylebox_override("hover", _panel_box(key == hero, true))
-			b.add_theme_stylebox_override("pressed", _panel_box(true))
-	if _codex_detail == null:
+func _codex_hero_tile(hero_name: String) -> Button:
+	var data := HeroData.get_hero(hero_name)
+	var kingdom := String(data.get("kingdom", ""))
+	var kcol: Color = GameTheme.KINGDOM_COLOR.get(kingdom, GameTheme.TEXT_DIM)
+	var btn := GameTheme.make_button("", GameTheme.CARD_BG, GameTheme.FONT_SIZE_BODY, 6)
+	btn.name = "CodexHeroTile"
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(132, 182)
+	btn.tooltip_text = "%s · %s" % [kingdom, hero_name]
+	btn.set_meta("hero", hero_name)
+	GameTheme.attach_click_fx(btn)
+	btn.pressed.connect(func():
+		Sfx.play("keypress")
+		_open_hero_detail(hero_name))
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.offset_left = 8.0
+	col.offset_right = 8.0
+	col.offset_top = 8.0
+	col.offset_bottom = 6.0
+	col.add_theme_constant_override("separation", 4)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(col)
+	var art := HeroPortrait.try_make(hero_name, 116.0, 116.0, PlayerAvatar.HERO_FOCUS)
+	if art != null:
+		art.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		col.add_child(art)
+	var nm := GameTheme.label(hero_name, 15, kcol.lightened(0.42))
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.clip_text = true
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(nm)
+	var hp_txt := _hp_text(data)
+	var done_txt := "" if HeroData.is_implemented(hero_name) else " · 未完成"
+	var meta := GameTheme.label("%s · 体力 %s%s" % [kingdom, hp_txt, done_txt],
+			11, GameTheme.TEXT_DIM)
+	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	meta.clip_text = true
+	meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(meta)
+	return btn
+
+
+## 打开武将详情浮层（全息立绘 + 技能）。同一时间只留一层。
+func _open_hero_detail(hero_name: String, can_pick := false, on_pick := Callable()) -> void:
+	if is_instance_valid(_detail_overlay):
 		return
-	for c in _codex_detail.get_children():
-		c.queue_free()
-	var data := HeroData.get_hero(hero)
-	if data.is_empty():
-		return
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 20)
-	_codex_detail.add_child(head)
-	var portrait := TextureRect.new()
-	portrait.custom_minimum_size = Vector2(190, 254)
-	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	var skins: Array = data.get("skins", [])
-	if not skins.is_empty():
-		portrait.texture = load(String(skins[0].get("texture", ""))) as Texture2D
-	head.add_child(portrait)
-	var head_col := VBoxContainer.new()
-	head_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head_col.add_theme_constant_override("separation", 4)
-	head.add_child(head_col)
-	var nm := Label.new()
-	nm.text = hero
-	nm.add_theme_font_size_override("font_size", 30)
-	nm.add_theme_color_override("font_color", GOLD)
-	head_col.add_child(nm)
-	var meta := Label.new()
-	meta.text = "%s · 体力 %s%s" % [str(data.get("kingdom", "")), _hp_text(data),
-			"" if HeroData.is_implemented(hero) else " · 未完成（暂不可上场）"]
-	meta.add_theme_font_size_override("font_size", 15)
-	meta.add_theme_color_override("font_color", TEXT_DIM)
-	head_col.add_child(meta)
-	var quote := Label.new()
-	quote.text = str(data.get("title", ""))
-	quote.add_theme_font_size_override("font_size", 14)
-	quote.add_theme_color_override("font_color", Color(0.75, 0.82, 0.88, 0.8))
-	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	head_col.add_child(quote)
-
-	var skills: Array = data.get("skills", [])
-	for sk in skills:
-		var skill_row := VBoxContainer.new()
-		skill_row.add_theme_constant_override("separation", 2)
-		_codex_detail.add_child(skill_row)
-		var sk_name := Label.new()
-		var kind_txt := "被动" if bool(sk.get("is_passive", false)) else "主动"
-		sk_name.text = "【%s】%s" % [str(sk.get("name", "")), kind_txt]
-		sk_name.add_theme_font_size_override("font_size", 18)
-		sk_name.add_theme_color_override("font_color", CYAN)
-		skill_row.add_child(sk_name)
-		var sk_desc := Label.new()
-		sk_desc.text = str(sk.get("description", ""))
-		sk_desc.add_theme_font_size_override("font_size", 15)
-		sk_desc.add_theme_color_override("font_color", TEXT)
-		sk_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		skill_row.add_child(sk_desc)
+	_detail_overlay = HeroDetailOverlay.popup(self, hero_name, can_pick)
+	_detail_overlay.closed.connect(func(): _detail_overlay = null)
+	if can_pick and on_pick.is_valid():
+		_detail_overlay.picked.connect(on_pick)
 
 
-func _open_events_page() -> void:
-	var body := _make_page("events", "事件", "FIELD GUIDE", "大厅", _close_page)
+## 牌意一览页：复用牌义面板，嵌进图鉴页里。
+func _open_cards_page() -> void:
+	var body := _make_page("cards", "牌意一览", "CARD GUIDE",
+			"图鉴", _open_codex_hub)
+	var codex := CardCodex.new()
+	codex.name = "PageCardCodex"
+	codex.embedded = true
+	codex.show_title = false
+	codex.close_hook = _on_page_back
+	body.add_child(codex)
+
+
+func _open_events_page(from_hub := false) -> void:
+	var body := _make_page("events", "事件", "FIELD GUIDE",
+			"图鉴" if from_hub else "大厅",
+			_open_codex_hub if from_hub else _close_page)
 	body.add_child(_empty_state("事件系统筹备中", "这里以后会放各种事件——先留空。"))
 
 
@@ -1142,23 +927,32 @@ func _open_profile_page() -> void:
 	left.add_child(badge)
 	var bcol := VBoxContainer.new()
 	bcol.alignment = BoxContainer.ALIGNMENT_CENTER
-	bcol.add_theme_constant_override("separation", 2)
+	bcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bcol.add_theme_constant_override("separation", 4)
 	badge.add_child(bcol)
+	var badge_avatar := PlayerAvatar.new()
+	badge_avatar.name = "ProfileAvatar"
+	badge_avatar.custom_minimum_size = Vector2(132, 132)
+	badge_avatar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	badge_avatar.enable_click()
+	badge_avatar.tooltip_text = "点击更换头像"
+	badge_avatar.clicked.connect(_open_avatar_picker)
+	bcol.add_child(badge_avatar)
 	var b1 := Label.new()
 	b1.text = "破局者"
-	b1.add_theme_font_size_override("font_size", 18)
+	b1.add_theme_font_size_override("font_size", 14)
 	b1.add_theme_color_override("font_color", ORANGE)
 	b1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bcol.add_child(b1)
 	var b2 := Label.new()
 	b2.text = Profile.player_name
-	b2.add_theme_font_size_override("font_size", 26)
+	b2.add_theme_font_size_override("font_size", 18)
 	b2.add_theme_color_override("font_color", TEXT)
 	b2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bcol.add_child(b2)
 	var b3 := Label.new()
 	b3.text = "ID. 0001"
-	b3.add_theme_font_size_override("font_size", 12)
+	b3.add_theme_font_size_override("font_size", 11)
 	b3.add_theme_color_override("font_color", TEXT_DIM)
 	b3.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bcol.add_child(b3)
@@ -1284,90 +1078,6 @@ func _stat_block(caption: String, value: String, value_size: int = 30) -> VBoxCo
 	val.add_theme_color_override("font_color", GOLD)
 	box.add_child(val)
 	return box
-
-
-func _open_art_page() -> void:
-	var body := _make_page("art", "立绘欣赏", "GALLERY", "大厅", _close_page)
-	var holder := Control.new()
-	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_child(holder)
-	## 裁剪舞台：换人时新旧卡在这里左右滚动。
-	var stage := Control.new()
-	stage.name = "ArtStage"
-	stage.set_anchors_preset(Control.PRESET_FULL_RECT)
-	stage.offset_top = -4.0
-	stage.offset_bottom = -10.0
-	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stage.clip_contents = true
-	holder.add_child(stage)
-	_art_page_stage = stage
-	stage.resized.connect(_sync_art_page_cards)
-	var art := HoloCard.new()
-	art.name = "ArtHoloCard"
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stage.add_child(art)
-	art.set_hero(String(_art_gallery[_art_index]))
-	_art_page_art = art
-	_sync_art_page_cards()
-
-	## 左下角：角色名 + 左右切换 + 台词（和主页同一套）
-	var voice_row := HBoxContainer.new()
-	voice_row.name = "ArtVoiceRow"
-	voice_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	voice_row.offset_left = 12.0
-	voice_row.offset_top = -92.0
-	voice_row.offset_right = 560.0
-	voice_row.offset_bottom = -58.0
-	voice_row.add_theme_constant_override("separation", 12)
-	holder.add_child(voice_row)
-	var note := Label.new()
-	note.text = "♪"
-	note.add_theme_font_size_override("font_size", 20)
-	note.add_theme_color_override("font_color", CYAN)
-	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	voice_row.add_child(note)
-	var hero_lbl := Label.new()
-	hero_lbl.name = "VoiceHero"
-	hero_lbl.text = String(_art_gallery[_art_index])
-	hero_lbl.add_theme_font_size_override("font_size", 22)
-	hero_lbl.add_theme_color_override("font_color", TEXT)
-	hero_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_art_page_voice_hero = hero_lbl
-	voice_row.add_child(hero_lbl)
-	voice_row.add_child(_art_step_button("‹", -1, "ArtPrevButton", "上一位角色"))
-	voice_row.add_child(_art_step_button("›", 1, "ArtNextButton", "下一位角色"))
-
-	var line_row := HBoxContainer.new()
-	line_row.name = "VoiceLineRow"
-	line_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	line_row.offset_left = 12.0
-	line_row.offset_top = -48.0
-	line_row.offset_right = 720.0
-	line_row.offset_bottom = -18.0
-	line_row.add_theme_constant_override("separation", 8)
-	holder.add_child(line_row)
-	var q_icon := Label.new()
-	q_icon.text = "❯"
-	q_icon.add_theme_font_size_override("font_size", 13)
-	q_icon.add_theme_color_override("font_color", ORANGE)
-	q_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	line_row.add_child(q_icon)
-	var quote := Label.new()
-	quote.name = "VoiceLine"
-	quote.text = "滚木"
-	quote.add_theme_font_size_override("font_size", 16)
-	quote.add_theme_color_override("font_color", Color(0.86, 0.90, 0.96, 0.92))
-	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	quote.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line_row.add_child(quote)
-
-	var foot := Label.new()
-	foot.text = "← → 切换角色   ·   ESC 返回"
-	foot.add_theme_font_size_override("font_size", 12)
-	foot.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.7))
-	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_child(foot)
 
 
 # ---------------------------------------------------------------------------
@@ -1551,6 +1261,8 @@ func _on_open_settings() -> void:
 
 func _on_profile_changed() -> void:
 	_player_name = Profile.player_name
+	if _brand_name != null and is_instance_valid(_brand_name):
+		_brand_name.text = _player_name
 	if _page_kind == "profile":
 		_open_profile_page()
 
@@ -1598,12 +1310,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			Sfx.play("keypress")
 			_on_page_back()
 			accept_event()
-		elif _page_kind == "art" and event.keycode == KEY_LEFT:
-			Sfx.play("keypress")
-			_step_art(-1)
-		elif _page_kind == "art" and event.keycode == KEY_RIGHT:
-			Sfx.play("keypress")
-			_step_art(1)
 		return
 	if not visible:
 		return
@@ -1613,19 +1319,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_open_grand_page()
 		KEY_1:
 			Sfx.play("keypress")
-			_open_heroes_page()
+			_open_codex_hub()
 		KEY_2:
 			Sfx.play("keypress")
-			_open_events_page()
+			_open_history_page()
 		KEY_3:
 			Sfx.play("keypress")
-			_open_history_page()
-		KEY_4:
-			Sfx.play("keypress")
 			_open_profile_page()
-		KEY_H:
-			Sfx.play("keypress")
-			_open_art_page()
 
 
 # ---------------------------------------------------------------------------
@@ -1678,27 +1378,32 @@ func _maybe_shot() -> void:
 		"single":
 			_open_platform_page()
 			_open_single_page()
+		"codex":
+			_open_codex_hub()
 		"heroes":
-			_open_heroes_page()
+			_open_heroes_page(true)
+		"cards":
+			_open_cards_page()
 		"events":
-			_open_events_page()
+			_open_events_page(true)
 		"history":
 			_open_history_page()
 		"profile":
 			_open_profile_page()
-		"art":
-			_open_art_page()
-	if args.has("--page-index"):
-		_art_index = clampi(_int_arg(args, "--page-index", 0), 0, _art_gallery.size() - 1)
-		if page == "art":
-			_open_art_page()
-	if page == "art" and args.has("--tilt") and _art_page_art != null:
-		var parts := _str_arg(args, "--tilt", "0,0").split(",")
-		var ty := float(parts[0]) if parts.size() > 0 and parts[0].is_valid_float() else 0.0
-		var tp := float(parts[1]) if parts.size() > 1 and parts[1].is_valid_float() else 0.0
-		_art_page_art.set_forced_pose(ty, tp)
+	if args.has("--detail"):
+		_open_hero_detail(_str_arg(args, "--detail", "刘备"))
+		if args.has("--tilt") and is_instance_valid(_detail_overlay) and _detail_overlay.get("_card") != null:
+			var parts := _str_arg(args, "--tilt", "0,0").split(",")
+			var ty := float(parts[0]) if parts.size() > 0 and parts[0].is_valid_float() else 0.0
+			var tp := float(parts[1]) if parts.size() > 1 and parts[1].is_valid_float() else 0.0
+			(_detail_overlay.get("_card") as HoloCard).set_forced_pose(ty, tp)
+	if args.has("--avatar-picker"):
+		_open_avatar_picker()
 	if args.has("--draft"):
 		_show_hero_draft()
+		if args.has("--detail"):
+			if is_instance_valid(_draft):
+				_draft.call("_open_detail", _str_arg(args, "--detail", "刘备"))
 	if args.has("--settings"):
 		_on_open_settings()
 		if args.has("--tab") and is_instance_valid(_settings):

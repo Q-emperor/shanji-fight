@@ -32,6 +32,15 @@ func _draw() -> void:
 			draw_rect(r, color, false, w)
 			draw_arc(_p(0.5, 0.40), size.x * 0.10, 0, TAU, 24, color, w)
 			draw_arc(_p(0.5, 0.78), size.x * 0.22, PI, TAU, 24, color, w)
+		"cards":
+			## 叠放的两张牌 + 牌面横线：牌意一览
+			var back_card := Rect2(_p(0.30, 0.12), Vector2(size.x * 0.48, size.y * 0.64))
+			draw_rect(back_card, color, false, w)
+			var front := Rect2(_p(0.14, 0.24), Vector2(size.x * 0.48, size.y * 0.64))
+			draw_rect(front, color, false, w)
+			draw_line(_p(0.24, 0.44), _p(0.52, 0.44), color, w)
+			draw_line(_p(0.24, 0.58), _p(0.52, 0.58), color, w)
+			draw_line(_p(0.24, 0.72), _p(0.42, 0.72), color, w)
 		"events":
 			## 四角星：事件 / 奇遇
 			var pts: Array[Vector2] = [

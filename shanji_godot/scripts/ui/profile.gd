@@ -10,6 +10,10 @@ signal profile_changed
 
 const PATH := "user://profile.cfg"
 const SECTION := "profile"
+## 玩家头像：内置头像取武将头像（头部附近的正方形裁切），也可自定义一张图片。
+## 自定义图片落盘成 PNG，只保留最近一次选择。
+const AVATAR_CUSTOM_PATH := "user://avatar_custom.png"
+const DEFAULT_AVATAR_HERO := "刘备"
 const MODE_ORDER := ["identity", "team_open", "team_hidden", "brawl"]
 const MODE_LABELS := {
 	"identity": "身份局",
@@ -20,6 +24,8 @@ const MODE_LABELS := {
 const ROLE_ORDER := ["主公", "忠臣", "反贼", "内奸"]
 
 var player_name := "玩家"
+var avatar_hero := DEFAULT_AVATAR_HERO
+var avatar_custom := false
 var _modes: Dictionary = {}
 
 
@@ -34,6 +40,12 @@ func load_profile() -> void:
 		player_name = str(cfg.get_value(SECTION, "player_name", player_name))
 		if player_name.strip_edges() == "":
 			player_name = "玩家"
+		avatar_hero = str(cfg.get_value(SECTION, "avatar_hero", avatar_hero))
+		avatar_custom = bool(cfg.get_value(SECTION, "avatar_custom", avatar_custom))
+		if HeroData.get_hero(avatar_hero).is_empty():
+			avatar_hero = DEFAULT_AVATAR_HERO
+		if avatar_custom and not FileAccess.file_exists(AVATAR_CUSTOM_PATH):
+			avatar_custom = false
 		for key in MODE_ORDER:
 			_modes[key] = _read_mode(cfg, key)
 	for key in MODE_ORDER:
@@ -44,6 +56,8 @@ func load_profile() -> void:
 func save_profile() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value(SECTION, "player_name", player_name)
+	cfg.set_value(SECTION, "avatar_hero", avatar_hero)
+	cfg.set_value(SECTION, "avatar_custom", avatar_custom)
 	for key in MODE_ORDER:
 		var m: Dictionary = _modes.get(key, _empty_mode())
 		var sec := "mode_" + String(key)
@@ -68,6 +82,34 @@ func set_player_name(new_name: String) -> void:
 	player_name = clean
 	save_profile()
 	profile_changed.emit()
+
+
+## 选内置武将头像：传空名/未知名直接忽略；选完清掉自定义头像开关。
+func set_avatar_hero(hero: String) -> void:
+	if hero == "" or HeroData.get_hero(hero).is_empty():
+		return
+	if avatar_hero == hero and not avatar_custom:
+		return
+	avatar_hero = hero
+	avatar_custom = false
+	save_profile()
+	profile_changed.emit()
+
+
+## 选自定义头像图片：统一转成 PNG 存进 user://，返回是否写盘成功。
+func set_avatar_image(image: Image) -> bool:
+	if image == null or image.is_empty():
+		return false
+	var img := image.duplicate() as Image
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	if img.save_png(AVATAR_CUSTOM_PATH) != OK:
+		return false
+	avatar_custom = true
+	save_profile()
+	profile_changed.emit()
+	return true
 
 
 func _empty_mode() -> Dictionary:
