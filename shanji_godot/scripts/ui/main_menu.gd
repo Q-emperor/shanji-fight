@@ -54,6 +54,16 @@ const GOLD := Color("#f0c040")
 const ORANGE := Color("#e07b2f")
 const CYAN := Color("#8fd3e8")
 
+## 左下角轮播语录与菜单简介占位。
+const HOME_TIPS := [
+		"巅峰产生假拥护，黄昏见证真信徒",
+		"铁粉是黑的，钾粉是白的",
+		"滚木滚木滚木~~~",
+]
+const HOME_MENU_DESC := "滚木"
+const HOME_TIP_INTERVAL := 5.0
+const HOME_MENU_HOVER_SCALE := 1.12
+
 var _player_name := "玩家"
 var _bot_count := 4
 var _difficulty := "normal"
@@ -71,6 +81,14 @@ var _top_buttons: HBoxContainer
 var _home: Control
 var _home_avatar: PlayerAvatar
 var _brand_name: Label
+var _home_preview: Control
+var _home_preview_icon: LobbyIcon
+var _home_preview_desc: Label
+var _preview_tween: Tween
+var _menu_buttons: Dictionary = {}
+var _tips_label: Label
+var _tips_timer: Timer
+var _tip_index := 0
 var _page_layer: Control
 var _page: Control
 var _page_kind := ""
@@ -181,36 +199,42 @@ func _build_home() -> void:
 	col.add_theme_constant_override("separation", 0)
 	margin.add_child(col)
 
-	## 标题：玩家头像（点一下可换）+ 玩家名称
+	## 标题：玩家头像（点一下可换，放大占比）+ 玩家名称
 	var brand := HBoxContainer.new()
-	brand.add_theme_constant_override("separation", 14)
+	brand.add_theme_constant_override("separation", 18)
 	col.add_child(brand)
 	_home_avatar = PlayerAvatar.new()
 	_home_avatar.name = "HomeAvatar"
-	_home_avatar.custom_minimum_size = Vector2(52, 52)
+	_home_avatar.custom_minimum_size = Vector2(92, 92)
 	_home_avatar.enable_click()
 	_home_avatar.tooltip_text = "点击更换头像"
 	_home_avatar.clicked.connect(_open_avatar_picker)
 	brand.add_child(_home_avatar)
 	var brand_col := VBoxContainer.new()
 	brand_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	brand_col.add_theme_constant_override("separation", 0)
+	brand_col.add_theme_constant_override("separation", 2)
+	brand_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brand.add_child(brand_col)
 	var title := Label.new()
 	title.name = "BrandName"
 	title.text = Profile.player_name
-	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_font_size_override("font_size", 46)
 	title.add_theme_color_override("font_color", Color("#f2f5f9"))
+	title.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	brand_col.add_child(title)
 	_brand_name = title
 	var title_en := Label.new()
 	title_en.name = "BrandSubtitle"
 	title_en.text = "破局者  ·  ID. 0001"
-	title_en.add_theme_font_size_override("font_size", 11)
+	title_en.add_theme_font_size_override("font_size", 13)
 	title_en.add_theme_color_override("font_color", TEXT_DIM)
+	title_en.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	brand_col.add_child(title_en)
 
-	col.add_child(_hline(18.0, 20.0))
+	col.add_child(_hline(20.0, 20.0))
 
 	## 菜单：图鉴（角色图鉴/牌意一览/事件合一）/ 山鸡往事 / 个人档案
 	col.add_child(_menu_row("codex", "图鉴", "CODEX", func(): _open_codex_hub(), "MenuCodex"))
@@ -220,6 +244,17 @@ func _build_home() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
+
+	_tip_index = 0
+	_tips_label = Label.new()
+	_tips_label.name = "HomeTips"
+	_tips_label.text = "Tips: " + str(HOME_TIPS[_tip_index])
+	_tips_label.add_theme_font_size_override("font_size", 14)
+	_tips_label.add_theme_color_override("font_color", Color(0.82, 0.88, 0.93, 0.85))
+	_tips_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tips_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_tips_label)
+	col.add_child(_spacer(8))
 
 	var hint := Label.new()
 	hint.text = "ENTER 进入对战  ·  1 图鉴  2 往事  3 档案"
@@ -234,6 +269,154 @@ func _build_home() -> void:
 	quit.custom_minimum_size = Vector2(120, 34)
 	col.add_child(_spacer(10))
 	col.add_child(quit)
+
+	_build_home_preview()
+	_start_tips_timer()
+
+
+## 右侧悬停预览：放大后的图标 + 简介（鼠标不在菜单上时淡出隐藏）。
+func _build_home_preview() -> void:
+	_home_preview = Control.new()
+	_home_preview.name = "HomeMenuPreview"
+	_home_preview.anchor_left = LEFT_FRAC
+	_home_preview.anchor_right = 1.0
+	_home_preview.anchor_top = 0.08
+	_home_preview.anchor_bottom = 0.88
+	_home_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home_preview.modulate.a = 0.0
+	_home_preview.visible = false
+	_home.add_child(_home_preview)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home_preview.add_child(center)
+
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 18)
+	box.custom_minimum_size = Vector2(460, 0)
+	center.add_child(box)
+
+	_home_preview_icon = LobbyIcon.new()
+	_home_preview_icon.name = "HomeMenuPreviewIcon"
+	_home_preview_icon.stroke_width = 3.4
+	_home_preview_icon.custom_minimum_size = Vector2(200, 200)
+	_home_preview_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_home_preview_icon.setup("history", Color(0.93, 0.96, 1.0, 0.95))
+	box.add_child(_home_preview_icon)
+
+	_home_preview_desc = Label.new()
+	_home_preview_desc.name = "HomeMenuPreviewDesc"
+	_home_preview_desc.text = HOME_MENU_DESC
+	_home_preview_desc.add_theme_font_size_override("font_size", 21)
+	_home_preview_desc.add_theme_color_override("font_color", Color(0.93, 0.96, 1.0, 0.88))
+	_home_preview_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_home_preview_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_home_preview_desc.custom_minimum_size = Vector2(460, 0)
+	_home_preview_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_home_preview_desc)
+
+
+func _start_tips_timer() -> void:
+	if _tips_timer != null and is_instance_valid(_tips_timer):
+		return
+	_tips_timer = Timer.new()
+	_tips_timer.name = "TipsTimer"
+	_tips_timer.wait_time = HOME_TIP_INTERVAL
+	_tips_timer.one_shot = false
+	_tips_timer.timeout.connect(_rotate_home_tip)
+	add_child(_tips_timer)
+	_tips_timer.start()
+
+
+func _rotate_home_tip() -> void:
+	if _tips_label == null or not is_instance_valid(_tips_label):
+		return
+	if HOME_TIPS.size() <= 1:
+		_tip_index = 0
+	else:
+		var next := _tip_index
+		while next == _tip_index:
+			next = randi_range(0, HOME_TIPS.size() - 1)
+		_tip_index = next
+	_tips_label.text = "Tips: " + str(HOME_TIPS[_tip_index])
+
+
+func _show_home_preview(kind: String) -> void:
+	if _home_preview == null or not is_instance_valid(_home_preview):
+		return
+	if _home_preview_icon != null and is_instance_valid(_home_preview_icon):
+		_home_preview_icon.setup(kind, Color(0.93, 0.96, 1.0, 0.95))
+		_home_preview_icon.stroke_width = 3.4
+		_home_preview_icon.queue_redraw()
+	if _home_preview_desc != null and is_instance_valid(_home_preview_desc):
+		_home_preview_desc.text = HOME_MENU_DESC
+	_home_preview.visible = true
+	if _preview_tween != null and _preview_tween.is_valid():
+		_preview_tween.kill()
+	_preview_tween = create_tween()
+	_preview_tween.tween_property(_home_preview, "modulate:a", 1.0, 0.15)
+
+
+func _hide_home_preview() -> void:
+	if _home_preview == null or not is_instance_valid(_home_preview):
+		return
+	if _preview_tween != null and _preview_tween.is_valid():
+		_preview_tween.kill()
+	_preview_tween = create_tween()
+	_preview_tween.tween_property(_home_preview, "modulate:a", 0.0, 0.12)
+	_preview_tween.tween_callback(func():
+		if is_instance_valid(_home_preview):
+			_home_preview.visible = false)
+
+
+func _on_menu_hover_in(btn: Button, kind: String) -> void:
+	if btn == null or not is_instance_valid(btn):
+		return
+	_show_home_preview(kind)
+	var row: Control = btn.get_meta("row", null) as Control
+	if row == null or not is_instance_valid(row):
+		return
+	row.pivot_offset = row.size * 0.5
+	_tween_menu_row(row, Vector2(HOME_MENU_HOVER_SCALE, HOME_MENU_HOVER_SCALE), 0.15)
+
+
+func _on_menu_hover_out(btn: Button) -> void:
+	_hide_home_preview()
+	if btn == null or not is_instance_valid(btn):
+		return
+	var row: Control = btn.get_meta("row", null) as Control
+	if row == null or not is_instance_valid(row):
+		return
+	_tween_menu_row(row, Vector2.ONE, 0.14)
+
+
+func _tween_menu_row(row: Control, target: Vector2, dur: float) -> void:
+	var old = row.get_meta("_hover_tw", null)
+	if old is Tween and (old as Tween).is_valid():
+		(old as Tween).kill()
+	var tw := row.create_tween()
+	row.set_meta("_hover_tw", tw)
+	tw.tween_property(row, "scale", target, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _reset_home_hover() -> void:
+	if _preview_tween != null and _preview_tween.is_valid():
+		_preview_tween.kill()
+	if _home_preview != null and is_instance_valid(_home_preview):
+		_home_preview.visible = false
+		_home_preview.modulate.a = 0.0
+	for b in _menu_buttons.values():
+		if b == null or not is_instance_valid(b):
+			continue
+		var row: Control = (b as Button).get_meta("row", null) as Control
+		if row == null or not is_instance_valid(row):
+			continue
+		var old = row.get_meta("_hover_tw", null)
+		if old is Tween and (old as Tween).is_valid():
+			(old as Tween).kill()
+		row.scale = Vector2.ONE
 
 
 ## 点左上角头像：弹头像选择器；选了会在 Profile 里落盘。
@@ -319,6 +502,12 @@ func _menu_row(kind: String, title: String, en: String, on_press: Callable, node
 	row.offset_right = 14.0
 	row.add_theme_constant_override("separation", 16)
 	btn.add_child(row)
+	btn.set_meta("row", row)
+	btn.set_meta("kind", kind)
+	btn.set_meta("title", title)
+	_menu_buttons[kind] = btn
+	btn.mouse_entered.connect(func(): _on_menu_hover_in(btn, kind))
+	btn.mouse_exited.connect(func(): _on_menu_hover_out(btn))
 
 	var icon := LobbyIcon.new()
 	icon.setup(kind, Color(0.86, 0.90, 0.95))
@@ -335,11 +524,13 @@ func _menu_row(kind: String, title: String, en: String, on_press: Callable, node
 	t.text = title
 	t.add_theme_font_size_override("font_size", 23)
 	t.add_theme_color_override("font_color", TEXT)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text_col.add_child(t)
 	var e := Label.new()
 	e.text = en
 	e.add_theme_font_size_override("font_size", 11)
 	e.add_theme_color_override("font_color", TEXT_DIM)
+	e.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text_col.add_child(e)
 
 	var arrow := Label.new()
@@ -347,6 +538,7 @@ func _menu_row(kind: String, title: String, en: String, on_press: Callable, node
 	arrow.add_theme_font_size_override("font_size", 24)
 	arrow.add_theme_color_override("font_color", Color(0.8, 0.86, 0.92, 0.7))
 	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(arrow)
 
 	var line := ColorRect.new()
@@ -445,6 +637,7 @@ func _section_title(text: String) -> Label:
 func _make_page(kind: String, title: String, en: String, back_label: String,
 		on_back: Callable) -> VBoxContainer:
 	_clear_page()
+	_reset_home_hover()
 	_page_kind = kind
 	_page_back = on_back
 	_home.visible = false
@@ -1411,6 +1604,19 @@ func _maybe_shot() -> void:
 	if args.has("--lobby"):
 		_on_open_online()
 		await get_tree().create_timer(0.8).timeout
+	if args.has("--hover"):
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var hk := _str_arg(args, "--hover", "history")
+		if _menu_buttons.has(hk) and is_instance_valid(_menu_buttons[hk]):
+			_on_menu_hover_in(_menu_buttons[hk] as Button, hk)
+	if args.has("--card-hover") and _page_kind == "codex" and is_instance_valid(_page):
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var hub_node := _page.find_child("CodexHub", true, false)
+		if hub_node != null:
+			hub_node.call("force_hover", _int_arg(args, "--card-hover", 1))
+			await get_tree().create_timer(0.5).timeout
 	await get_tree().create_timer(1.2).timeout
 	var img := get_viewport().get_texture().get_image()
 	img.save_png("user://menu_shot.png")

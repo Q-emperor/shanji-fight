@@ -56,11 +56,11 @@ func _test_deck_has_cards() -> void:
 	var names := []
 	for c in deck:
 		names.append(String(c.get("name", "")))
-	_check(names.count("无") == 1, "牌堆里有 1 张【无】")
-	_check(names.count("延时锦囊") == 1, "牌堆里有 1 张【延时锦囊】")
-	_check(names.count("骰子") == 1, "牌堆里有 1 张【骰子】")
+	_check(names.count("无") == 0, "牌堆里不再有【无】")
+	_check(names.count("延时锦囊") == 0, "牌堆里不再有【延时锦囊】")
+	_check(names.count("骰子") == 0, "牌堆里不再有【骰子】")
 	_check(names.count("哟西") == 1, "牌堆里有 1 张【哟西】")
-	_check(deck.size() == 119, "牌堆总数 119（实际 %d）" % deck.size())
+	_check(deck.size() == 116, "牌堆总数 116（实际 %d）" % deck.size())
 
 
 func _test_delay() -> void:

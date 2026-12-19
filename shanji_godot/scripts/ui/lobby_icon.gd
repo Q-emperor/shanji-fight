@@ -6,10 +6,12 @@ class_name LobbyIcon
 
 var kind := "codex"
 var color := Color("#e8eef5")
+var stroke_width := 2.0
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(42, 42)
+	if custom_minimum_size == Vector2.ZERO:
+		custom_minimum_size = Vector2(42, 42)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
@@ -24,7 +26,7 @@ func _p(x: float, y: float) -> Vector2:
 
 
 func _draw() -> void:
-	var w := 2.0
+	var w := stroke_width
 	match kind:
 		"codex":
 			## 相框里的人像：身份牌 / 角色图鉴

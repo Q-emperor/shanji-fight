@@ -30,7 +30,7 @@ func _init() -> void:
 		_fails.append("Settings autoload 没有起来，背景档位没处存")
 	else:
 		await _check_background(menu, settings)
-	_check_home_layout(menu)
+	await _check_home_layout(menu)
 	var profile := root.get_node_or_null("Profile")
 	if profile == null:
 		_fails.append("Profile autoload 没有起来")
@@ -82,10 +82,12 @@ func _check_home_layout(menu: Node) -> void:
 		_fails.append("主菜单没有把玩家名称做成标题")
 	else:
 		_eq("标题是玩家名称", name_lbl.text, menu.get_node("/root/Profile").get("player_name"))
+		_eq("玩家名称占比较大", name_lbl.get_theme_font_size("font_size") >= 44, true)
 	var avatar := menu.find_child("HomeAvatar", true, false) as Control
 	_eq("左上角是玩家头像", avatar != null, true)
 	if avatar != null:
 		_eq("头像可点击", avatar.clickable, true)
+		_eq("头像占比较大", avatar.custom_minimum_size.x >= 88.0, true)
 	var sub := menu.find_child("BrandSubtitle", true, false) as Label
 	if sub == null:
 		_fails.append("主菜单没有把破局者/ID 做成副标题")
@@ -102,6 +104,48 @@ func _check_home_layout(menu: Node) -> void:
 	_eq("上一位按钮已移除", menu.find_child("ArtPrevButton", true, false), null)
 	_eq("下一位按钮已移除", menu.find_child("ArtNextButton", true, false), null)
 	_eq("台词栏已移除", menu.find_child("VoiceLine", true, false), null)
+	for n in ["MenuCodex", "MenuHistory", "MenuProfile"]:
+		var b := menu.find_child(n, true, false) as Button
+		if b != null:
+			_eq("菜单按键尺寸不变：" + n, b.custom_minimum_size, Vector2(0, 88))
+			_eq("菜单按键仍在左列：" + n, b.size.x <= 360.0, true)
+
+	## 左下角 Tips：定时轮换三条语录
+	var tips := menu.find_child("HomeTips", true, false) as Label
+	if tips == null:
+		_fails.append("左下角没有 Tips 语录")
+	else:
+		_eq("Tips 带前缀", tips.text.begins_with("Tips: "), true)
+		_eq("Tips 是约定语录之一",
+				tips.text in ["Tips: 巅峰产生假拥护，黄昏见证真信徒",
+						"Tips: 铁粉是黑的，钾粉是白的",
+						"Tips: 滚木滚木滚木~~~"], true)
+	_eq("Tips 定时器在跑", menu.get("_tips_timer") != null, true)
+	var timer := menu.get("_tips_timer") as Timer
+	if timer != null:
+		_eq("Tips 定时轮换间隔 5 秒", timer.wait_time, 5.0)
+		_eq("Tips 定时器循环触发", timer.one_shot, false)
+
+	## 悬停菜单项：该项放大，右侧显示放大图标 + 简介
+	var preview := menu.find_child("HomeMenuPreview", true, false) as Control
+	_eq("主页有菜单简介预览", preview != null, true)
+	var hist := menu.find_child("MenuHistory", true, false) as Button
+	if preview != null and hist != null:
+		_eq("未悬停时预览隐藏", preview.visible, false)
+		hist.emit_signal("mouse_entered")
+		await create_timer(0.25).timeout
+		_eq("悬停山鸡往事显示预览", preview.visible, true)
+		var picon := menu.find_child("HomeMenuPreviewIcon", true, false) as LobbyIcon
+		_eq("预览图标放大", picon != null and picon.custom_minimum_size.x >= 180.0, true)
+		_eq("预览图标来自悬停项", picon != null and picon.kind == "history", true)
+		var pdesc := menu.find_child("HomeMenuPreviewDesc", true, false) as Label
+		_eq("预览简介占位滚木", pdesc != null and pdesc.text == "滚木", true)
+		var row := hist.get_meta("row", null) as Control
+		_eq("悬停的菜单项放大", row != null and row.scale.x > 1.05, true)
+		hist.emit_signal("mouse_exited")
+		await create_timer(0.25).timeout
+		_eq("移开后预览隐藏", preview.visible, false)
+		_eq("移开后菜单项恢复", row != null and is_equal_approx(row.scale.x, 1.0), true)
 
 
 ## 图鉴：入口三张闪光牌 → 角色图鉴（头像格+全息详情）/ 牌意一览 / 事件。
@@ -131,6 +175,24 @@ func _check_codex_pages(menu: Node) -> void:
 			String(cards[2].get("card_type"))], ["基本", "锦囊", "装备"])
 	_eq("三张牌带手牌式角标", [String(cards[0].get("badge_text")), String(cards[1].get("badge_text")),
 			String(cards[2].get("badge_text"))], ["鉴", "牌", "事"])
+	await process_frame
+	await process_frame
+	var left_card := cards[0] as Control
+	var mid_card := cards[1] as Control
+	var right_card := cards[2] as Control
+	_eq("三张牌扇形排布：左牌外倾", left_card.rotation < -0.05, true)
+	_eq("三张牌扇形排布：右牌外倾", right_card.rotation > 0.05, true)
+	_eq("三张牌扇形排布：中间高两边低", mid_card.position.y < left_card.position.y and mid_card.position.y < right_card.position.y, true)
+	var left_x_before := left_card.position.x
+	var right_x_before := right_card.position.x
+	hub.call("force_hover", 1)
+	hub.call("_process", 1.0)
+	_eq("悬停的牌放大", mid_card.scale.x > 1.4, true)
+	_eq("悬停的牌回正", absf(mid_card.rotation) < 0.01, true)
+	_eq("悬停时左牌向左散开", left_card.position.x < left_x_before - 50.0, true)
+	_eq("悬停时右牌向右散开", right_card.position.x > right_x_before + 50.0, true)
+	hub.call("force_hover", -1)
+	hub.call("_process", 1.0)
 
 	## 角色图鉴：头像格子，点开全息立绘详情
 	(cards[0] as Node).emit_signal("chosen")
@@ -184,6 +246,11 @@ func _check_codex_pages(menu: Node) -> void:
 		_eq("牌意面板设为嵌入态", codex.embedded, true)
 		await process_frame
 		_eq("牌意一览展示牌的图片", codex.find_children("*", "CardView", true, false).size() >= 1, true)
+		_eq("牌意页不再有看明白了按钮", _find_button_with_text(codex, "看明白了"), null)
+		var scroll := codex.find_child("CardScroll", true, false) as ScrollContainer
+		_eq("牌意滚动区存在", scroll != null, true)
+		if scroll != null:
+			_eq("牌意滚动区向下撑满", scroll.size_flags_vertical == Control.SIZE_EXPAND_FILL, true)
 	menu.call("_on_page_back")
 	await process_frame
 	_eq("牌意页返回图鉴入口", String(menu.get("_page_kind")), "codex")
@@ -298,6 +365,13 @@ func _click_control(ctrl: Control) -> void:
 	ev.pressed = true
 	ev.position = ctrl.size * 0.5
 	ctrl.call("_gui_input", ev)
+
+
+func _find_button_with_text(node: Node, text: String) -> Button:
+	for n in node.find_children("*", "Button", true, false):
+		if (n as Button).text == text:
+			return n as Button
+	return null
 
 
 ## 键盘快捷键：1 图鉴 / 2 山鸡往事 / 3 个人档案 / ENTER 进入对战；ESC 返回。

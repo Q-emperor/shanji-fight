@@ -1,7 +1,7 @@
 class_name CardData
 
 ## 卡牌静态数据表，由 Python 版 game.py 的 create_deck() 逐张移植。
-## 一副牌共 115 张：基本牌 62 + 锦囊牌 33 + 装备牌 20。
+## 一副牌共 116 张：基本牌 63 + 锦囊牌 33 + 装备牌 20。
 ## create_deck() 返回固定顺序的牌堆，洗牌由引擎自行负责。
 ##
 ## 字典字段：card_id / suit / number / card_type / kind / name / attack_range。
@@ -54,7 +54,7 @@ enum EquipKind {
 	HORSE_MINUS = 3, ## -1 马
 }
 
-const DECK_SIZE := 119
+const DECK_SIZE := 116
 
 const SUIT_CN := ["黑桃", "红桃", "梅花", "方块"] ## 下标与 Suit 枚举一致
 const TYPE_CN := {CardType.BASIC: "基本牌", CardType.STRATAGEM: "锦囊牌",
@@ -77,7 +77,7 @@ static func rank_label(number: int) -> String:
 	return String({11: "J", 12: "Q", 13: "K"}.get(number, str(number)))
 
 
-## 构造完整牌堆（115 张），card_id 按加入顺序从 0 递增。
+## 构造完整牌堆（116 张），card_id 按加入顺序从 0 递增。
 static func create_deck() -> Array[Dictionary]:
 	var deck: Array[Dictionary] = []
 
@@ -123,7 +123,7 @@ static func _append_peaches(deck: Array[Dictionary]) -> void:
 	for i in peach_numbers.size():
 		var suit: int = Suit.HEARTS if i < 7 else Suit.DIAMONDS
 		_add_card(deck, suit, peach_numbers[i], CardType.BASIC, BasicKind.PEACH, "大台北", 0)
-	## 哟西：自创的基本牌，一次回复 2 点体力（牌堆 118 → 119）。
+	## 哟西：自创的基本牌，一次回复 2 点体力。
 	_add_card(deck, Suit.HEARTS, 2, CardType.BASIC, BasicKind.YOXI, "哟西", 0)
 
 
@@ -176,16 +176,6 @@ static func _append_stratagems(deck: Array[Dictionary]) -> void:
 	# 直升机 x2（闪电，延时锦囊）
 	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.LIGHTNING, "直升机", [
 		[Suit.SPADES, 1], [Suit.CLUBS, 2]
-	])
-	# 无 / 延时锦囊 / 骰子（陈子谦那一套，各 1 张）
-	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.VOID, "无", [
-		[Suit.SPADES, 9]
-	])
-	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.DELAY, "延时锦囊", [
-		[Suit.HEARTS, 10]
-	])
-	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.DICE, "骰子", [
-		[Suit.DIAMONDS, 10]
 	])
 
 

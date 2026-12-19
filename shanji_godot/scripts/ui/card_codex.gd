@@ -76,13 +76,21 @@ func _input(event: InputEvent) -> void:
 func _build() -> void:
 	custom_minimum_size = Vector2(W, 0)
 	add_theme_constant_override("separation", 8)
+	if embedded:
+		## 图鉴页里纵向铺满：下面不再留一大片空白，一屏能看的牌更多。
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if show_title:
 		add_child(_title_row())
 	add_child(_intro())
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(W - 24.0, LIST_H)
+	scroll.name = "CardScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if embedded:
+		scroll.custom_minimum_size = Vector2(W - 24.0, 240)
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	else:
+		scroll.custom_minimum_size = Vector2(W - 24.0, LIST_H)
 	add_child(scroll)
 
 	var list := VBoxContainer.new()
@@ -185,18 +193,11 @@ func _entry_row(entry: Dictionary) -> Control:
 
 
 func _footer() -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
 	var hint := GameTheme.label("延时锦囊（音游、直升机）会在判定阶段翻开判定，判定结果写在日志里。",
 			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	row.add_child(hint)
-	var ok := GameTheme.make_button("看明白了", GameTheme.ACCENT, GameTheme.FONT_SIZE_SMALL)
-	ok.custom_minimum_size = Vector2(0, 34)
-	ok.pressed.connect(close)
-	row.add_child(ok)
-	return row
+	return hint
 
 
 ## 按类型分组去重：一副 115 张里同名牌很多，图鉴要的是「有几种牌」而不是「有几张牌」。

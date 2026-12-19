@@ -4,13 +4,17 @@ class_name CodexFlashCard
 ## 图鉴入口的一张闪光牌：牌面沿用对局手牌的画法（纸面渐变 + 类型色边框 +
 ## 右上角角标 + 左上/右下装饰），中心是线框图标，牌下方写名称；
 ## 外圈蓝白辉光呼吸，牌面有一道斜向扫光。
+## 扇形排布与悬停抬起/放大由父节点 CodexHub 统一驱动（整张 Control 的
+## position / rotation / scale），这里只负责牌面绘制与点击信号。
 
 signal chosen
 
 const CARD_W := 188.0
 const CARD_H := 254.0
+## 包含牌下方标题的整个控件尺寸。
+const CONTROL_W := 236.0
+const CONTROL_H := 340.0
 const RADIUS := 10.0
-const HOVER_LIFT := 6.0
 const ICON_SIZE := 78.0
 
 var title := ""
@@ -22,19 +26,18 @@ var card_type := "基本"
 var badge_text := ""
 
 var _hovered := false
-var _lift := 0.0
 var _t := 0.0
 var _press := 0.0
 var _icon: LobbyIcon
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(236.0, 340.0)
+	custom_minimum_size = Vector2(CONTROL_W, CONTROL_H)
 	size = custom_minimum_size
+	## 旋转与缩放绕牌面中心，扇形倾斜和悬停放大都从这里起算。
+	pivot_offset = Vector2(CONTROL_W * 0.5, CARD_H * 0.5)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	mouse_entered.connect(func(): _hovered = true)
-	mouse_exited.connect(func(): _hovered = false)
 	gui_input.connect(_handle_gui_input)
 
 
@@ -59,16 +62,23 @@ func _ready() -> void:
 	_icon = LobbyIcon.new()
 	_icon.name = "CodexCardIcon"
 	_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_icon.position = _icon_origin(0.0)
+	_icon.position = _icon_origin()
 	_icon.size = Vector2(ICON_SIZE, ICON_SIZE)
 	_icon.setup(icon_kind, (th["accent"] as Color).darkened(0.05))
 	add_child(_icon)
 	set_process(true)
 
 
-func _icon_origin(lift: float) -> Vector2:
-	return Vector2((size.x - CARD_W) * 0.5 + (CARD_W - ICON_SIZE) * 0.5,
-			lift + (CARD_H - ICON_SIZE) * 0.5)
+func _icon_origin() -> Vector2:
+	return Vector2((size.x - CodexFlashCard.CARD_W) * 0.5 + (CARD_W - ICON_SIZE) * 0.5,
+			(CARD_H - ICON_SIZE) * 0.5)
+
+
+## 父节点（扇形排布）用它通知悬停状态，驱动辉光强度与扫光亮片。
+func set_hovered(value: bool) -> void:
+	if _hovered != value:
+		_hovered = value
+		queue_redraw()
 
 
 func _handle_gui_input(event: InputEvent) -> void:
@@ -82,17 +92,12 @@ func _handle_gui_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	var k := 1.0 - exp(-14.0 * delta)
-	_lift = lerpf(_lift, (-HOVER_LIFT if _hovered else 0.0), k)
 	_press = maxf(0.0, _press - delta * 5.0)
-	if _icon != null:
-		_icon.position = _icon_origin(_lift)
-		_icon.modulate.a = 1.0
 	queue_redraw()
 
 
 func _draw() -> void:
-	var origin := Vector2((size.x - CARD_W) * 0.5, _lift)
+	var origin := Vector2((size.x - CARD_W) * 0.5, 0.0)
 	var rect := Rect2(origin, Vector2(CARD_W, CARD_H))
 	var paper := _paper()
 	var paper_top: Color = paper["top"]
@@ -159,11 +164,11 @@ func _draw() -> void:
 	## 牌下方：名称 + 英文小字
 	var name_size := 24
 	var name_w := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x
-	draw_string(font, Vector2((size.x - name_w) * 0.5, _lift + CARD_H + 34.0), title,
+	draw_string(font, Vector2((size.x - name_w) * 0.5, CARD_H + 34.0), title,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, name_size, GameTheme.TEXT)
 	var en_size := 11
 	var en_w := font.get_string_size(en, HORIZONTAL_ALIGNMENT_LEFT, -1, en_size).x
-	draw_string(font, Vector2((size.x - en_w) * 0.5, _lift + CARD_H + 55.0), en,
+	draw_string(font, Vector2((size.x - en_w) * 0.5, CARD_H + 55.0), en,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, en_size, GameTheme.TEXT_DIM)
 
 

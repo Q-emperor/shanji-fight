@@ -218,8 +218,8 @@ def test_lobby_and_start(h: Host) -> None:
     check(st["brawl_mode"] is True, "大乱斗标记带出来了")
     held = sum((i["hand_count"] or 0) for i in st["players"])
     ## 上限留到 21：先手是随机座位（大乱斗），摸到周瑜【英姿】那位会多摸一张
-    check(st["deck_count"] == 119 - held and 16 <= held <= 21,
-          "牌堆 + 各家手牌 = 119（开局发 %d 张，首位回合又摸走牌）" % held)
+    check(st["deck_count"] == 116 - held and 16 <= held <= 21,
+          "牌堆 + 各家手牌 = 116（开局发 %d 张，首位回合又摸走牌）" % held)
     check(len(st["game_log"]) <= 20, "日志只带最后 20 条")
     by_hero = {p["player_id"]: p["hero"]["name"] for p in st["players"]}
     check(by_hero["p0"] == "赵云" and by_hero["p1"] == "周瑜", "点名的武将按点名发")
