@@ -485,7 +485,7 @@ func _check_profile_page(menu: Node) -> void:
 		_eq("档案提示常规字重", warning.get_theme_font("font") is FontVariation, false)
 		_eq("档案提示左对齐", warning.horizontal_alignment, HORIZONTAL_ALIGNMENT_LEFT)
 		var save_button := save_status.get_parent().get_child(save_status.get_index() - 1) as Button
-		_eq("档案提示距保存按钮 8 像素", warning.global_position.x - save_button.get_global_rect().end.x, 8.0)
+		_eq("档案提示距保存按钮 16 像素", warning.global_position.x - save_button.get_global_rect().end.x, 16.0)
 		_eq("档案显示超长提示", save_status.get_node("NicknameError").get("text"), "昵称长度超过限制")
 		name_edit.text = "   "
 		name_edit.text_submitted.emit(name_edit.text)

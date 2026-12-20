@@ -1,8 +1,8 @@
 # 由 tools/bump.py 自动生成，不要手改
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(0, 7, 13, 0),
-    prodvers=(0, 7, 13, 0),
+    filevers=(0, 7, 14, 0),
+    prodvers=(0, 7, 14, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -16,11 +16,11 @@ VSVersionInfo(
         '080404b0',
         [StringStruct('CompanyName', '山鸡杀'),
          StringStruct('FileDescription', '山鸡杀 · 联机服务器'),
-         StringStruct('FileVersion', '0.7.13'),
+         StringStruct('FileVersion', '0.7.14'),
          StringStruct('InternalName', 'shanji_server'),
          StringStruct('OriginalFilename', '山鸡杀服务器.exe'),
          StringStruct('ProductName', '山鸡杀'),
-         StringStruct('ProductVersion', '0.7.13')])
+         StringStruct('ProductVersion', '0.7.14')])
     ]),
     VarFileInfo([VarStruct('Translation', [2052, 1200])])
   ]

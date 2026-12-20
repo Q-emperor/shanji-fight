@@ -1237,7 +1237,7 @@ func _fill_profile() -> void:
 	error.add_theme_font_size_override("font_size", 14)
 	error.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	# 仅调整错误提示的静止位置，保留输入框、按钮与普通存档状态的间距。
-	error.rest_x = 8.0 - name_row.get_theme_constant("separation")
+	error.rest_x = 16.0 - name_row.get_theme_constant("separation")
 	error.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var commit := func(_text: String = "") -> void:
 		var clean := Profile.clean_nickname(edit.text)
