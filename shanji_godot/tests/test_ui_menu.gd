@@ -140,7 +140,7 @@ func _check_home_layout(menu: Node) -> void:
 		_eq("预览图标来自悬停项", picon != null and picon.kind == "history", true)
 		var pdesc := menu.find_child("HomeMenuPreviewDesc", true, false) as Label
 		_eq("预览简介占位滚木", pdesc != null and pdesc.text == "滚木", true)
-		var row := hist.get_meta("row", null) as Control
+		var row := hist.get_meta("row", false) as Control
 		_eq("悬停的菜单项放大", row != null and row.scale.x > 1.05, true)
 		hist.emit_signal("mouse_exited")
 		await create_timer(0.25).timeout
