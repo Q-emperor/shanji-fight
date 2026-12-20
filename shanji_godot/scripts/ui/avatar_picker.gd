@@ -120,7 +120,7 @@ func _hero_button(hero: String) -> Button:
 		if Profile.set_avatar_hero(hero):
 			close()
 		else:
-			_error_label.text = "头像保存失败：存档目录不可写。")
+			_show_error("头像保存失败：存档目录不可写。"))
 	var col := VBoxContainer.new()
 	col.set_anchors_preset(Control.PRESET_FULL_RECT)
 	col.offset_left = 8.0
@@ -159,13 +159,18 @@ func _open_file_dialog() -> void:
 	_dialog.popup_centered(Vector2i(760, 520))
 
 
+func _show_error(message: String) -> void:
+	Sfx.play("error")
+	_error_label.text = message
+
+
 func _on_file_chosen(path: String) -> void:
 	var img := Image.load_from_file(path)
 	if img == null or img.is_empty():
-		_error_label.text = "这张图片读不出来，换一张 png / jpg / webp 试试。"
+		_show_error("这张图片读不出来，换一张 png / jpg / webp 试试。")
 		return
 	if not Profile.set_avatar_image(img):
-		_error_label.text = "头像保存失败：无法写入头像文件（存档目录不可写？）"
+		_show_error("头像保存失败：无法写入头像文件（存档目录不可写？）")
 		return
 	Sfx.play("keypress")
 	close()

@@ -564,7 +564,7 @@ func _on_connect_pressed() -> void:
 	_last_host = _host_edit.text.strip_edges()
 	_last_port = port
 	if not Net.connect_to_server(_last_host, port):
-		_toast_msg(Net.status_text)
+		_toast_error(Net.status_text)
 	_status_label.text = Net.status_text
 
 
@@ -577,6 +577,8 @@ func _on_connection_changed(connected: bool, text: String, manual := false) -> v
 			Net.send({"type": "get_rooms"})
 		_refresh_page()
 		return
+	if not manual:
+		Sfx.play("error")
 	if _table_active or Net.can_reconnect():
 		## 观战席的 token 是空的，这条线一断就等于下场：服务器那边已经把观众摘了，
 		## 手里也没凭证可交，再怎么「自动重连」也回不到那张桌子。
@@ -616,13 +618,13 @@ func _retry_reconnect() -> void:
 	var host := _last_host if _last_host != "" else Net.DEFAULT_HOST
 	var port := _last_port if _last_port > 0 else Net.DEFAULT_PORT
 	if not Net.connect_to_server(host, port):
-		_toast_msg(Net.status_text)
+		_toast_error(Net.status_text)
 
 
 ## 回不去就干脆退干净：留一张连不上服务器的桌子，只会让人以为还能接着打。
 func _abort_reconnect(text: String) -> void:
 	_stop_reconnect()
-	_toast_msg(text)
+	_toast_error(text)
 	_end_table()
 	_leave_room_local()
 	Net.clear_room()
@@ -631,7 +633,7 @@ func _abort_reconnect(text: String) -> void:
 
 func _on_refresh_rooms() -> void:
 	if not Net.is_connected:
-		_toast_msg("请先连接服务器")
+		_toast_error("请先连接服务器")
 		return
 	Net.send({"type": "get_rooms"})
 
@@ -727,14 +729,14 @@ func _on_room_activated(index: int) -> void:
 func _on_join_room() -> void:
 	var target := _selected_room()
 	if target == "":
-		_toast_msg("请先在列表里选一个房间")
+		_toast_error("请先在列表里选一个房间")
 		return
 	_join_room_by_name(target)
 
 
 func _join_room_by_name(target: String, password := "") -> void:
 	if not Net.is_connected:
-		_toast_msg("请先连接服务器")
+		_toast_error("请先连接服务器")
 		return
 	## 目标房带锁：先弹密码框，别把空密码发过去白吃一条服务器报错。
 	if password == "" and _room_is_locked(target):
@@ -764,16 +766,16 @@ func _refresh_create_password_row() -> void:
 
 func _on_create_room() -> void:
 	if not Net.is_connected:
-		_toast_msg("请先连接服务器")
+		_toast_error("请先连接服务器")
 		return
 	var room := _room_name_edit.text.strip_edges()
 	if room == "":
-		_toast_msg("请先填写房间名")
+		_toast_error("请先填写房间名")
 		return
 	var private_room := _create_private != null and _create_private.button_pressed
 	var password := _create_password_edit.text.strip_edges() if _create_password_edit else ""
 	if private_room and password == "":
-		_toast_msg("私人房要设一个密码")
+		_toast_error("私人房要设一个密码")
 		_create_password_edit.grab_focus()
 		return
 	Net.send({"type": "create_room", "name": room,
@@ -847,7 +849,7 @@ func _confirm_join() -> void:
 		return
 	var pwd := _dialog_password.text.strip_edges()
 	if pwd == "":
-		_toast_msg("请输入密码")
+		_toast_error("请输入密码")
 		return
 	_join_dialog.visible = false
 	_join_room_by_name(_dialog_room, pwd)
@@ -1017,7 +1019,7 @@ func _on_remove_bot() -> void:
 		if bool((_members[pid] as Dictionary).get("is_bot", false)):
 			last = String(pid)
 	if last == "":
-		_toast_msg("房间里没有机器人")
+		_toast_error("房间里没有机器人")
 		return
 	Net.send({"type": "remove_bot", "bot_id": last})
 
@@ -1047,7 +1049,7 @@ func _set_offers(raw: Variant, msg: Dictionary = {}) -> void:
 
 func _on_pick_hero() -> void:
 	if _offers.is_empty():
-		_toast_msg("还没收到武将牌面")
+		_toast_error("还没收到武将牌面")
 		return
 	if is_instance_valid(_draft):
 		return
@@ -1242,19 +1244,22 @@ func _on_net_message(msg: Dictionary) -> void:
 			_on_room_closed(msg)
 		"error":
 			var err := String(msg.get("message", ""))
-			_toast_msg(err)
 			## 密码错了：把弹窗再立起来，玩家只需重输，不用从列表重选。
 			if String(msg.get("code", "")) == "bad_password":
 				_reopen_join_dialog()
 			## 服务器重启后房间没了、token 过期：重试也不会成功，别把玩家困在假重连里。
 			if err.contains("重连失败"):
 				_abort_reconnect(err)
+			else:
+				_toast_error(err)
 
 
 func _on_room_closed(msg: Dictionary) -> void:
 	var reason := String(msg.get("reason", ""))
 	if reason == "":
 		reason = String(msg.get("message", "房间已结束"))
+	if msg.get("type") == "kicked":
+		Sfx.play("error")
 	_toast_msg(reason)
 	_leave_room_local()
 	if Net.is_connected:
@@ -1438,6 +1443,11 @@ func _display_name(pid: String) -> String:
 	return pid if pid != "" else "—"
 
 
+func _toast_error(text: String) -> void:
+	Sfx.play("error")
+	_toast_msg(text)
+
+
 func _toast_msg(text: String) -> void:
 	_toast.text = text
 	_toast.modulate.a = 1.0
@@ -1455,7 +1465,7 @@ func _toast_msg(text: String) -> void:
 func _start_table(msg: Dictionary) -> void:
 	var packed := load(TABLE_SCENE) as PackedScene
 	if packed == null:
-		_toast_msg("无法加载对局场景")
+		_toast_error("无法加载对局场景")
 		return
 	var eng := NetEngine.new()
 	eng.setup(_send_to_net, Net.player_id)
@@ -1482,7 +1492,7 @@ func _send_to_net(data: Dictionary) -> void:
 func _start_spectate_table(msg: Dictionary) -> void:
 	var packed := load(TABLE_SCENE) as PackedScene
 	if packed == null:
-		_toast_msg("无法加载对局场景")
+		_toast_error("无法加载对局场景")
 		return
 	_set_room_mode(msg)
 	var eng := NetEngine.new()

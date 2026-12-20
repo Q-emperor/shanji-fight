@@ -1003,10 +1003,10 @@ func _on_pause_pressed() -> void:
 		if _local_paused:
 			if _bot_timer != null:
 				_bot_timer.stop()
-			_show_toast("已暂停，机器人和倒计时都停住")
+			_show_toast("已暂停，机器人和倒计时都停住", true)
 			_refresh()
 		else:
-			_show_toast("牌局继续")
+			_show_toast("牌局继续", true)
 			## 暂停时把节拍器掐停了，恢复得自己再踹一脚：
 			## 不然停在机器人回合上时没人接手，桌子就永远卡在那一帧。
 			_after_action()
@@ -3353,7 +3353,7 @@ func _on_card_double_clicked(card_id: int) -> void:
 	_halberd_targets.clear()
 	if _needs_target(card):
 		targeting_mode = true
-		_show_toast("已选中【%s】：再点一名角色就打出去" % String(card.get("name", "")))
+		_show_toast("已选中【%s】：再点一名角色就打出去" % String(card.get("name", "")), true)
 		_refresh()
 		return
 	targeting_mode = false
@@ -3395,13 +3395,13 @@ func _hint_self_cast(card: Dictionary) -> void:
 	_cast_hint_shown[key] = true
 	match tag:
 		"lightning":
-			_show_toast("【直升机】放进自己的判定区：点击自己的玩家栏确认")
+			_show_toast("【直升机】放进自己的判定区：点击自己的玩家栏确认", true)
 		"indulgence":
-			_show_toast("【音游】：点击要压住的角色")
+			_show_toast("【音游】：点击要压住的角色", true)
 		"dodge", "peach", "nullification":
 			pass
 		_:
-			_show_toast("点击自己的玩家栏即可打出【%s】" % String(card.get("name", "")))
+			_show_toast("点击自己的玩家栏即可打出【%s】" % String(card.get("name", "")), true)
 
 
 func _skill_aim_max() -> int:
@@ -3478,7 +3478,7 @@ func _halberd_multi() -> bool:
 func _pick_halberd_target(pid: String) -> void:
 	if pid == player_id:
 		if _halberd_targets.is_empty():
-			_show_toast("【方天画戟】：先点要【肘】的角色（最多三名），再点自己开打")
+			_show_toast("【方天画戟】：先点要【肘】的角色（最多三名），再点自己开打", true)
 			return
 		var chosen: Array[String] = []
 		for t in _halberd_targets:
@@ -3488,7 +3488,7 @@ func _pick_halberd_target(pid: String) -> void:
 		return
 	if _halberd_targets.has(pid):
 		_halberd_targets.erase(pid)
-		_show_toast("已取消 %s，现在点着 %d 名目标" % [_display_name(pid), _halberd_targets.size()])
+		_show_toast("已取消 %s，现在点着 %d 名目标" % [_display_name(pid), _halberd_targets.size()], true)
 		_refresh()
 		return
 	if _halberd_targets.size() >= engine._attack_max_targets(engine.get_player(player_id)):
@@ -3499,7 +3499,7 @@ func _pick_halberd_target(pid: String) -> void:
 		_show_toast("%s 不在这一肘的范围内" % _display_name(pid))
 		return
 	_halberd_targets.append(pid)
-	_show_toast("已选 %d 名目标：%s" % [_halberd_targets.size(), _halberd_names()])
+	_show_toast("已选 %d 名目标：%s" % [_halberd_targets.size(), _halberd_names()], true)
 	_refresh()
 
 
@@ -3523,7 +3523,7 @@ func _pick_borrow_target(pid: String) -> void:
 			_show_toast("%s 当不了持有者：死了、没武器，或武器够不到别人" % _display_name(pid))
 			return
 		_borrow_holder = pid
-		_show_toast("已取 %s 的武器，再点击被【肘】的目标" % _display_name(pid))
+		_show_toast("已取 %s 的武器，再点击被【肘】的目标" % _display_name(pid), true)
 		_refresh()
 		return
 	var both: Array[String] = [_borrow_holder, pid]
@@ -3585,7 +3585,7 @@ func _display_name(pid: String) -> String:
 func _toggle_lin_mode() -> void:
 	_lin_mode = not _lin_mode
 	_show_toast("【古一中】%s：本回合原有手牌%s按【底盘】结算"
-			% ["开启" if _lin_mode else "关闭", "将" if _lin_mode else "不再"])
+			% ["开启" if _lin_mode else "关闭", "将" if _lin_mode else "不再"], true)
 	if _lin_mode:
 		_fx.pulse(_own_hero_box, GameTheme.GOLD, 0.5)
 	Sfx.play("click")
@@ -3619,7 +3619,7 @@ func _toggle_shen_mode() -> void:
 		_shen_burst()
 		_shen_hand_pulse()
 	Sfx.play("click" if not _shen_mode else "skill")
-	_show_toast("神模式：开" if _shen_mode else "神模式：关")
+	_show_toast("神模式：开" if _shen_mode else "神模式：关", true)
 	_refresh()
 
 
@@ -3780,7 +3780,7 @@ func _on_card_info(card_id: int) -> void:
 	var card := _find_card(card_id)
 	if card.is_empty():
 		return
-	_show_toast(CardData.describe(card))
+	_show_toast(CardData.describe(card), true)
 
 
 func _find_card(card_id: int) -> Dictionary:
@@ -4506,7 +4506,7 @@ func _on_skill_pressed(skill: String) -> void:
 			pending_target_card_ids = give
 			selected_card_id = -1
 			targeting_mode = true
-			_show_toast("再点击玩家栏中的目标")
+			_show_toast("再点击玩家栏中的目标", true)
 			_refresh()
 		"诛九族":
 			_do_respond(engine.use_skill(player_id, "诛九族", {}))
@@ -4530,7 +4530,7 @@ func _on_skill_pressed(skill: String) -> void:
 			pending_target_card_ids = [first_attack]
 			selected_card_id = -1
 			targeting_mode = true
-			_show_toast("再点击一名攻击范围内的其他角色：以【肘】击之")
+			_show_toast("再点击一名攻击范围内的其他角色：以【肘】击之", true)
 			_refresh()
 		"反间":
 			## 反间不挑牌，那一手随机抽，所以进瞄准态前只要手里有牌就行。
@@ -4542,7 +4542,7 @@ func _on_skill_pressed(skill: String) -> void:
 			pending_target_card_ids.clear()
 			selected_card_id = -1
 			targeting_mode = true
-			_show_toast("再点击一名其他角色：随机交出一张手牌让他猜花色")
+			_show_toast("再点击一名其他角色：随机交出一张手牌让他猜花色", true)
 			_refresh()
 		_:
 			_show_toast("【%s】当前不可主动发动" % skill)
@@ -4555,7 +4555,7 @@ func _on_zhangba_pressed() -> void:
 		return
 	if _skill_aim == GameEngine.ZHANGBA:
 		_clear_aim()
-		_show_toast("已收回【丈八蛇矛】")
+		_show_toast("已收回【丈八蛇矛】", true)
 		_refresh()
 		return
 	var my: GameEngine.PlayerState = engine.get_player(player_id)
@@ -4568,9 +4568,9 @@ func _on_zhangba_pressed() -> void:
 	selected_card_id = -1
 	targeting_mode = false
 	if picked.size() >= 2:
-		_show_toast("已取两张手牌，再点击目标玩家")
+		_show_toast("已取两张手牌，再点击目标玩家", true)
 	else:
-		_show_toast("再点击 %d 张手牌，然后点目标" % (2 - picked.size()))
+		_show_toast("再点击 %d 张手牌，然后点目标" % (2 - picked.size()), true)
 	_refresh()
 
 

@@ -41,6 +41,13 @@ func _init() -> void:
 	root.add_child(lobby)
 	await process_frame
 
+	var audio := root.get_node("Sfx")
+	audio.call("stop_all")
+	audio.set("_next", 0)
+	audio.call("play", "keypress")
+	lobby.call("_on_net_message", {"type":"error", "message":"操作失败"})
+	_eq("联机报错替换按键音", audio.get("_players")[0].stream, audio.get("_streams")["error"])
+	_eq("报错不叠加第二路声音", audio.get("_next"), 1)
 	var nickname := lobby.find_child("OnlineNickname", true, false) as Label
 	var saved_name := str(root.get_node("Profile").get("player_name"))
 	_eq("联机昵称来自个人档案", lobby.call("_my_name"), saved_name)

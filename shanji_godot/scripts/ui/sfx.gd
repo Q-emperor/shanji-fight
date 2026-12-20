@@ -28,6 +28,8 @@ const UI_SOUNDS := ["click", "keypress", "error"]
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
+var _button_frame := -1
+var _button_player: AudioStreamPlayer
 var enabled := true
 ## 线性音量 0..1，落在 DEFAULT_DB 之下再送出。
 var play_volume := 0.8
@@ -86,13 +88,26 @@ func play(sound: String, volume_db: float = DEFAULT_DB) -> void:
 	var level := ui_volume if UI_SOUNDS.has(sound) else play_volume
 	if level <= 0.001:
 		return
-	var player := _take_player()
+	# 按钮通用音先于业务校验触发。操作被拒时，在同一声道用错误音替换按键音。
+	var frame := Engine.get_process_frames()
+	var player: AudioStreamPlayer
+	if sound == "error" and _button_frame == frame and _button_player != null:
+		player = _button_player
+		_button_player = null
+	else:
+		player = _take_player()
+	if sound == "click" or sound == "keypress":
+		_button_frame = frame
+		_button_player = player
+	elif player == _button_player:
+		_button_player = null
 	player.stream = stream
 	player.volume_db = volume_db + linear_to_db(level) + float(TRIM_DB.get(sound, 0.0))
 	player.play()
 
 
 func stop_all() -> void:
+	_button_player = null
 	for player in _players:
 		player.stop()
 

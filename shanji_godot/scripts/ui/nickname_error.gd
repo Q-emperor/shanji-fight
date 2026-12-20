@@ -28,6 +28,7 @@ func clear_error() -> void:
 
 
 func display(message: String) -> void:
+	Sfx.play("error")
 	clear_error()
 	text = message
 	modulate.a = 1.0

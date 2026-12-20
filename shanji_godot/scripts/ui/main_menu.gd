@@ -273,11 +273,14 @@ func _build_home() -> void:
 	title.text = Profile.player_name
 	title.add_theme_font_size_override("font_size", 46)
 	title.add_theme_color_override("font_color", Color("#f2f5f9"))
-	title.clip_text = true
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 标题按文字的自然宽度向右伸展，避免把下方菜单和分隔线一起撑宽。
+	var title_slot := Control.new()
+	title_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	brand_col.add_child(title_slot)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	brand_col.add_child(title)
+	title_slot.add_child(title)
+	title_slot.custom_minimum_size.y = title.get_minimum_size().y
+	title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_brand_name = title
 	var title_en := Label.new()
 	title_en.name = "BrandSubtitle"
@@ -1253,6 +1256,7 @@ func _fill_profile() -> void:
 			return
 		error.clear_error()
 		if not Profile.set_player_name(clean):
+			Sfx.play("error")
 			save_msg.text = Profile.save_status_text()
 	save.pressed.connect(func(): commit.call(edit.text))
 	edit.text_submitted.connect(commit)
@@ -1530,6 +1534,7 @@ func _on_lobby_closed() -> void:
 
 
 func _show_toast(msg: String) -> void:
+	Sfx.play("error")
 	var lbl := GameTheme.label(msg, GameTheme.FONT_SIZE_BODY, GameTheme.GOLD)
 	lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	lbl.position = Vector2(size.x / 2.0 - 200, 24)

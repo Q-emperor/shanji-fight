@@ -187,6 +187,19 @@ func _check_home_layout(menu: Node) -> void:
 	else:
 		_eq("标题是玩家名称", name_lbl.text, menu.get_node("/root/Profile").get("player_name"))
 		_eq("玩家名称占比较大", name_lbl.get_theme_font_size("font_size") >= 44, true)
+		var original := name_lbl.text
+		var row := menu.find_child("MenuProfile", true, false) as Control
+		var row_width := row.size.x
+		for sample in ["一二三四五六七八", "WWWWWWWWWWWWWWWW"]:
+			name_lbl.text = sample
+			await process_frame
+			await process_frame
+			var width := name_lbl.get_theme_font("font").get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x
+			_eq("主页昵称保持46号字", name_lbl.get_theme_font_size("font_size"), 46)
+			_eq("主页昵称完整显示", name_lbl.size.x >= floorf(width) and not name_lbl.clip_text, true)
+			_eq("长昵称不撑开菜单", row.size.x, row_width)
+		name_lbl.text = original
+		await process_frame
 	var avatar := menu.find_child("HomeAvatar", true, false) as Control
 	_eq("左上角是玩家头像", avatar != null, true)
 	if avatar != null:
@@ -477,7 +490,11 @@ func _check_profile_page(menu: Node) -> void:
 		await process_frame
 		_eq("档案连续空格合并", name_edit.text, "山 ")
 		name_edit.text = "一二三四五六七八九"
+		var audio := root.get_node("Sfx")
+		audio.call("stop_all")
+		audio.set("_next", 0)
 		name_edit.focus_exited.emit()
+		_eq("档案昵称错误播 error", audio.get("_players")[0].stream, audio.get("_streams")["error"])
 		_eq("个人档案失焦不保存超长昵称", profile.get("player_name"), old_name)
 		_eq("失焦保留超长输入", name_edit.text, "一二三四五六七八九")
 		var warning := save_status.get_node("NicknameError") as Label

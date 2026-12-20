@@ -159,5 +159,4 @@ func _submit(value: String) -> void:
 		Sfx.play("keypress")
 		entered.emit()
 		return
-	Sfx.play("error")
 	edit.grab_focus()
