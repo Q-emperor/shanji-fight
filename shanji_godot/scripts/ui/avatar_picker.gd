@@ -117,8 +117,10 @@ func _hero_button(hero: String) -> Button:
 	btn.tooltip_text = "%s · 设为头像" % hero
 	btn.pressed.connect(func():
 		Sfx.play("keypress")
-		Profile.set_avatar_hero(hero)
-		close())
+		if Profile.set_avatar_hero(hero):
+			close()
+		else:
+			_error_label.text = "头像保存失败：存档目录不可写。")
 	var col := VBoxContainer.new()
 	col.set_anchors_preset(Control.PRESET_FULL_RECT)
 	col.offset_left = 8.0
@@ -163,7 +165,7 @@ func _on_file_chosen(path: String) -> void:
 		_error_label.text = "这张图片读不出来，换一张 png / jpg / webp 试试。"
 		return
 	if not Profile.set_avatar_image(img):
-		_error_label.text = "头像保存失败，请换一张试试。"
+		_error_label.text = "头像保存失败：无法写入头像文件（存档目录不可写？）"
 		return
 	Sfx.play("keypress")
 	close()

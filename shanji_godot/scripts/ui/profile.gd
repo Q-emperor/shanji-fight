@@ -14,6 +14,10 @@ const SECTION := "profile"
 ## 自定义图片落盘成 PNG，只保留最近一次选择。
 const AVATAR_CUSTOM_PATH := "user://avatar_custom.png"
 const DEFAULT_AVATAR_HERO := "刘备"
+## 个别环境（受控文件夹/权限异常）可能写不了 user://：自动退回 exe 同目录存档，
+## 读取时两边都找，避免改完名字/头像一重启就丢。
+const FALLBACK_FILE_NAME := "山鸡杀存档.cfg"
+const FALLBACK_AVATAR_NAME := "山鸡杀头像.png"
 const MODE_ORDER := ["identity", "team_open", "team_hidden", "brawl"]
 const MODE_LABELS := {
 	"identity": "身份局",
@@ -26,6 +30,10 @@ const ROLE_ORDER := ["主公", "忠臣", "反贼", "内奸"]
 var player_name := "玩家"
 var avatar_hero := DEFAULT_AVATAR_HERO
 var avatar_custom := false
+var last_save_ok := true
+var last_save_attempted := false
+var _active_path := PATH
+var _using_fallback := false
 var _modes: Dictionary = {}
 
 
@@ -33,10 +41,53 @@ func _ready() -> void:
 	load_profile()
 
 
+func _fallback_path() -> String:
+	var dir := OS.get_executable_path().get_base_dir()
+	if dir == "":
+		return ""
+	return dir.path_join(FALLBACK_FILE_NAME)
+
+
+func _fallback_avatar_path() -> String:
+	var dir := OS.get_executable_path().get_base_dir()
+	if dir == "":
+		return ""
+	return dir.path_join(FALLBACK_AVATAR_NAME)
+
+
+## 当前自定义头像文件的实际路径（优先与存档同一处的文件，找不到再找另一边）。
+func avatar_file_path() -> String:
+	var fb := _fallback_avatar_path()
+	var order: Array = [fb, AVATAR_CUSTOM_PATH] if _using_fallback else [AVATAR_CUSTOM_PATH, fb]
+	for p in order:
+		if String(p) != "" and FileAccess.file_exists(p):
+			return String(p)
+	return AVATAR_CUSTOM_PATH
+
+
+func save_status_text() -> String:
+	if not last_save_attempted:
+		return "自动保存"
+	if not last_save_ok:
+		return "保存失败：存档目录不可写"
+	if _using_fallback:
+		return "已保存（游戏目录）"
+	return "已保存"
+
+
 func load_profile() -> void:
 	_modes.clear()
 	var cfg := ConfigFile.new()
+	var loaded_path := ""
 	if cfg.load(PATH) == OK:
+		loaded_path = PATH
+	else:
+		var fb := _fallback_path()
+		if fb != "" and fb != PATH and cfg.load(fb) == OK:
+			loaded_path = fb
+	_active_path = loaded_path if loaded_path != "" else PATH
+	_using_fallback = loaded_path != "" and loaded_path == _fallback_path()
+	if loaded_path != "":
 		player_name = str(cfg.get_value(SECTION, "player_name", player_name))
 		if player_name.strip_edges() == "":
 			player_name = "玩家"
@@ -44,7 +95,7 @@ func load_profile() -> void:
 		avatar_custom = bool(cfg.get_value(SECTION, "avatar_custom", avatar_custom))
 		if HeroData.get_hero(avatar_hero).is_empty():
 			avatar_hero = DEFAULT_AVATAR_HERO
-		if avatar_custom and not FileAccess.file_exists(AVATAR_CUSTOM_PATH):
+		if avatar_custom and not FileAccess.file_exists(avatar_file_path()):
 			avatar_custom = false
 		for key in MODE_ORDER:
 			_modes[key] = _read_mode(cfg, key)
@@ -53,7 +104,7 @@ func load_profile() -> void:
 			_modes[key] = _empty_mode()
 
 
-func save_profile() -> void:
+func save_profile() -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value(SECTION, "player_name", player_name)
 	cfg.set_value(SECTION, "avatar_hero", avatar_hero)
@@ -68,35 +119,51 @@ func save_profile() -> void:
 		var roles: Dictionary = m.get("wins_by_role", {})
 		for role in ROLE_ORDER:
 			cfg.set_value(sec, "win_" + String(role), int(roles.get(role, 0)))
-	cfg.save(PATH)
+	last_save_attempted = true
+	var err := cfg.save(PATH)
+	if err == OK:
+		_active_path = PATH
+		_using_fallback = false
+		last_save_ok = true
+		return true
+	var fb := _fallback_path()
+	if fb != "" and fb != PATH and cfg.save(fb) == OK:
+		_active_path = fb
+		_using_fallback = true
+		last_save_ok = true
+		return true
+	last_save_ok = false
+	return false
 
 
-func set_player_name(new_name: String) -> void:
+func set_player_name(new_name: String) -> bool:
 	var clean := new_name.strip_edges()
 	if clean == "":
 		clean = "玩家"
 	if clean.length() > 16:
 		clean = clean.substr(0, 16)
 	if clean == player_name:
-		return
+		return last_save_ok
 	player_name = clean
-	save_profile()
+	var ok := save_profile()
 	profile_changed.emit()
+	return ok
 
 
 ## 选内置武将头像：传空名/未知名直接忽略；选完清掉自定义头像开关。
-func set_avatar_hero(hero: String) -> void:
+func set_avatar_hero(hero: String) -> bool:
 	if hero == "" or HeroData.get_hero(hero).is_empty():
-		return
+		return false
 	if avatar_hero == hero and not avatar_custom:
-		return
+		return last_save_ok
 	avatar_hero = hero
 	avatar_custom = false
-	save_profile()
+	var ok := save_profile()
 	profile_changed.emit()
+	return ok
 
 
-## 选自定义头像图片：统一转成 PNG 存进 user://，返回是否写盘成功。
+## 选自定义头像图片：统一转成 PNG 存进 user://（失败时退回 exe 同目录），返回是否写盘成功。
 func set_avatar_image(image: Image) -> bool:
 	if image == null or image.is_empty():
 		return false
@@ -104,12 +171,19 @@ func set_avatar_image(image: Image) -> bool:
 	if img.is_compressed():
 		img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
-	if img.save_png(AVATAR_CUSTOM_PATH) != OK:
+	var err := img.save_png(AVATAR_CUSTOM_PATH)
+	if err != OK:
+		var fb := _fallback_avatar_path()
+		if fb != "":
+			err = img.save_png(fb)
+	if err != OK:
+		last_save_attempted = true
+		last_save_ok = false
 		return false
 	avatar_custom = true
-	save_profile()
+	var ok := save_profile()
 	profile_changed.emit()
-	return true
+	return ok
 
 
 func _empty_mode() -> Dictionary:

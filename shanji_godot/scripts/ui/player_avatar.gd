@@ -49,8 +49,9 @@ func _gui_input(event: InputEvent) -> void:
 func refresh() -> void:
 	_tex = null
 	_hero_crop = true
-	if Profile.avatar_custom and FileAccess.file_exists(Profile.AVATAR_CUSTOM_PATH):
-		var abs_path := ProjectSettings.globalize_path(Profile.AVATAR_CUSTOM_PATH)
+	var custom_path := Profile.avatar_file_path()
+	if Profile.avatar_custom and FileAccess.file_exists(custom_path):
+		var abs_path := ProjectSettings.globalize_path(custom_path)
 		var img := Image.load_from_file(abs_path)
 		if img != null and not img.is_empty():
 			_tex = ImageTexture.create_from_image(img)

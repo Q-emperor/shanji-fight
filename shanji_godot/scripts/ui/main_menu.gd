@@ -1192,8 +1192,23 @@ func _fill_profile() -> void:
 	edit.custom_minimum_size = Vector2(240, 36)
 	name_row.add_child(edit)
 	var save := GameTheme.make_button("保存", GameTheme.ACCENT2, 14, 16)
-	save.pressed.connect(func(): Profile.set_player_name(edit.text))
 	name_row.add_child(save)
+	var save_msg := Label.new()
+	save_msg.name = "ProfileSaveStatus"
+	save_msg.text = Profile.save_status_text()
+	save_msg.add_theme_font_size_override("font_size", 12)
+	save_msg.add_theme_color_override("font_color",
+			TEXT_DIM if Profile.last_save_ok else GameTheme.DANGER.lightened(0.25))
+	save_msg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	name_row.add_child(save_msg)
+	var commit := func(_text: String = "") -> void:
+		if edit.text.strip_edges() == Profile.player_name:
+			save_msg.text = Profile.save_status_text()
+			return
+		Profile.set_player_name(edit.text)
+	save.pressed.connect(func(): commit.call(edit.text))
+	edit.text_submitted.connect(commit)
+	edit.focus_exited.connect(commit)
 
 	var total: Dictionary = Profile.totals()
 	var matches := int(total.get("matches", 0))

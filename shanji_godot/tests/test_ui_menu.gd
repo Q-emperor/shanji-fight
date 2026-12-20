@@ -183,6 +183,10 @@ func _check_codex_pages(menu: Node) -> void:
 	_eq("三张牌扇形排布：左牌外倾", left_card.rotation < -0.05, true)
 	_eq("三张牌扇形排布：右牌外倾", right_card.rotation > 0.05, true)
 	_eq("三张牌扇形排布：中间高两边低", mid_card.position.y < left_card.position.y and mid_card.position.y < right_card.position.y, true)
+	_eq("三张牌摆开：相邻牌不叠在一起",
+			mid_card.position.x - left_card.position.x >= 188.0, true)
+	_eq("三张牌摆开：右牌在中间牌右侧",
+			right_card.position.x - mid_card.position.x >= 188.0, true)
 	var left_x_before := left_card.position.x
 	var right_x_before := right_card.position.x
 	hub.call("force_hover", 1)
@@ -332,12 +336,26 @@ func _check_profile_page(menu: Node) -> void:
 	profile.call("load_profile")
 	_eq("重读存档后头像仍是所选武将", String(profile.get("avatar_hero")), picked_hero)
 
-	## 改名后主页标题与档案同步，并写进存档
-	profile.call("set_player_name", "山鸡测试")
-	await process_frame
+	## 改名：走个人档案的输入框 + 回车提交，检查落盘、状态提示与主页同步
+	var save_status := menu.find_child("ProfileSaveStatus", true, false) as Label
+	_eq("档案页有存档状态提示", save_status != null, true)
+	var name_edit: LineEdit = null
+	if save_status != null:
+		for c in save_status.get_parent().get_children():
+			if c is LineEdit:
+				name_edit = c as LineEdit
+				break
+	_eq("档案页有称呼输入框", name_edit != null, true)
+	if name_edit != null:
+		name_edit.text = "山鸡测试"
+		name_edit.text_submitted.emit(name_edit.text)
+		await process_frame
+	_eq("回车提交后档案名更新", String(profile.get("player_name")), "山鸡测试")
 	var name_lbl := menu.find_child("BrandName", true, false) as Label
 	_eq("改名后主页标题跟着变", name_lbl.text if name_lbl != null else "", "山鸡测试")
 	_eq("改名后档案页还在", String(menu.get("_page_kind")), "profile")
+	var status2 := menu.find_child("ProfileSaveStatus", true, false) as Label
+	_eq("保存状态显示已保存", status2.text if status2 != null else "", "已保存")
 	var cfg2 := ConfigFile.new()
 	var cfg2_ok := cfg2.load("user://profile.cfg") == OK
 	if cfg2_ok:

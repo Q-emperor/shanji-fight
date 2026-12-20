@@ -10,7 +10,7 @@ signal chosen(kind: String)
 
 ## 教程参数（card_fan_demo: hand.gd / card_ui.gd）
 const ROT_MAX := 0.2             ## 最大旋转角度（弧度，约 11.5°）
-const MAX_CARD_SPACING := -60.0  ## 卡牌之间的最大间距（负值=叠放）
+const CARD_GAP := 14.0           ## 三张牌之间留一点缝，摆开一点
 const SCATTER_OFFSET := 120.0    ## 悬停时其他卡牌散开的额外距离
 const ARC_HEIGHT := 40.0         ## 弧形最大高度
 const HOVER_LIFT := 100.0        ## 悬停时提升的像素高度
@@ -75,10 +75,10 @@ func _recalc_base() -> void:
 	if n == 0 or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var card_w := CodexFlashCard.CARD_W
-	## 放得下就按教程的叠放间距；窗口窄时再收紧。
-	var spacing := MAX_CARD_SPACING
+	## 三张牌摆开一点：每张牌之间留 CARD_GAP 的缝；窗口窄时再收紧。
+	var spacing := card_w + CARD_GAP
 	if n > 1:
-		spacing = minf(MAX_CARD_SPACING, (size.x - 80.0 - card_w * float(n)) / float(n - 1))
+		spacing = minf(card_w + CARD_GAP, (size.x - 80.0 - card_w * float(n)) / float(n - 1))
 		spacing = maxf(spacing, -card_w * 0.7)
 	var step := card_w + spacing
 	var total_width := spacing * float(n - 1) + card_w * float(n)
