@@ -41,6 +41,10 @@ func _init() -> void:
 	root.add_child(lobby)
 	await process_frame
 
+	var nickname := lobby.find_child("OnlineNickname", true, false) as Label
+	var saved_name := str(root.get_node("Profile").get("player_name"))
+	_eq("联机昵称来自个人档案", lobby.call("_my_name"), saved_name)
+	_eq("联机昵称只读", nickname != null and nickname.text == saved_name, true)
 	net.set("player_id", "me")
 	net.set("host_id", "me")
 	net.set("is_host", true)

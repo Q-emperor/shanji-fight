@@ -30,6 +30,7 @@ func _init() -> void:
 		_fails.append("Settings autoload 没有起来，背景档位没处存")
 	else:
 		await _check_background(menu, settings)
+	await _check_intro(menu)
 	await _check_home_layout(menu)
 	var profile := root.get_node_or_null("Profile")
 	if profile == null:
@@ -37,7 +38,7 @@ func _init() -> void:
 		print("==== ui menu: 1 failures ====")
 		quit(1)
 		return
-	menu.set("_player_name", profile.get("player_name"))
+
 	await _check_codex_pages(menu)
 	await _check_profile_page(menu)
 	await _check_keyboard_sfx(menu)
@@ -51,6 +52,57 @@ func _init() -> void:
 	for f in _fails:
 		print("  - ", f)
 	quit(0 if _fails.is_empty() else 1)
+
+
+func _check_intro(menu: Node) -> void:
+	var screen := menu.get_node_or_null("StartScreen") as Control
+	if screen == null:
+		_fails.append("缺少开始界面")
+		return
+	var profile := root.get_node("Profile")
+	var old_name: String = profile.get("player_name")
+	var configured: bool = profile.get("nickname_set")
+	var home := menu.get_node("Home") as Control
+	_eq("开始界面隐藏大厅", home.visible, false)
+	var prompt := screen.get_node("StartPrompt") as Label
+	_eq("开场提示", prompt.text, "点击屏幕开始游戏")
+	profile.set("nickname_set", false)
+	_click_control(screen)
+	await process_frame
+	var edit := screen.find_child("StartNickname", true, false) as LineEdit
+	var button := screen.find_child("SubmitNickname", true, false) as Button
+	_eq("点击后出现输入框", edit.is_visible_in_tree() and edit.has_focus(), true)
+	_eq("输入框提示", edit.placeholder_text, "请输入玩家昵称")
+	_eq("昵称长度", edit.max_length, 16)
+	_eq("按钮为方形", button.size, Vector2(56, 56))
+	edit.text = "   "
+	edit.text_submitted.emit(edit.text)
+	_eq("拒绝空白", home.visible, false)
+	edit.text = "  云间  "
+	button.pressed.emit()
+	await process_frame
+	_eq("进入大厅", home.visible, true)
+	_eq("同步档案", profile.get("player_name"), "云间")
+	_eq("同步联机", root.get_node("Net").get("player_name"), "云间")
+	profile.call("load_profile")
+	_eq("重新加载仍记住昵称", profile.get("nickname_set"), true)
+	menu.call("_show_start_screen")
+	_click_control(menu.get_node("StartScreen"))
+	await process_frame
+	_eq("老玩家直接进入大厅", home.visible, true)
+	profile.set("nickname_set", false)
+	menu.call("_show_start_screen")
+	screen = menu.get_node("StartScreen")
+	_click_control(screen)
+	edit = screen.find_child("StartNickname", true, false)
+	edit.text = "玩家"
+	edit.text_submitted.emit(edit.text)
+	await process_frame
+	profile.call("load_profile")
+	_eq("回车提交并记住主动选择的默认名", home.visible and profile.get("nickname_set"), true)
+	profile.call("set_player_name", old_name)
+	profile.set("nickname_set", configured)
+	profile.call("save_profile")
 
 
 ## 一个静音循环的流云视频覆盖大厅，原暗色遮罩仍在视频上方。
@@ -328,6 +380,7 @@ func _check_profile_page(menu: Node) -> void:
 	## 选内置头像：点选择器里的一条，Profile 与存档文件都要跟着变。
 	var profile := menu.get_node("/root/Profile")
 	var old_name: String = String(profile.get("player_name"))
+	var old_set: bool = profile.get("nickname_set")
 	var old_hero: String = String(profile.get("avatar_hero"))
 	var old_custom: bool = bool(profile.get("avatar_custom"))
 	var old_custom_bytes := PackedByteArray()
@@ -385,6 +438,8 @@ func _check_profile_page(menu: Node) -> void:
 
 	## 还原测试前的档案，避免污染测试存档。
 	profile.call("set_player_name", old_name)
+	profile.set("nickname_set", old_set)
+	profile.call("save_profile")
 	if old_custom and not old_custom_bytes.is_empty():
 		var old_img := Image.new()
 		if old_img.load_png_from_buffer(old_custom_bytes) == OK:

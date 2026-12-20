@@ -39,7 +39,6 @@ const PROMPT_CHOICES := [15, 30, 45, 60, 90, 120]
 
 var _host_edit: LineEdit
 var _port_edit: LineEdit
-var _name_edit: LineEdit
 var _status_label: Label
 var _connect_btn: Button
 var _room_list: ItemList
@@ -342,9 +341,13 @@ func _build_topbar() -> PanelContainer:
 	_port_edit.custom_minimum_size = Vector2(72, 0)
 	row.add_child(_port_edit)
 
-	_name_edit = GameTheme.make_input("昵称", Net.player_name)
-	_name_edit.custom_minimum_size = Vector2(120, 0)
-	row.add_child(_name_edit)
+	Net.player_name = Profile.player_name
+	var nickname := GameTheme.label(Profile.player_name, 16, GameTheme.TEXT)
+	nickname.name = "OnlineNickname"
+	nickname.custom_minimum_size = Vector2(120, 0)
+	nickname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nickname.tooltip_text = Profile.player_name
+	row.add_child(nickname)
 
 	_connect_btn = GameTheme.make_button("连接", GameTheme.ACCENT, GameTheme.FONT_SIZE_SMALL)
 	_connect_btn.pressed.connect(_on_connect_pressed)
@@ -548,11 +551,7 @@ func _build_chat_page(box: VBoxContainer) -> void:
 # ---------------------------------------------------------------------------
 
 func _my_name() -> String:
-	var raw := _name_edit.text.strip_edges()
-	if raw == "":
-		raw = Net.player_name
-	Net.player_name = raw
-	return raw
+	return Profile.player_name
 
 
 func _on_connect_pressed() -> void:
@@ -1347,7 +1346,6 @@ func _refresh_page() -> void:
 	_connect_btn.text = "断开连接" if connected else "连接"
 	_host_edit.editable = not connected
 	_port_edit.editable = not connected
-	_name_edit.editable = not connected
 	_room_list.visible = connected and not _in_room
 	_join_btn.visible = connected and not _in_room
 	_create_btn.visible = connected and not _in_room
@@ -1462,7 +1460,7 @@ func _start_table(msg: Dictionary) -> void:
 	var eng := NetEngine.new()
 	eng.setup(_send_to_net, Net.player_id)
 	var table := packed.instantiate()
-	table.call("setup_online", eng, Net.player_id, Net.player_name)
+	table.call("setup_online", eng, Net.player_id, Profile.player_name)
 	table.tree_exited.connect(_on_table_closed)
 	_table_active = true
 	_show_own_table(table)
@@ -1490,7 +1488,7 @@ func _start_spectate_table(msg: Dictionary) -> void:
 	var eng := NetEngine.new()
 	eng.setup(_send_to_net, Net.player_id)
 	var table := packed.instantiate()
-	table.call("setup_online", eng, Net.player_id, Net.player_name, true)
+	table.call("setup_online", eng, Net.player_id, Profile.player_name, true)
 	table.tree_exited.connect(_on_table_closed)
 	_table_active = true
 	_show_own_table(table)

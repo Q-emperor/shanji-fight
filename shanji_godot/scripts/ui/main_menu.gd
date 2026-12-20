@@ -65,7 +65,7 @@ const HOME_MENU_DESC := "滚木"
 const HOME_TIP_INTERVAL := 5.0
 const HOME_MENU_HOVER_SCALE := 1.12
 
-var _player_name := "玩家"
+var _start_screen: Control
 var _bot_count := 4
 var _difficulty := "normal"
 var _mode := "identity"
@@ -107,7 +107,7 @@ func _ready() -> void:
 	name = "MainMenu"
 	theme = GameTheme.tooltip_theme()
 	get_window().title = GameTheme.WINDOW_TITLE
-	_player_name = Profile.player_name
+	Net.player_name = Profile.player_name
 	_gallery = _sorted_heroes()
 	if _gallery.is_empty():
 		_gallery = [""]
@@ -124,8 +124,31 @@ func _ready() -> void:
 	visibility_changed.connect(_sync_music)
 	Profile.profile_changed.connect(_on_profile_changed)
 	_sync_music()
-	if not _maybe_auto_start():
-		_maybe_shot()
+	if _maybe_auto_start():
+		return
+	var args := OS.get_cmdline_user_args()
+	if not args.has("--shot") or args.has("--intro"):
+		_show_start_screen()
+	_maybe_shot()
+
+
+func _show_start_screen() -> void:
+	_home.hide()
+	_enter_btn.hide()
+	_tips_timer.stop()
+	_start_screen = preload("res://scripts/ui/start_screen.gd").new()
+	_start_screen.name = "StartScreen"
+	add_child(_start_screen)
+	_start_screen.connect("entered", _enter_home, CONNECT_ONE_SHOT)
+
+
+func _enter_home() -> void:
+	_start_screen.hide()
+	_start_screen.queue_free()
+	_start_screen = null
+	_home.show()
+	_enter_btn.show()
+	_tips_timer.start()
 
 
 # ---------------------------------------------------------------------------
@@ -909,7 +932,7 @@ func _open_single_page() -> void:
 
 	left.add_child(_spacer(2))
 	left.add_child(_section_title("设置"))
-	left.add_child(_field("昵称", _make_name_input()))
+	left.add_child(_field("昵称", GameTheme.label(Profile.player_name, 16, TEXT)))
 	left.add_child(_field("机器人数量", _make_bot_option()))
 	left.add_child(_field("人机难度", _make_difficulty_option()))
 	var hero_note := Label.new()
@@ -1189,7 +1212,7 @@ func _fill_profile() -> void:
 	name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	name_row.add_child(name_lbl)
 	var edit := GameTheme.make_input("你的称呼", Profile.player_name)
-	edit.max_length = 16
+	edit.max_length = Profile.NAME_LIMIT
 	edit.custom_minimum_size = Vector2(240, 36)
 	name_row.add_child(edit)
 	var save := GameTheme.make_button("保存", GameTheme.ACCENT2, 14, 16)
@@ -1203,10 +1226,16 @@ func _fill_profile() -> void:
 	save_msg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	name_row.add_child(save_msg)
 	var commit := func(_text: String = "") -> void:
+		if edit.text.strip_edges().is_empty():
+			edit.text = Profile.player_name
+			save_msg.text = "昵称不能为空"
+			return
 		if edit.text.strip_edges() == Profile.player_name:
+			edit.text = Profile.player_name
 			save_msg.text = Profile.save_status_text()
 			return
-		Profile.set_player_name(edit.text)
+		if not Profile.set_player_name(edit.text):
+			save_msg.text = Profile.save_status_text()
 	save.pressed.connect(func(): commit.call(edit.text))
 	edit.text_submitted.connect(commit)
 	edit.focus_exited.connect(commit)
@@ -1341,7 +1370,7 @@ func _start_table(hero_name: String) -> void:
 		_show_toast("无法加载游戏场景")
 		return
 	var table := scene.instantiate()
-	table.call("setup_single_player", _player_name, hero_name, _bot_count, _mode, _difficulty)
+	table.call("setup_single_player", Profile.player_name, hero_name, _bot_count, _mode, _difficulty)
 	get_tree().root.add_child.call_deferred(table)
 	hide()
 
@@ -1354,7 +1383,7 @@ func _start_table_from(args: Dictionary) -> void:
 		return
 	var table := scene.instantiate()
 	table.call("setup_single_player",
-			String(args.get("name", _player_name)),
+			Profile.player_name,
 			String(args.get("hero", "")),
 			int(args.get("bots", _bot_count)),
 			String(args.get("mode", _mode)),
@@ -1377,17 +1406,6 @@ func _field(caption: String, ctrl: Control) -> HBoxContainer:
 	ctrl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(ctrl)
 	return row
-
-
-func _make_name_input() -> LineEdit:
-	var edit := GameTheme.make_input("请输入昵称", _player_name)
-	edit.text_changed.connect(func(t: String):
-		_player_name = t.strip_edges() if not t.strip_edges().is_empty() else "玩家")
-	edit.text_submitted.connect(func(t: String):
-		Sfx.play("keypress")
-		Profile.set_player_name(t))
-	edit.focus_exited.connect(func(): Profile.set_player_name(edit.text))
-	return edit
 
 
 func _make_bot_option() -> OptionButton:
@@ -1470,9 +1488,9 @@ func _on_open_settings() -> void:
 
 
 func _on_profile_changed() -> void:
-	_player_name = Profile.player_name
+	Net.player_name = Profile.player_name
 	if _brand_name != null and is_instance_valid(_brand_name):
-		_brand_name.text = _player_name
+		_brand_name.text = Profile.player_name
 	if _page_kind == "profile":
 		_open_profile_page()
 
@@ -1511,6 +1529,8 @@ func _show_toast(msg: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(_start_screen):
+		return
 	if not event.is_pressed() or event.is_echo():
 		return
 	if is_instance_valid(_settings) or is_instance_valid(_draft):

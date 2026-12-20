@@ -27,7 +27,9 @@ const MODE_LABELS := {
 }
 const ROLE_ORDER := ["主公", "忠臣", "反贼", "内奸"]
 
+const NAME_LIMIT := 16
 var player_name := "玩家"
+var nickname_set := false
 var avatar_hero := DEFAULT_AVATAR_HERO
 var avatar_custom := false
 var last_save_ok := true
@@ -77,6 +79,8 @@ func save_status_text() -> String:
 
 func load_profile() -> void:
 	_modes.clear()
+	player_name = "玩家"
+	nickname_set = false
 	var cfg := ConfigFile.new()
 	var loaded_path := ""
 	if cfg.load(PATH) == OK:
@@ -88,9 +92,11 @@ func load_profile() -> void:
 	_active_path = loaded_path if loaded_path != "" else PATH
 	_using_fallback = loaded_path != "" and loaded_path == _fallback_path()
 	if loaded_path != "":
-		player_name = str(cfg.get_value(SECTION, "player_name", player_name))
+		player_name = str(cfg.get_value(SECTION, "player_name", player_name)).strip_edges()
 		if player_name.strip_edges() == "":
 			player_name = "玩家"
+		else:
+			nickname_set = bool(cfg.get_value(SECTION, "nickname_set", player_name != "玩家"))
 		avatar_hero = str(cfg.get_value(SECTION, "avatar_hero", avatar_hero))
 		avatar_custom = bool(cfg.get_value(SECTION, "avatar_custom", avatar_custom))
 		if HeroData.get_hero(avatar_hero).is_empty():
@@ -107,6 +113,7 @@ func load_profile() -> void:
 func save_profile() -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value(SECTION, "player_name", player_name)
+	cfg.set_value(SECTION, "nickname_set", nickname_set)
 	cfg.set_value(SECTION, "avatar_hero", avatar_hero)
 	cfg.set_value(SECTION, "avatar_custom", avatar_custom)
 	for key in MODE_ORDER:
@@ -137,17 +144,21 @@ func save_profile() -> bool:
 
 
 func set_player_name(new_name: String) -> bool:
-	var clean := new_name.strip_edges()
+	var clean := new_name.strip_edges().left(NAME_LIMIT).strip_edges()
 	if clean == "":
-		clean = "玩家"
-	if clean.length() > 16:
-		clean = clean.substr(0, 16)
-	if clean == player_name:
-		return last_save_ok
+		return false
+	if clean == player_name and nickname_set and last_save_ok:
+		return true
+	var previous := player_name
+	var was_set := nickname_set
 	player_name = clean
-	var ok := save_profile()
+	nickname_set = true
+	if not save_profile():
+		player_name = previous
+		nickname_set = was_set
+		return false
 	profile_changed.emit()
-	return ok
+	return true
 
 
 ## 选内置武将头像：传空名/未知名直接忽略；选完清掉自定义头像开关。
