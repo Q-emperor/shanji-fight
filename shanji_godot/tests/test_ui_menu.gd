@@ -790,6 +790,8 @@ func _check_identity_floor(menu: Node) -> void:
 
 ## 开始按钮只发牌，不直接开局：三张牌面 →（可重抽两批）→ 点一张 → 确认 → 桌面。
 func _check_draft_then_start(menu: Node) -> void:
+	## 上一段身份局测试把桌面关掉后主菜单还是隐藏的；选将必须可见才会排版。
+	(menu as Control).show()
 	menu.call("_select_mode", "2v2")
 	menu.call("_on_start_single_player")
 	await process_frame
@@ -834,10 +836,30 @@ func _check_draft_then_start(menu: Node) -> void:
 		_eq("选将底部提示再次点击看详细", hint_lbl.text.contains("再次点击查看"), true)
 	## 旧的逐格网格没了，列表是竖着的 VBox。
 	_eq("列表是纵向容器", cards_root is VBoxContainer, true)
+	## 悬停放大 1.035 倍时，第一行不能越出滚动框把头像裁掉。
+	await process_frame
+	await process_frame
+	var list_pad := draft.find_child("DraftListMargin", true, false) as MarginContainer
+	_eq("选将列表留了悬停安全边距",
+			list_pad != null and list_pad.get_theme_constant("margin_left") >= 12, true)
+	var scroll_box := draft.find_child("DraftScroll", true, false) as ScrollContainer
+	if scroll_box != null and first_row != null:
+		var row_rect := first_row.get_global_rect()
+		var view_rect := scroll_box.get_global_rect()
+		var grow := row_rect.size.x * 0.035 * 0.5
+		_eq("悬停放大后不越过滚动框左边 row=%s view=%s grow=%.2f" % [str(row_rect), str(view_rect), grow],
+				row_rect.position.x - grow >= view_rect.position.x - 0.5, true)
+		_eq("悬停放大后不越过滚动框右边",
+				row_rect.end.x + grow <= view_rect.end.x + 0.5, true)
+
+	## 随机一个改成转轮：转完自动选中目标武将。
+	await _check_random_roulette(draft, menu, offers)
 
 	## 重抽之后牌面是新的，挑牌要按换过的这批来。
 	offers = draft.call("hero_choices")
 	var want := String(offers[1])
+	if want == String(draft.call("selected")):
+		want = String(offers[0])
 	draft.call("_on_card_pressed", want)
 	_eq("点牌面记下选中武将", String(draft.call("selected")), want)
 	_eq("选中后确认键可点", bool((draft.get("_confirm") as Button).disabled), false)
@@ -875,6 +897,34 @@ func _check_draft_then_start(menu: Node) -> void:
 	_eq("一桌武将不重样", _distinct(_heroes(eng)).size(), eng.seat_order.size())
 	table.queue_free()
 	await process_frame
+
+
+## 随机一个：弹出转轮，滚完自动把停下的武将选中；期间按钮锁住、遮罩挡住下层。
+func _check_random_roulette(draft: Node, menu: Node, offers: Array) -> void:
+	var random_btn := draft.find_child("DraftRandom", true, false) as Button
+	if random_btn == null:
+		_fails.append("选将面板没有随机按钮")
+		return
+	draft.call("_on_random")
+	await process_frame
+	var roulette: Node = draft.get("_roulette")
+	if roulette == null:
+		_fails.append("点随机一个没有弹出转轮")
+		return
+	var target := String(roulette.get("target_hero"))
+	_eq("转轮目标是可选武将", offers.has(target), true)
+	_eq("转轮期间随机按钮锁住", random_btn.disabled, true)
+	_eq("转轮期间不提前选中", String(draft.call("selected")), "")
+	Engine.time_scale = 4.0
+	await create_timer(2.9).timeout
+	Engine.time_scale = 1.0
+	await process_frame
+	await process_frame
+	_eq("转轮结束后随机按钮恢复", random_btn.disabled, false)
+	_eq("转轮停下的武将自动选中", String(draft.call("selected")), target)
+	_eq("自动选中后确认键可点", bool((draft.get("_confirm") as Button).disabled), false)
+	_eq("转轮遮罩已关闭", menu.find_child("DraftRouletteOverlay", true, false), null)
+	_eq("转轮引用已清空", draft.get("_roulette"), null)
 
 
 ## 重抽两次：换一批三张牌面、次数就地扣掉，第三次按钮就该锁死。

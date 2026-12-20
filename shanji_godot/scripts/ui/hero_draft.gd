@@ -13,10 +13,15 @@ signal cancelled
 ## 玩家点了重抽：调用方负责发一批新牌面回来（set_choices + rerolls_left）。
 signal reroll_requested
 
+const DraftRouletteScript := preload("res://scripts/ui/draft_roulette.gd")
 const CARD_W := 760
 const CARD_H := 96
 const AVATAR := 76
 const HINT_W := 620
+## 悬停时按钮会放大 1.035 倍（GameTheme.attach_click_fx），滚动容器必须留出
+## 左右余量，否则第一列头像放大后会被 ScrollContainer 裁掉。
+const LIST_PAD_X := 16
+const LIST_PAD_Y := 10
 ## 随意选将：单机把全部武将铺成一列，玩家自己挑，不再发三张。
 const FREE_COLS := 1
 ## 重抽次数上限，服务器下发时没带数字就按这个兜底。
@@ -44,6 +49,8 @@ var _host: Control
 var _detail: HeroDetailOverlay
 var _free := false
 var _scroll: ScrollContainer
+var _random_btn: Button
+var _roulette = null
 
 
 var rerolls_left: int:
@@ -83,6 +90,7 @@ static func popup(parent: Control, choices: Array, title: String, free := false)
 
 ## 收起自己（连同遮罩）。挂在遮罩上而不是面板上，调用方不用记两个引用。
 func close() -> void:
+	_cancel_roulette()
 	if _overlay != null:
 		_overlay.queue_free()
 		_overlay = null
@@ -125,14 +133,24 @@ func _ready() -> void:
 	## 列表：三选一给不算高的滚动框，随意选将给 470 高的滚动框。
 	_scroll = ScrollContainer.new()
 	_scroll.name = "DraftScroll"
-	_scroll.custom_minimum_size = Vector2(CARD_W + 8, 470 if _free else (CARD_H + ROW_SEP) * 3 + 8)
+	_scroll.custom_minimum_size = Vector2(CARD_W + LIST_PAD_X * 2 + 32,
+			470 if _free else (CARD_H + ROW_SEP) * 3 - ROW_SEP + LIST_PAD_Y * 2 + 4)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(_scroll)
+	var list_pad := MarginContainer.new()
+	list_pad.name = "DraftListMargin"
+	list_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	list_pad.add_theme_constant_override("margin_left", LIST_PAD_X)
+	list_pad.add_theme_constant_override("margin_right", LIST_PAD_X)
+	list_pad.add_theme_constant_override("margin_top", LIST_PAD_Y)
+	list_pad.add_theme_constant_override("margin_bottom", LIST_PAD_Y)
+	_scroll.add_child(list_pad)
 	_list = VBoxContainer.new()
 	_list.name = "DraftCards"
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", ROW_SEP)
-	_scroll.add_child(_list)
+	list_pad.add_child(_list)
 	## 旧代码里的两个名字都并到这个列表上。
 	_cards_box = _list
 	_grid = _list
@@ -152,9 +170,10 @@ func _ready() -> void:
 	_reroll.pressed.connect(_on_reroll)
 	footer.add_child(_reroll)
 
-	var random_btn := GameTheme.make_button("随机一个", GameTheme.ACCENT2)
-	random_btn.pressed.connect(_on_random)
-	footer.add_child(random_btn)
+	_random_btn = GameTheme.make_button("随机一个", GameTheme.ACCENT2)
+	_random_btn.name = "DraftRandom"
+	_random_btn.pressed.connect(_on_random)
+	footer.add_child(_random_btn)
 
 	_confirm = GameTheme.make_button("确认选将", GameTheme.ACCENT)
 	_confirm.name = "DraftConfirm"
@@ -175,6 +194,7 @@ func _ready() -> void:
 func _rebuild() -> void:
 	if not _built:
 		return
+	_cancel_roulette()
 	GameTheme.clear_children_sync(_list)
 	_selected = ""
 	if is_instance_valid(_detail):
@@ -396,10 +416,51 @@ func _on_card_hover(_hero_name: String) -> void:
 	pass
 
 
+## 随机一个改成转轮：先把目标武将定下来，转轮停在谁身上，就把谁选中。
 func _on_random() -> void:
-	if _choices.is_empty():
+	if _choices.is_empty() or is_instance_valid(_roulette):
 		return
-	_on_card_pressed(_choices[randi() % _choices.size()])
+	var target: String = _choices[randi() % _choices.size()]
+	var host: Control = _host
+	if host == null:
+		host = get_tree().current_scene as Control
+	if host == null:
+		return
+	if _random_btn != null:
+		_random_btn.disabled = true
+	_roulette = DraftRouletteScript.play(host, _choices, target)
+	_roulette.landed.connect(_on_random_landed)
+
+
+func _on_random_landed(hero_name: String) -> void:
+	_roulette = null
+	if is_instance_valid(_random_btn):
+		_random_btn.disabled = false
+	if not _choices.has(hero_name):
+		return
+	_selected = hero_name
+	_confirm.disabled = false
+	_hint.text = _preview_hint()
+	_sync_pressed()
+	_scroll_to_row(hero_name)
+
+
+func _scroll_to_row(hero_name: String) -> void:
+	if _scroll == null or _list == null:
+		return
+	for child in _list.get_children():
+		var btn := child as Button
+		if btn != null and String(btn.get_meta("hero", "")) == hero_name:
+			_scroll.ensure_control_visible(btn)
+			return
+
+
+func _cancel_roulette() -> void:
+	if is_instance_valid(_roulette):
+		_roulette.cancel()
+	_roulette = null
+	if is_instance_valid(_random_btn):
+		_random_btn.disabled = false
 
 
 ## 点重抽只是提请求：次数不在这里扣。联机要等服务器认账，

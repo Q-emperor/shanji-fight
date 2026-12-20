@@ -1660,6 +1660,20 @@ func _maybe_shot() -> void:
 		if args.has("--detail"):
 			if is_instance_valid(_draft):
 				_draft.call("_open_detail", _str_arg(args, "--detail", "刘备"))
+		if args.has("--draft-random") and is_instance_valid(_draft):
+			_draft.call("_on_random")
+			var rw := float(_str_arg(args, "--random-wait", "1.2"))
+			if rw > 0.0:
+				await get_tree().create_timer(rw).timeout
+		if args.has("--draft-hover") and is_instance_valid(_draft):
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var draft_list := _draft.get("_list") as Control
+			if draft_list != null and draft_list.get_child_count() > 0:
+				var first_btn := draft_list.get_child(0) as BaseButton
+				if first_btn != null:
+					first_btn.mouse_entered.emit()
+					await get_tree().create_timer(0.4).timeout
 	if args.has("--settings"):
 		_on_open_settings()
 		if args.has("--tab") and is_instance_valid(_settings):
