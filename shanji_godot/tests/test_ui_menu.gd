@@ -90,6 +90,8 @@ func _check_intro(menu: Node) -> void:
 	edit.text = "山鸡"
 	edit.caret_column = 1
 	edit.insert_text_at_caret("   A   ")
+	# 脚本插入不会自动发出用户粘贴时的 text_changed。
+	edit.text_changed.emit(edit.text)
 	await process_frame
 	_eq("开场粘贴合并空格", edit.text, "山 A 鸡")
 	_eq("中间粘贴光标", edit.caret_column, 4)
@@ -466,7 +468,12 @@ func _check_profile_page(menu: Node) -> void:
 	if name_edit != null:
 		name_edit.text = "山 "
 		name_edit.caret_column = 2
-		name_edit.insert_text_at_caret(" ")
+		name_edit.grab_focus()
+		var space := InputEventKey.new()
+		space.keycode = KEY_SPACE
+		space.unicode = 32
+		space.pressed = true
+		name_edit.get_viewport().push_input(space)
 		await process_frame
 		_eq("档案连续空格合并", name_edit.text, "山 ")
 		name_edit.text = "一二三四五六七八九"
