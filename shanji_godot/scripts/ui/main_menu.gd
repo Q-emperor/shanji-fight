@@ -1216,8 +1216,7 @@ func _fill_profile() -> void:
 	name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	name_row.add_child(name_lbl)
 	var edit := GameTheme.make_input("你的称呼", Profile.player_name)
-	edit.caret_blink = true
-	edit.caret_blink_interval = 0.5
+	Profile.configure_nickname_input(edit)
 	edit.custom_minimum_size = Vector2(240, 36)
 	name_row.add_child(edit)
 	var save := GameTheme.make_button("保存", GameTheme.ACCENT2, 14, 16)

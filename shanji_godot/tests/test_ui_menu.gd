@@ -84,20 +84,29 @@ func _check_intro(menu: Node) -> void:
 	for invalid in ["一二三四五六七八九", "一二三四五六ABCDE", "12345678901234567", "繁體字測試名稱甲乙"]:
 		_eq("超长昵称：" + invalid, profile.call("nickname_error", invalid), "昵称长度超过限制")
 	_eq("全角空格", profile.call("nickname_error", "　 "), "昵称不能为空")
+	_eq("合并空格并去首尾", profile.call("clean_nickname", "  山   鸡  杀　"), "山 鸡 杀")
+	_eq("空格占一格正好满", profile.call("nickname_error", "一二三四五六七   A"), "")
+	_eq("空格导致超限", profile.call("nickname_error", "一二三四五六七 AB"), "昵称长度超过限制")
+	edit.text = "山鸡"
+	edit.caret_column = 1
+	edit.insert_text_at_caret("   A   ")
+	await process_frame
+	_eq("开场粘贴合并空格", edit.text, "山 A 鸡")
+	_eq("中间粘贴光标", edit.caret_column, 4)
 	_eq("按钮为方形", button.size, Vector2(56, 56))
 	edit.text = "   "
 	edit.text_submitted.emit(edit.text)
 	_eq("拒绝空白", home.visible, false)
 	var warning := screen.find_child("NicknameError", true, false) as Label
 	_eq("开场提示字号", warning.get_theme_font_size("font_size"), 20)
-	_eq("空名光晕", warning.get_node("NoticeGlow").is_visible_in_tree(), true)
+	_eq("错误提示无光晕", warning.has_node("NoticeGlow"), false)
 	_eq("空名红字", warning.text, "昵称不能为空")
 	_eq("无描边", warning.get_theme_constant("outline_size"), 0)
 	edit.text = "一二三四五六七八九"
 	button.pressed.emit()
 	_eq("超长输入不进大厅", home.visible, false)
 	_eq("超长保留原输入", edit.text, "一二三四五六七八九")
-	_eq("超长光晕", warning.get_node("NoticeGlow").is_visible_in_tree(), true)
+	_eq("错误提示加粗", (warning.get_theme_font("font") as FontVariation).variation_embolden > 0, true)
 	warning.call("_shake", 1.0 / 24.0)
 	var first_peak := absf(warning.position.x)
 	warning.call("_shake", 21.0 / 24.0)
@@ -455,6 +464,11 @@ func _check_profile_page(menu: Node) -> void:
 				break
 	_eq("档案页有称呼输入框", name_edit != null, true)
 	if name_edit != null:
+		name_edit.text = "山 "
+		name_edit.caret_column = 2
+		name_edit.insert_text_at_caret(" ")
+		await process_frame
+		_eq("档案连续空格合并", name_edit.text, "山 ")
 		name_edit.text = "一二三四五六七八九"
 		name_edit.focus_exited.emit()
 		_eq("个人档案失焦不保存超长昵称", profile.get("player_name"), old_name)

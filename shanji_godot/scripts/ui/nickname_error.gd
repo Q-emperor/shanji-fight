@@ -8,6 +8,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var bold := FontVariation.new()
+	bold.base_font = GameTheme.ui_font()
+	bold.variation_embolden = 0.65
+	add_theme_font_override("font", bold)
 	add_theme_font_size_override("font_size", 20)
 	add_theme_color_override("font_color", Color("#ff4444"))
 	add_theme_color_override("font_shadow_color", Color.TRANSPARENT)

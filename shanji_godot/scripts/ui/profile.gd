@@ -29,6 +29,7 @@ const ROLE_ORDER := ["主公", "忠臣", "反贼", "内奸"]
 
 const NAME_LIMIT := 16
 var _han := RegEx.create_from_string(r"\p{Han}")
+var _spaces := RegEx.create_from_string(r"(*UCP)\s{2,}")
 var _edges := RegEx.create_from_string(r"(*UCP)^\s+|\s+$")
 var player_name := "玩家"
 var nickname_set := false
@@ -145,8 +146,22 @@ func save_profile() -> bool:
 	return false
 
 
+func configure_nickname_input(edit: LineEdit) -> void:
+	edit.caret_blink = true
+	edit.caret_blink_interval = 0.5
+	edit.text_changed.connect(func(value: String) -> void:
+		var merged := _spaces.sub(value, " ", true)
+		if merged != value:
+			# 从光标前的内容计算新位置，避免在昵称中间粘贴后跳到末尾。
+			var prefix := value.left(edit.caret_column)
+			edit.text = merged
+			edit.caret_column = _spaces.sub(prefix, " ", true).length()
+	)
+
+
 func clean_nickname(value: String) -> String:
-	return _edges.sub(value.strip_edges(), "", true)
+	var trimmed := _edges.sub(value.strip_edges(), "", true)
+	return _spaces.sub(trimmed, " ", true)
 
 
 func nickname_error(value: String) -> String:
