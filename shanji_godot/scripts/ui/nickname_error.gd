@@ -1,6 +1,7 @@
 extends Label
 ## 由独立提示层承担位移，不移动输入框或相邻按钮。
 var animation: Tween
+var rest_x := 0.0
 
 
 func _ready() -> void:
@@ -22,7 +23,7 @@ func _ready() -> void:
 func clear_error() -> void:
 	if animation != null and animation.is_valid():
 		animation.kill()
-	position.x = 0
+	position.x = rest_x
 	hide()
 
 
@@ -39,4 +40,4 @@ func display(message: String) -> void:
 
 
 func _shake(progress: float) -> void:
-	position.x = roundf(16.0 * (1.0 - progress) * sin(TAU * 6.0 * progress))
+	position.x = rest_x + roundf(16.0 * (1.0 - progress) * sin(TAU * 6.0 * progress))

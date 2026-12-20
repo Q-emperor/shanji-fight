@@ -480,7 +480,12 @@ func _check_profile_page(menu: Node) -> void:
 		name_edit.focus_exited.emit()
 		_eq("个人档案失焦不保存超长昵称", profile.get("player_name"), old_name)
 		_eq("失焦保留超长输入", name_edit.text, "一二三四五六七八九")
-		_eq("档案提示字号", (save_status.get_node("NicknameError") as Label).get_theme_font_size("font_size"), 10)
+		var warning := save_status.get_node("NicknameError") as Label
+		_eq("档案提示字号", warning.get_theme_font_size("font_size"), 14)
+		_eq("档案提示常规字重", warning.get_theme_font("font") is FontVariation, false)
+		_eq("档案提示左对齐", warning.horizontal_alignment, HORIZONTAL_ALIGNMENT_LEFT)
+		var save_button := save_status.get_parent().get_child(save_status.get_index() - 1) as Button
+		_eq("档案提示距保存按钮 8 像素", warning.global_position.x - save_button.get_global_rect().end.x, 8.0)
 		_eq("档案显示超长提示", save_status.get_node("NicknameError").get("text"), "昵称长度超过限制")
 		name_edit.text = "   "
 		name_edit.text_submitted.emit(name_edit.text)
