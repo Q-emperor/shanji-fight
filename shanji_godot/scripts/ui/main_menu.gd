@@ -375,7 +375,7 @@ func _on_menu_hover_in(btn: Button, kind: String) -> void:
 	if btn == null or not is_instance_valid(btn):
 		return
 	_show_home_preview(kind)
-	var row: Control = btn.get_meta("row", null) as Control
+	var row: Control = btn.get_meta("row", false) as Control
 	if row == null or not is_instance_valid(row):
 		return
 	row.pivot_offset = row.size * 0.5
@@ -386,14 +386,14 @@ func _on_menu_hover_out(btn: Button) -> void:
 	_hide_home_preview()
 	if btn == null or not is_instance_valid(btn):
 		return
-	var row: Control = btn.get_meta("row", null) as Control
+	var row: Control = btn.get_meta("row", false) as Control
 	if row == null or not is_instance_valid(row):
 		return
 	_tween_menu_row(row, Vector2.ONE, 0.14)
 
 
 func _tween_menu_row(row: Control, target: Vector2, dur: float) -> void:
-	var old = row.get_meta("_hover_tw", null)
+	var old = row.get_meta("_hover_tw", false)
 	if old is Tween and (old as Tween).is_valid():
 		(old as Tween).kill()
 	var tw := row.create_tween()
@@ -410,10 +410,10 @@ func _reset_home_hover() -> void:
 	for b in _menu_buttons.values():
 		if b == null or not is_instance_valid(b):
 			continue
-		var row: Control = (b as Button).get_meta("row", null) as Control
+		var row: Control = (b as Button).get_meta("row", false) as Control
 		if row == null or not is_instance_valid(row):
 			continue
-		var old = row.get_meta("_hover_tw", null)
+		var old = row.get_meta("_hover_tw", false)
 		if old is Tween and (old as Tween).is_valid():
 			(old as Tween).kill()
 		row.scale = Vector2.ONE
