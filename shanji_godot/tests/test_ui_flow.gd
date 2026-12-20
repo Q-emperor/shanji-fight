@@ -164,6 +164,10 @@ func _check_keyboard_sfx() -> void:
 	got = _table_key_stream(sfx, table, KEY_ESCAPE)
 	_eq("牌桌 ESC 收起菜单播 click", got, click)
 	_eq("ESC 后菜单已收起", bool((table.get("_menu_overlay") as Control).visible), false)
+	## 空格只有在玩家自己的出牌阶段才有效；先固定到玩家回合，避免随机首手导致误播错误音。
+	var eng := _engine(table)
+	eng.current_player_id = HUMAN
+	eng.turn_phase = GameEngine.TurnPhase.PLAY
 	got = _table_key_stream(sfx, table, KEY_SPACE)
 	_eq("牌桌空格结束回合播 click", got, click)
 	table.queue_free()
