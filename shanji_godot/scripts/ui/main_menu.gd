@@ -1234,6 +1234,7 @@ func _fill_profile() -> void:
 	name_row.add_child(save_msg)
 	var error := preload("res://scripts/ui/nickname_error.gd").new()
 	save_msg.add_child(error)
+	error.add_theme_font_size_override("font_size", 10)
 	error.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var commit := func(_text: String = "") -> void:
 		var clean := Profile.clean_nickname(edit.text)

@@ -89,12 +89,19 @@ func _check_intro(menu: Node) -> void:
 	edit.text_submitted.emit(edit.text)
 	_eq("拒绝空白", home.visible, false)
 	var warning := screen.find_child("NicknameError", true, false) as Label
+	_eq("开场提示字号", warning.get_theme_font_size("font_size"), 20)
+	_eq("空名光晕", warning.get_node("NoticeGlow").is_visible_in_tree(), true)
 	_eq("空名红字", warning.text, "昵称不能为空")
 	_eq("无描边", warning.get_theme_constant("outline_size"), 0)
 	edit.text = "一二三四五六七八九"
 	button.pressed.emit()
 	_eq("超长输入不进大厅", home.visible, false)
 	_eq("超长保留原输入", edit.text, "一二三四五六七八九")
+	_eq("超长光晕", warning.get_node("NoticeGlow").is_visible_in_tree(), true)
+	warning.call("_shake", 1.0 / 24.0)
+	var first_peak := absf(warning.position.x)
+	warning.call("_shake", 21.0 / 24.0)
+	_eq("末次振幅减弱", absf(warning.position.x) < first_peak and first_peak > 14, true)
 	_eq("超长提示", warning.text, "昵称长度超过限制")
 	_eq("原名不变", profile.get("player_name"), old_name)
 	await create_timer(0.65).timeout
@@ -452,6 +459,7 @@ func _check_profile_page(menu: Node) -> void:
 		name_edit.focus_exited.emit()
 		_eq("个人档案失焦不保存超长昵称", profile.get("player_name"), old_name)
 		_eq("失焦保留超长输入", name_edit.text, "一二三四五六七八九")
+		_eq("档案提示字号", (save_status.get_node("NicknameError") as Label).get_theme_font_size("font_size"), 10)
 		_eq("档案显示超长提示", save_status.get_node("NicknameError").get("text"), "昵称长度超过限制")
 		name_edit.text = "   "
 		name_edit.text_submitted.emit(name_edit.text)

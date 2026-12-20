@@ -35,4 +35,4 @@ func display(message: String) -> void:
 
 
 func _shake(progress: float) -> void:
-	position.x = roundf(16.0 * sin(TAU * 6.0 * progress))
+	position.x = roundf(16.0 * (1.0 - progress) * sin(TAU * 6.0 * progress))

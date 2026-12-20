@@ -8,6 +8,7 @@ var prompt := Label.new()
 var form := HBoxContainer.new()
 var edit := GameTheme.make_input("请输入玩家昵称")
 var notice := preload("res://scripts/ui/nickname_error.gd").new()
+var notice_glow := TextureRect.new()
 var pulse: Tween
 var force_nickname := OS.get_environment("SHANJI_TEST_NICKNAME") == "1"
 
@@ -24,7 +25,7 @@ func _ready() -> void:
 	light.fill_to = Vector2(1, 0.5)
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.38, 0.62, 1.0])
-	grad.colors = PackedColorArray([Color(1, 1, 1, 0.50), Color(1, 1, 1, 0.39), Color(1, 1, 1, 0.21), Color(1, 1, 1, 0)])
+	grad.colors = PackedColorArray([Color(1, 1, 1, 0.40), Color(1, 1, 1, 0.312), Color(1, 1, 1, 0.168), Color(1, 1, 1, 0)])
 	light.gradient = grad
 	glow.texture = light
 	logo.texture = preload("res://assets/start_logo.png")
@@ -103,6 +104,14 @@ func _ready() -> void:
 	submit.pressed.connect(func(): _submit(edit.text))
 	form.add_child(submit)
 	add_child(notice)
+	# 共享白色渐变，让光晕随错误文字一起移动、淡出。
+	notice_glow.name = "NoticeGlow"
+	notice_glow.texture = light
+	notice_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	notice_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_glow.show_behind_parent = true
+	notice.add_child(notice_glow)
+	notice_glow.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	resized.connect(_layout)
 	_layout()
 
@@ -154,7 +163,11 @@ func _submit(value: String) -> void:
 	var problem := Profile.nickname_error(value)
 	if problem != "":
 		notice.display(problem)
+		notice_glow.show()
+		notice_glow.set_size(Vector2(notice.get_minimum_size().x * 1.8, 48))
+		notice_glow.position = (notice.size - notice_glow.size) * 0.5
 	elif not Profile.set_player_name(value):
+		notice_glow.hide()
 		notice.display(Profile.save_status_text())
 	else:
 		Sfx.play("keypress")
