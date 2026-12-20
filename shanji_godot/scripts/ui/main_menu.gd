@@ -1216,7 +1216,8 @@ func _fill_profile() -> void:
 	name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	name_row.add_child(name_lbl)
 	var edit := GameTheme.make_input("你的称呼", Profile.player_name)
-	edit.max_length = Profile.NAME_LIMIT
+	edit.caret_blink = true
+	edit.caret_blink_interval = 0.5
 	edit.custom_minimum_size = Vector2(240, 36)
 	name_row.add_child(edit)
 	var save := GameTheme.make_button("保存", GameTheme.ACCENT2, 14, 16)
@@ -1228,17 +1229,26 @@ func _fill_profile() -> void:
 	save_msg.add_theme_color_override("font_color",
 			TEXT_DIM if Profile.last_save_ok else GameTheme.DANGER.lightened(0.25))
 	save_msg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	save_msg.custom_minimum_size = Vector2(216, 36)
+	save_msg.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_row.add_child(save_msg)
+	var error := preload("res://scripts/ui/nickname_error.gd").new()
+	save_msg.add_child(error)
+	error.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var commit := func(_text: String = "") -> void:
-		if edit.text.strip_edges().is_empty():
-			edit.text = Profile.player_name
-			save_msg.text = "昵称不能为空"
-			return
-		if edit.text.strip_edges() == Profile.player_name:
+		var clean := Profile.clean_nickname(edit.text)
+		if clean == Profile.player_name:
+			error.clear_error()
 			edit.text = Profile.player_name
 			save_msg.text = Profile.save_status_text()
 			return
-		if not Profile.set_player_name(edit.text):
+		var problem := Profile.nickname_error(clean)
+		if problem != "":
+			save_msg.text = ""
+			error.display(problem)
+			return
+		error.clear_error()
+		if not Profile.set_player_name(clean):
 			save_msg.text = Profile.save_status_text()
 	save.pressed.connect(func(): commit.call(edit.text))
 	edit.text_submitted.connect(commit)

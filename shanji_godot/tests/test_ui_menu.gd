@@ -77,11 +77,31 @@ func _check_intro(menu: Node) -> void:
 	var button := screen.find_child("SubmitNickname", true, false) as Button
 	_eq("点击后出现输入框", edit.is_visible_in_tree() and edit.has_focus(), true)
 	_eq("输入框提示", edit.placeholder_text, "请输入玩家昵称")
-	_eq("昵称长度", edit.max_length, 16)
+	_eq("允许输入超长内容", edit.max_length, 0)
+	_eq("光标闪动", edit.caret_blink and is_equal_approx(edit.caret_blink_interval, 0.5), true)
+	for valid in ["一二三四五六七八", "一二三四五六ABCD", "1234567890123456", "  云游  "]:
+		_eq("有效昵称：" + valid, profile.call("nickname_error", valid), "")
+	for invalid in ["一二三四五六七八九", "一二三四五六ABCDE", "12345678901234567", "繁體字測試名稱甲乙"]:
+		_eq("超长昵称：" + invalid, profile.call("nickname_error", invalid), "昵称长度超过限制")
+	_eq("全角空格", profile.call("nickname_error", "　 "), "昵称不能为空")
 	_eq("按钮为方形", button.size, Vector2(56, 56))
 	edit.text = "   "
 	edit.text_submitted.emit(edit.text)
 	_eq("拒绝空白", home.visible, false)
+	var warning := screen.find_child("NicknameError", true, false) as Label
+	_eq("空名红字", warning.text, "昵称不能为空")
+	_eq("无描边", warning.get_theme_constant("outline_size"), 0)
+	edit.text = "一二三四五六七八九"
+	button.pressed.emit()
+	_eq("超长输入不进大厅", home.visible, false)
+	_eq("超长保留原输入", edit.text, "一二三四五六七八九")
+	_eq("超长提示", warning.text, "昵称长度超过限制")
+	_eq("原名不变", profile.get("player_name"), old_name)
+	await create_timer(0.65).timeout
+	_eq("抖动后归位", warning.position.x, 0.0)
+	_eq("停留时不透明", warning.modulate.a, 1.0)
+	await create_timer(2.3).timeout
+	_eq("淡出后隐藏", warning.visible, false)
 	edit.text = "  云间  "
 	button.pressed.emit()
 	await process_frame
@@ -107,7 +127,8 @@ func _check_intro(menu: Node) -> void:
 	await process_frame
 	profile.call("load_profile")
 	_eq("回车提交并记住主动选择的默认名", home.visible and profile.get("nickname_set"), true)
-	profile.call("set_player_name", old_name)
+	profile.set("player_name", old_name)
+	profile.emit_signal("profile_changed")
 	profile.set("nickname_set", configured)
 	profile.call("save_profile")
 
@@ -427,6 +448,15 @@ func _check_profile_page(menu: Node) -> void:
 				break
 	_eq("档案页有称呼输入框", name_edit != null, true)
 	if name_edit != null:
+		name_edit.text = "一二三四五六七八九"
+		name_edit.focus_exited.emit()
+		_eq("个人档案失焦不保存超长昵称", profile.get("player_name"), old_name)
+		_eq("失焦保留超长输入", name_edit.text, "一二三四五六七八九")
+		_eq("档案显示超长提示", save_status.get_node("NicknameError").get("text"), "昵称长度超过限制")
+		name_edit.text = "   "
+		name_edit.text_submitted.emit(name_edit.text)
+		_eq("档案拒绝空白", profile.get("player_name"), old_name)
+		_eq("档案重复报错", save_status.get_node("NicknameError").get("text"), "昵称不能为空")
 		name_edit.text = "山鸡测试"
 		name_edit.text_submitted.emit(name_edit.text)
 		await process_frame
@@ -444,7 +474,8 @@ func _check_profile_page(menu: Node) -> void:
 	_eq("重读存档后名字仍是新名字", String(profile.get("player_name")), "山鸡测试")
 
 	## 还原测试前的档案，避免污染测试存档。
-	profile.call("set_player_name", old_name)
+	profile.set("player_name", old_name)
+	profile.emit_signal("profile_changed")
 	profile.set("nickname_set", old_set)
 	profile.call("save_profile")
 	if old_custom and not old_custom_bytes.is_empty():

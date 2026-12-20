@@ -7,7 +7,7 @@ var glow := TextureRect.new()
 var prompt := Label.new()
 var form := HBoxContainer.new()
 var edit := GameTheme.make_input("请输入玩家昵称")
-var notice := Label.new()
+var notice := preload("res://scripts/ui/nickname_error.gd").new()
 var pulse: Tween
 var force_nickname := OS.get_environment("SHANJI_TEST_NICKNAME") == "1"
 
@@ -24,7 +24,7 @@ func _ready() -> void:
 	light.fill_to = Vector2(1, 0.5)
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.38, 0.62, 1.0])
-	grad.colors = PackedColorArray([Color(1, 1, 1, 0.35), Color(1, 1, 1, 0.27), Color(1, 1, 1, 0.15), Color(1, 1, 1, 0)])
+	grad.colors = PackedColorArray([Color(1, 1, 1, 0.50), Color(1, 1, 1, 0.39), Color(1, 1, 1, 0.21), Color(1, 1, 1, 0)])
 	light.gradient = grad
 	glow.texture = light
 	logo.texture = preload("res://assets/start_logo.png")
@@ -57,7 +57,8 @@ func _ready() -> void:
 	form.hide()
 	add_child(form)
 	edit.name = "StartNickname"
-	edit.max_length = Profile.NAME_LIMIT
+	edit.caret_blink = true
+	edit.caret_blink_interval = 0.5
 	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	edit.add_theme_font_size_override("font_size", 21)
 	edit.add_theme_color_override("font_placeholder_color", Color("#c9d2da"))
@@ -71,7 +72,6 @@ func _ready() -> void:
 		style.content_margin_right = 10
 		edit.add_theme_stylebox_override(state, style)
 	edit.text_submitted.connect(_submit)
-	edit.text_changed.connect(func(_v: String): notice.text = "")
 	form.add_child(edit)
 	var submit := Button.new()
 	submit.name = "SubmitNickname"
@@ -102,11 +102,6 @@ func _ready() -> void:
 	submit.add_child(wing)
 	submit.pressed.connect(func(): _submit(edit.text))
 	form.add_child(submit)
-	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	notice.add_theme_color_override("font_color", Color("#ffe1aa"))
-	notice.add_theme_constant_override("outline_size", 4)
-	notice.add_theme_color_override("font_outline_color", Color("#101827"))
 	add_child(notice)
 	resized.connect(_layout)
 	_layout()
@@ -156,10 +151,11 @@ func _submit(value: String) -> void:
 	if not form.is_visible_in_tree():
 		return
 	get_viewport().set_input_as_handled()
-	if value.strip_edges().is_empty():
-		notice.text = "昵称不能为空"
+	var problem := Profile.nickname_error(value)
+	if problem != "":
+		notice.display(problem)
 	elif not Profile.set_player_name(value):
-		notice.text = Profile.save_status_text()
+		notice.display(Profile.save_status_text())
 	else:
 		Sfx.play("keypress")
 		entered.emit()

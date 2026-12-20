@@ -28,6 +28,8 @@ const MODE_LABELS := {
 const ROLE_ORDER := ["主公", "忠臣", "反贼", "内奸"]
 
 const NAME_LIMIT := 16
+var _han := RegEx.create_from_string(r"\p{Han}")
+var _edges := RegEx.create_from_string(r"(*UCP)^\s+|\s+$")
 var player_name := "玩家"
 var nickname_set := false
 var avatar_hero := DEFAULT_AVATAR_HERO
@@ -143,9 +145,23 @@ func save_profile() -> bool:
 	return false
 
 
+func clean_nickname(value: String) -> String:
+	return _edges.sub(value.strip_edges(), "", true)
+
+
+func nickname_error(value: String) -> String:
+	var clean := clean_nickname(value)
+	if clean.is_empty():
+		return "昵称不能为空"
+	# 每个字符先计一格，汉字额外计一格。超长时保留输入，绝不截断。
+	if clean.length() > NAME_LIMIT or clean.length() + _han.search_all(clean).size() > NAME_LIMIT:
+		return "昵称长度超过限制"
+	return ""
+
+
 func set_player_name(new_name: String) -> bool:
-	var clean := new_name.strip_edges().left(NAME_LIMIT).strip_edges()
-	if clean == "":
+	var clean := clean_nickname(new_name)
+	if not nickname_error(clean).is_empty():
 		return false
 	if clean == player_name and nickname_set and last_save_ok:
 		return true
