@@ -66,6 +66,7 @@ const HOME_TIP_INTERVAL := 5.0
 const HOME_MENU_HOVER_SCALE := 1.12
 
 var _start_screen: Control
+var _menu_dim: ColorRect
 var _bot_count := 4
 var _difficulty := "normal"
 var _mode := "identity"
@@ -133,6 +134,7 @@ func _ready() -> void:
 
 
 func _show_start_screen() -> void:
+	_menu_dim.color.a = 0.42
 	_home.hide()
 	_enter_btn.hide()
 	_tips_timer.stop()
@@ -143,6 +145,7 @@ func _show_start_screen() -> void:
 
 
 func _enter_home() -> void:
+	_menu_dim.color = MENU_BG_DIM
 	_start_screen.hide()
 	_start_screen.queue_free()
 	_start_screen = null
@@ -213,6 +216,7 @@ func _build_background() -> void:
 	video.visibility_changed.connect(func(): video.paused = not video.is_visible_in_tree())
 
 	var dim := ColorRect.new()
+	_menu_dim = dim
 	dim.name = MENU_BG_NODE + "Dim"
 	dim.color = MENU_BG_DIM
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)

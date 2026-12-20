@@ -66,6 +66,10 @@ func _check_intro(menu: Node) -> void:
 	_eq("开始界面隐藏大厅", home.visible, false)
 	var prompt := screen.get_node("StartPrompt") as Label
 	_eq("开场提示", prompt.text, "点击屏幕开始游戏")
+	var logo := screen.get("logo") as TextureRect
+	_eq("开场图标占短边六成", logo.size.x, roundf(minf(screen.size.x, screen.size.y) * 0.6))
+	_eq("提示与图标相隔48像素", prompt.position.y - logo.get_rect().end.y, 48.0)
+	_eq("提示无描边", prompt.get_theme_constant("outline_size"), 0)
 	profile.set("nickname_set", false)
 	_click_control(screen)
 	await process_frame
@@ -82,18 +86,21 @@ func _check_intro(menu: Node) -> void:
 	button.pressed.emit()
 	await process_frame
 	_eq("进入大厅", home.visible, true)
+	_eq("大厅恢复遮罩", (menu.get_node("MenuBgDim") as ColorRect).color, Color(0.020, 0.038, 0.060, 0.62))
 	_eq("同步档案", profile.get("player_name"), "云间")
 	_eq("同步联机", root.get_node("Net").get("player_name"), "云间")
 	profile.call("load_profile")
 	_eq("重新加载仍记住昵称", profile.get("nickname_set"), true)
 	menu.call("_show_start_screen")
+	menu.get_node("StartScreen").set("force_nickname", false)
 	_click_control(menu.get_node("StartScreen"))
 	await process_frame
 	_eq("老玩家直接进入大厅", home.visible, true)
-	profile.set("nickname_set", false)
 	menu.call("_show_start_screen")
 	screen = menu.get_node("StartScreen")
+	screen.set("force_nickname", true)
 	_click_control(screen)
+	_eq("测试时已有昵称也显示输入框", (screen.find_child("StartNickname", true, false) as Control).is_visible_in_tree(), true)
 	edit = screen.find_child("StartNickname", true, false)
 	edit.text = "玩家"
 	edit.text_submitted.emit(edit.text)
@@ -122,7 +129,7 @@ func _check_background(menu: Node, settings: Node) -> void:
 	_eq("视频铺满大厅", video.size.x >= bg.size.x and video.size.y >= bg.size.y, true)
 	_eq("视频居中", video.get_rect().get_center().distance_to(bg.size * 0.5) < 1.5, true)
 	_eq("压暗层在视频上方", dim.get_index() > bg.get_index(), true)
-	_eq("保留原背景遮罩", dim.color, Color(0.020, 0.038, 0.060, 0.62))
+	_eq("开场减淡遮罩", dim.color, Color(0.020, 0.038, 0.060, 0.42))
 	for layer in [bg, video, dim]:
 		_eq("背景不吃点击", layer.mouse_filter, Control.MOUSE_FILTER_IGNORE)
 	_eq("大厅不再显示石碑", menu.get_node_or_null("MenuBgBlocks"), null)

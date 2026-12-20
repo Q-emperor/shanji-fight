@@ -9,6 +9,7 @@ var form := HBoxContainer.new()
 var edit := GameTheme.make_input("请输入玩家昵称")
 var notice := Label.new()
 var pulse: Tween
+var force_nickname := OS.get_environment("SHANJI_TEST_NICKNAME") == "1"
 
 
 func _ready() -> void:
@@ -23,7 +24,7 @@ func _ready() -> void:
 	light.fill_to = Vector2(1, 0.5)
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.38, 0.62, 1.0])
-	grad.colors = PackedColorArray([Color("ffefceae"), Color("fff1d989"), Color("fff1dc55"), Color("fff1dc00")])
+	grad.colors = PackedColorArray([Color(1, 1, 1, 0.35), Color(1, 1, 1, 0.27), Color(1, 1, 1, 0.15), Color(1, 1, 1, 0)])
 	light.gradient = grad
 	glow.texture = light
 	logo.texture = preload("res://assets/start_logo.png")
@@ -45,8 +46,8 @@ func _ready() -> void:
 	prompt.add_theme_font_override("font", bold)
 	prompt.add_theme_font_size_override("font_size", 30)
 	prompt.add_theme_color_override("font_color", Color.WHITE)
-	prompt.add_theme_color_override("font_shadow_color", Color(0,0,0,0.9))
-	prompt.add_theme_constant_override("shadow_outline_size", 4)
+	prompt.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
+	prompt.add_theme_constant_override("outline_size", 0)
 	add_child(prompt)
 	pulse = create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	pulse.tween_property(prompt, "modulate:a", 0.34, 1.0)
@@ -112,13 +113,16 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	var side := roundf(minf(size.x, size.y) * 0.40)
+	var short_side := minf(size.x, size.y)
+	var side := roundf(short_side * 0.60)
 	var center := size * 0.5
+	# 保留原提示和输入框的位置，只调整 Logo。
+	var y := roundf(center.y + roundf(short_side * 0.40) * 0.5 + 48)
+	var logo_center := Vector2(center.x, y - 28 - 48 - side * 0.5)
 	logo.size = Vector2.ONE * side
 	glow.size = logo.size * 1.85
 	for image in [logo, glow]:
-		image.position = (center - image.size * 0.5).round()
-	var y := roundf(center.y + side * 0.5 + 48)
+		image.position = (logo_center - image.size * 0.5).round()
 	prompt.size = Vector2(size.x, 56)
 	prompt.position = Vector2(0, y - 28)
 	form.size = Vector2(minf(396, size.x - 40), 56)
@@ -139,7 +143,7 @@ func _begin() -> void:
 	Sfx.play("keypress")
 	pulse.kill()
 	prompt.hide()
-	if Profile.nickname_set:
+	if Profile.nickname_set and not force_nickname:
 		entered.emit()
 		return
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
