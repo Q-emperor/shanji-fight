@@ -77,6 +77,20 @@ func _draw() -> void:
 			draw_polyline(hex, color, w)
 			draw_line(_p(0.5, 0.5), _p(0.5, 0.26), color, w)
 			draw_line(_p(0.5, 0.5), _p(0.66, 0.58), color, w)
+		"settings":
+			## 八齿轮廓与轴孔，左列和悬停预览共用。
+			var center := size * 0.5
+			var side := minf(size.x, size.y)
+			var outline := PackedVector2Array()
+			for i in 8:
+				var angle := TAU * i / 8.0
+				outline.append(center + Vector2.from_angle(angle - 0.23) * side * 0.30)
+				outline.append(center + Vector2.from_angle(angle - 0.15) * side * 0.40)
+				outline.append(center + Vector2.from_angle(angle + 0.15) * side * 0.40)
+				outline.append(center + Vector2.from_angle(angle + 0.23) * side * 0.30)
+			outline.append(outline[0])
+			draw_polyline(outline, color, w, true)
+			draw_arc(center, side * 0.13, 0, TAU, 48, color, w, true)
 		"grand":
 			## 叠层方块：大模式
 			draw_rect(Rect2(_p(0.18, 0.28), Vector2(size.x * 0.5, size.y * 0.5)), color, false, w)

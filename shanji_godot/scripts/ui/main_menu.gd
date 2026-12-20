@@ -3,12 +3,13 @@ extends Control
 ## 主界面（大厅）：参考《极之零境》的左侧菜单 + 右侧立绘风格，分页独立绘制。
 ## 页面层级：大厅 → 大模式 → 单机/联机 → 单机小模式（或联机大厅）。
 ## 其余入口：图鉴（角色图鉴 / 牌意一览 / 事件合一）/ 山鸡往事（留空）/ 个人档案（单机战绩）。
-## 背景用一张图（Backdrop），不再分白天/夜晚，也没有左下角切换按钮。
+## 大厅和子页面共用同一个校园流云播放器，联机房间另用 Backdrop。
 
 const GAME_TABLE_SCENE := "res://scenes/ui/game_table.tscn"
 const ONLINE_LOBBY_SCENE := "res://scenes/ui/online_lobby.tscn"
 
 const MENU_BG_NODE := "MenuBg"
+const MENU_VIDEO := preload("res://assets/campus_clouds.ogv")
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
 
 ## 左侧栏宽度 = 屏幕宽度 × 黄金分割的一半（0.618 / 2 ≈ 0.309）。
@@ -76,7 +77,6 @@ var _draft: HeroDraft
 var _settings: SettingsHub
 var _detail_overlay: HeroDetailOverlay
 var _enter_btn: Button
-var _top_buttons: HBoxContainer
 
 var _home: Control
 var _home_avatar: PlayerAvatar
@@ -113,7 +113,6 @@ func _ready() -> void:
 		_gallery = [""]
 	_build_background()
 	_build_home()
-	_top_buttons = _build_top_buttons()
 	_build_enter_button()
 	_page_layer = Control.new()
 	_page_layer.name = "PageLayer"
@@ -168,7 +167,34 @@ func _build_background() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
-	Backdrop.build(self, MENU_BG_NODE, MENU_BG_DIM)
+
+	var cover := AspectRatioContainer.new()
+	cover.name = MENU_BG_NODE
+	cover.ratio = 1582.0 / 996.0
+	cover.stretch_mode = AspectRatioContainer.STRETCH_COVER
+	cover.clip_contents = true
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(cover)
+
+	var video := VideoStreamPlayer.new()
+	video.name = "CampusClouds"
+	video.expand = true
+	video.stream = MENU_VIDEO
+	video.volume = 0.0
+	video.loop = true
+	video.autoplay = true
+	video.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cover.add_child(video)
+	## 进入联机房间或对局时大厅隐藏，暂停解码；返回时继续播放。
+	video.visibility_changed.connect(func(): video.paused = not video.is_visible_in_tree())
+
+	var dim := ColorRect.new()
+	dim.name = MENU_BG_NODE + "Dim"
+	dim.color = MENU_BG_DIM
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(dim)
 
 
 # ---------------------------------------------------------------------------
@@ -240,6 +266,7 @@ func _build_home() -> void:
 	col.add_child(_menu_row("codex", "图鉴", "CODEX", func(): _open_codex_hub(), "MenuCodex"))
 	col.add_child(_menu_row("history", "山鸡往事", "CHRONICLE", func(): _open_history_page(), "MenuHistory"))
 	col.add_child(_menu_row("profile", "个人档案", "PROFILE", func(): _open_profile_page(), "MenuProfile"))
+	col.add_child(_menu_row("settings", "设置", "SETTINGS", _on_open_settings, "MenuSettingsButton"))
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -257,7 +284,7 @@ func _build_home() -> void:
 	col.add_child(_spacer(8))
 
 	var hint := Label.new()
-	hint.text = "ENTER 进入对战  ·  1 图鉴  2 往事  3 档案"
+	hint.text = "ENTER 对战  1 图鉴  2 往事  3 档案  4 设置"
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.65))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -300,8 +327,8 @@ func _build_home_preview() -> void:
 
 	_home_preview_icon = LobbyIcon.new()
 	_home_preview_icon.name = "HomeMenuPreviewIcon"
-	_home_preview_icon.stroke_width = 3.4
-	_home_preview_icon.custom_minimum_size = Vector2(200, 200)
+	_home_preview_icon.stroke_width = 6.8
+	_home_preview_icon.custom_minimum_size = Vector2(400, 400)
 	_home_preview_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_home_preview_icon.setup("history", Color(0.93, 0.96, 1.0, 0.95))
 	box.add_child(_home_preview_icon)
@@ -348,10 +375,8 @@ func _show_home_preview(kind: String) -> void:
 		return
 	if _home_preview_icon != null and is_instance_valid(_home_preview_icon):
 		_home_preview_icon.setup(kind, Color(0.93, 0.96, 1.0, 0.95))
-		_home_preview_icon.stroke_width = 3.4
-		_home_preview_icon.queue_redraw()
 	if _home_preview_desc != null and is_instance_valid(_home_preview_desc):
-		_home_preview_desc.text = HOME_MENU_DESC
+		_home_preview_desc.text = "外观与声音" if kind == "settings" else HOME_MENU_DESC
 	_home_preview.visible = true
 	if _preview_tween != null and _preview_tween.is_valid():
 		_preview_tween.kill()
@@ -424,27 +449,6 @@ func _open_avatar_picker() -> void:
 	Sfx.play("keypress")
 	var picker := AvatarPicker.popup(self)
 	picker.closed.connect(func(): pass)
-
-
-func _build_top_buttons() -> HBoxContainer:
-	## 右上角只剩「设置」（立绘欣赏去掉了，立绘在角色图鉴里点开看）。
-	var box := HBoxContainer.new()
-	box.name = "TopButtons"
-	box.add_theme_constant_override("separation", 10)
-	box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	box.offset_left = -140.0
-	box.offset_top = 20.0
-	box.offset_right = -28.0
-	box.offset_bottom = 58.0
-	add_child(box)
-
-	var set_btn := _ghost_button("设置", func(): _on_open_settings())
-	set_btn.name = "MenuSettingsButton"
-	set_btn.tooltip_text = "外观与声音"
-	set_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	set_btn.custom_minimum_size = Vector2(92, 38)
-	box.add_child(set_btn)
-	return box
 
 
 func _build_enter_button() -> void:
@@ -641,7 +645,6 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	_page_kind = kind
 	_page_back = on_back
 	_home.visible = false
-	_top_buttons.visible = false
 	_enter_btn.visible = false
 	_page_layer.visible = true
 
@@ -722,8 +725,6 @@ func _clear_page() -> void:
 		_page_layer.visible = false
 	if _home != null:
 		_home.visible = true
-	if _top_buttons != null:
-		_top_buttons.visible = true
 	if _enter_btn != null:
 		_enter_btn.visible = true
 
@@ -1460,6 +1461,7 @@ func _bot_min() -> int:
 # ---------------------------------------------------------------------------
 
 func _on_open_settings() -> void:
+	_reset_home_hover()
 	if is_instance_valid(_settings):
 		_settings.show_tab(SettingsHub.TAB_APPEARANCE)
 		return
@@ -1534,6 +1536,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_3:
 			Sfx.play("keypress")
 			_open_profile_page()
+		KEY_4:
+			Sfx.play("keypress")
+			_on_open_settings()
 
 
 # ---------------------------------------------------------------------------

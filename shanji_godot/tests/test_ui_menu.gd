@@ -1,5 +1,5 @@
 extends SceneTree
-## 主菜单自检：单张背景 → 模式选择 → 机器人数量联动（含每个模式的下限）
+## 主菜单自检：视频背景 → 模式选择 → 机器人数量联动（含每个模式的下限）
 ## → 选将三张牌面 → 开局把模式和武将传到桌面。
 ## 运行：godot --headless --path . --script res://tests/test_ui_menu.gd
 
@@ -41,7 +41,7 @@ func _init() -> void:
 	await _check_codex_pages(menu)
 	await _check_profile_page(menu)
 	await _check_keyboard_sfx(menu)
-	_check_settings(menu)
+	await _check_settings(menu)
 	_check_grand_modes(menu)
 	_check_mode_wiring(menu)
 	await _check_identity_floor(menu)
@@ -53,26 +53,32 @@ func _init() -> void:
 	quit(0 if _fails.is_empty() else 1)
 
 
-## 背景只有一张图 + 一层压暗：不再分白天/夜晚，没有全景横扫，左下角没有背景开关。
+## 一个静音循环的流云视频覆盖大厅，原暗色遮罩仍在视频上方。
 func _check_background(menu: Node, settings: Node) -> void:
-	var bg := menu.get_node_or_null("MenuBg") as TextureRect
+	var bg := menu.get_node_or_null("MenuBg") as AspectRatioContainer
+	var video := menu.get_node_or_null("MenuBg/CampusClouds") as VideoStreamPlayer
 	var dim := menu.get_node_or_null("MenuBgDim") as ColorRect
-	if bg == null or dim == null:
-		_fails.append("主菜单没有摆出 MenuBg / MenuBgDim 两层")
+	if bg == null or video == null or dim == null:
+		_fails.append("主菜单缺少视频背景或压暗层")
 		return
-	_eq("背景照片进来了", bg.texture != null, true)
-	_eq("照片铺满不拉伸", bg.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED, true)
-	_eq("照片不吃点击", bg.mouse_filter == Control.MOUSE_FILTER_IGNORE, true)
-	_eq("压暗层也不吃点击", dim.mouse_filter == Control.MOUSE_FILTER_IGNORE, true)
-	_eq("不再有白天那层", menu.get_node_or_null("MenuBgDay"), null)
-	_eq("左下角不再有背景开关", menu.get_node_or_null("MenuBgToggle"), null)
+	await process_frame
+	_eq("校园流云视频已加载", video.stream.resource_path, "res://assets/campus_clouds.ogv")
+	_eq("背景自动播放并循环", video.autoplay and video.loop and video.is_playing(), true)
+	_eq("视频静音", is_zero_approx(video.volume), true)
+	_eq("铺满并裁切", bg.clip_contents and bg.stretch_mode == AspectRatioContainer.STRETCH_COVER, true)
+	_eq("保持原片比例", absf(video.size.aspect() - 1582.0 / 996.0) < 0.005, true)
+	_eq("视频铺满大厅", video.size.x >= bg.size.x and video.size.y >= bg.size.y, true)
+	_eq("视频居中", video.get_rect().get_center().distance_to(bg.size * 0.5) < 1.5, true)
+	_eq("压暗层在视频上方", dim.get_index() > bg.get_index(), true)
+	_eq("保留原背景遮罩", dim.color, Color(0.020, 0.038, 0.060, 0.62))
+	for layer in [bg, video, dim]:
+		_eq("背景不吃点击", layer.mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	_eq("大厅不再显示石碑", menu.get_node_or_null("MenuBgBlocks"), null)
 	_eq("设置里不再存背景档位", settings.get("menu_bg_mode"), null)
-	var floats := menu.get_node_or_null("MenuBgBlocks")
-	if floats == null:
-		_fails.append("主菜单没有摆出悬浮石碑层 MenuBgBlocks")
-	else:
-		_eq("悬浮石碑都加载进来了", int(floats.call("block_count")), 6)
-		_eq("悬浮石碑层在压暗层下面", floats.get_index() < dim.get_index(), true)
+	menu.hide()
+	_eq("大厅隐藏时暂停解码", video.paused, true)
+	menu.show()
+	_eq("返回大厅恢复播放", video.paused, false)
 
 
 ## 主页左上：玩家头像（可点换）+ 玩家名称；大厅不再有立绘卡/立绘欣赏/语音行/左右切换。
@@ -104,7 +110,15 @@ func _check_home_layout(menu: Node) -> void:
 	_eq("上一位按钮已移除", menu.find_child("ArtPrevButton", true, false), null)
 	_eq("下一位按钮已移除", menu.find_child("ArtNextButton", true, false), null)
 	_eq("台词栏已移除", menu.find_child("VoiceLine", true, false), null)
-	for n in ["MenuCodex", "MenuHistory", "MenuProfile"]:
+	_eq("移除右上角按钮容器", menu.find_child("TopButtons", true, false), null)
+	var profile_btn := menu.find_child("MenuProfile", true, false) as Button
+	var settings_btn := menu.find_child("MenuSettingsButton", true, false) as Button
+	_eq("设置入口唯一", menu.find_children("MenuSettingsButton", "Button", true, false).size(), 1)
+	if settings_btn != null and profile_btn != null:
+		_eq("设置和个人档案同列", settings_btn.get_parent(), profile_btn.get_parent())
+		_eq("设置紧接个人档案", settings_btn.get_index(), profile_btn.get_index() + 1)
+		_eq("设置使用齿轮图标", settings_btn.get_meta("kind", ""), "settings")
+	for n in ["MenuCodex", "MenuHistory", "MenuProfile", "MenuSettingsButton"]:
 		var b := menu.find_child(n, true, false) as Button
 		if b != null:
 			_eq("菜单按键尺寸不变：" + n, b.custom_minimum_size, Vector2(0, 88))
@@ -136,12 +150,18 @@ func _check_home_layout(menu: Node) -> void:
 		await create_timer(0.25).timeout
 		_eq("悬停山鸡往事显示预览", preview.visible, true)
 		var picon := menu.find_child("HomeMenuPreviewIcon", true, false) as LobbyIcon
-		_eq("预览图标放大", picon != null and picon.custom_minimum_size.x >= 180.0, true)
+		if picon != null:
+			_eq("右侧预览图标实际尺寸", picon.size, Vector2(400, 400))
+			_eq("右侧预览图标线宽", is_equal_approx(picon.stroke_width, 6.8), true)
 		_eq("预览图标来自悬停项", picon != null and picon.kind == "history", true)
 		var pdesc := menu.find_child("HomeMenuPreviewDesc", true, false) as Label
 		_eq("预览简介占位滚木", pdesc != null and pdesc.text == "滚木", true)
 		var row := hist.get_meta("row", false) as Control
 		_eq("悬停的菜单项放大", row != null and row.scale.x > 1.05, true)
+		if row != null:
+			var small := row.get_child(0) as LobbyIcon
+			_eq("左列图标保持原尺寸", small != null and small.size == Vector2(42, 42), true)
+			_eq("左列图标保持原线宽", small != null and is_equal_approx(small.stroke_width, 2.0), true)
 		hist.emit_signal("mouse_exited")
 		await create_timer(0.25).timeout
 		_eq("移开后预览隐藏", preview.visible, false)
@@ -392,7 +412,7 @@ func _find_button_with_text(node: Node, text: String) -> Button:
 	return null
 
 
-## 键盘快捷键：1 图鉴 / 2 山鸡往事 / 3 个人档案 / ENTER 进入对战；ESC 返回。
+## 键盘快捷键：1 图鉴 / 2 山鸡往事 / 3 个人档案 / 4 设置 / ENTER 进入对战；ESC 返回。
 func _check_keyboard_sfx(menu: Node) -> void:
 	var sfx := root.get_node_or_null("Sfx")
 	if sfx == null:
@@ -414,6 +434,12 @@ func _check_keyboard_sfx(menu: Node) -> void:
 		_eq("ESC 从 %s 页返回大厅" % kind, String(menu.get("_page_kind")), "")
 		_eq("ESC 关闭 %s 页播 keypress" % kind, back, keypress)
 		_eq("ESC 返回后页面层收起", bool((menu.get("_page_layer") as Control).visible), false)
+	_eq("按 4 打开设置播 keypress", _key_stream(sfx, menu, KEY_4), keypress)
+	var hub := menu.get("_settings") as Node
+	_eq("按 4 打开设置", hub != null, true)
+	if hub != null:
+		hub.call("close")
+		await process_frame
 	_eq("没绑定的按键不出声", _key_stream(sfx, menu, KEY_Z), null)
 	menu.call("_close_page")
 	await process_frame
@@ -436,7 +462,16 @@ func _key_stream(sfx: Node, menu: Node, keycode: int) -> Variant:
 
 ## 设置里不再有牌意一览页签。
 func _check_settings(menu: Node) -> void:
-	menu.call("_on_open_settings")
+	var btn := menu.find_child("MenuSettingsButton", true, false) as Button
+	if btn == null:
+		_fails.append("缺少左列设置入口")
+		return
+	btn.mouse_entered.emit()
+	await create_timer(0.25).timeout
+	var icon := menu.find_child("HomeMenuPreviewIcon", true, false) as LobbyIcon
+	_eq("悬停设置显示齿轮", icon != null and icon.is_visible_in_tree() and icon.kind == "settings", true)
+	btn.pressed.emit()
+	_eq("打开设置后收起预览", icon != null and not icon.is_visible_in_tree(), true)
 	await process_frame
 	var hub := menu.get("_settings") as Node
 	if hub == null:

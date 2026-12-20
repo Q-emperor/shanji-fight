@@ -1,7 +1,7 @@
 class_name Backdrop
 extends RefCounted
 
-## 首页与联机大厅共用的一张背景（assets/menu_bg.webp），上面只盖一层压暗。
+## 联机房间的静态背景。大厅的校园流云视频由 main_menu.gd 单独管理。
 ## 只摆图、不换图：以前那套白天/夜晚两张 + 自动档位已经去掉了。
 
 const SRC := "res://assets/menu_bg.webp"
