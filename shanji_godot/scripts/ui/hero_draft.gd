@@ -377,7 +377,8 @@ func _on_card_pressed(hero_name: String) -> void:
 
 
 ## 鼠标点在已选中的条目上时也要能弹出详情：Button 的 pressed 就够用。
-func _open_detail(hero_name: String) -> void:
+## pick_text 决定右下角主按钮文案：手动看详情是「选择该武将」，随机转轮落地后是「阅读完毕」。
+func _open_detail(hero_name: String, pick_text := "选择该武将") -> void:
 	if is_instance_valid(_detail):
 		return
 	var host: Control = _host
@@ -385,7 +386,7 @@ func _open_detail(hero_name: String) -> void:
 		host = get_tree().current_scene as Control
 	if host == null:
 		return
-	_detail = HeroDetailOverlay.popup(host, hero_name, true)
+	_detail = HeroDetailOverlay.popup(host, hero_name, true, pick_text)
 	_detail.picked.connect(_on_detail_picked)
 	_detail.closed.connect(func(): _detail = null)
 
@@ -443,6 +444,8 @@ func _on_random_landed(hero_name: String) -> void:
 	_hint.text = _preview_hint()
 	_sync_pressed()
 	_scroll_to_row(hero_name)
+	## 转轮落地后直接展示随机到的武将详情；点「阅读完毕」即确认该武将并开局。
+	_open_detail(hero_name, "阅读完毕")
 
 
 func _scroll_to_row(hero_name: String) -> void:

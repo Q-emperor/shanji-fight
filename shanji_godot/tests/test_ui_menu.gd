@@ -47,6 +47,7 @@ func _init() -> void:
 	_check_mode_wiring(menu)
 	await _check_identity_floor(menu)
 	await _check_draft_then_start(menu)
+	await _check_random_start(menu)
 
 	print("==== ui menu: %d failures ====" % _fails.size())
 	for f in _fails:
@@ -266,7 +267,21 @@ func _check_home_layout(menu: Node) -> void:
 			_eq("右侧预览图标线宽", is_equal_approx(picon.stroke_width, 6.8), true)
 		_eq("预览图标来自悬停项", picon != null and picon.kind == "history", true)
 		var pdesc := menu.find_child("HomeMenuPreviewDesc", true, false) as Label
-		_eq("预览简介占位滚木", pdesc != null and pdesc.text == "滚木", true)
+		_eq("山鸡往事预览简介", pdesc != null and pdesc.text == "希望在这里，能有你们的影子", true)
+		var codex_btn := menu.find_child("MenuCodex", true, false) as Button
+		if codex_btn != null and preview != null:
+			codex_btn.emit_signal("mouse_entered")
+			await process_frame
+			_eq("图鉴预览简介", pdesc != null and pdesc.text == "那么何时，才能与你们重逢", true)
+			codex_btn.emit_signal("mouse_exited")
+			await create_timer(0.2).timeout
+		var prof_btn := menu.find_child("MenuProfile", true, false) as Button
+		if prof_btn != null and preview != null:
+			prof_btn.emit_signal("mouse_entered")
+			await process_frame
+			_eq("个人档案预览简介", pdesc != null and pdesc.text == "你好，破局者", true)
+			prof_btn.emit_signal("mouse_exited")
+			await create_timer(0.2).timeout
 		var row := hist.get_meta("row", false) as Control
 		_eq("悬停的菜单项放大", row != null and row.scale.x > 1.05, true)
 		if row != null:
@@ -925,6 +940,70 @@ func _check_random_roulette(draft: Node, menu: Node, offers: Array) -> void:
 	_eq("自动选中后确认键可点", bool((draft.get("_confirm") as Button).disabled), false)
 	_eq("转轮遮罩已关闭", menu.find_child("DraftRouletteOverlay", true, false), null)
 	_eq("转轮引用已清空", draft.get("_roulette"), null)
+	## 转轮落地后直接弹出随机到的武将详情，主按钮写着「阅读完毕」。
+	var detail := draft.get("_detail") as Node
+	_eq("随机落地后打开武将详情", detail != null, true)
+	if detail != null:
+		_eq("随机详情是全息立绘", String((detail.get("hero_name") as String)), target)
+		_eq("随机详情允许确认", bool(detail.get("allow_pick")), true)
+		var pick := detail.find_child("HeroDetailPick", true, false) as Button
+		_eq("随机详情的按钮是阅读完毕", pick != null and pick.text == "阅读完毕", true)
+		var back := detail.find_child("HeroDetailBack", true, false) as Button
+		if back != null:
+			back.pressed.emit()
+		await process_frame
+		await process_frame
+	_eq("关闭随机详情后选将面板还在", is_instance_valid(draft), true)
+
+
+## 随机选将的完整收尾：转轮停下 → 详情 → 点「阅读完毕」直接开局。
+func _check_random_start(menu: Node) -> void:
+	if not is_instance_valid(menu):
+		return
+	(menu as Control).show()
+	menu.call("_select_mode", "2v2")
+	menu.call("_on_start_single_player")
+	await process_frame
+	var draft: Node = menu.get("_draft")
+	if draft == null:
+		_fails.append("随机开局测试没弹出选将面板")
+		return
+	draft.call("_on_random")
+	await process_frame
+	var roulette: Node = draft.get("_roulette")
+	if roulette == null:
+		_fails.append("随机开局测试没弹出转轮")
+		return
+	var target := String(roulette.get("target_hero"))
+	Engine.time_scale = 4.0
+	await create_timer(2.9).timeout
+	Engine.time_scale = 1.0
+	await process_frame
+	await process_frame
+	var detail := draft.get("_detail") as Node
+	if detail == null:
+		_fails.append("随机开局测试没有弹出武将详情")
+		return
+	var pick := detail.find_child("HeroDetailPick", true, false) as Button
+	if pick == null:
+		_fails.append("随机开局测试详情里没有阅读完毕按钮")
+		return
+	pick.pressed.emit()
+	await process_frame
+	await process_frame
+	var table := root.get_node_or_null("GameTable")
+	if table == null:
+		_fails.append("点阅读完毕没有直接开始游戏")
+		return
+	var eng: GameEngine = table.get("engine")
+	if eng == null:
+		_fails.append("随机开局桌面没有引擎")
+		table.queue_free()
+		return
+	_eq("阅读完毕直接开始随机到的武将", str(eng.get_player("local_player").hero_name), target)
+	_eq("随机开局后选将面板已关闭", menu.get("_draft"), null)
+	table.queue_free()
+	await process_frame
 
 
 ## 重抽两次：换一批三张牌面、次数就地扣掉，第三次按钮就该锁死。

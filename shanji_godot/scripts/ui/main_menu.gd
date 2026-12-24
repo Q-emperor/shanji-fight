@@ -61,7 +61,13 @@ const HOME_TIPS := [
 		"铁粉是黑的，钾粉是白的",
 		"滚木滚木滚木~~~",
 ]
-const HOME_MENU_DESC := "滚木"
+## 主页菜单悬停时右侧显示的简介；设置沿用原来的「外观与声音」。
+const HOME_MENU_DESC := {
+	"codex": "那么何时，才能与你们重逢",
+	"history": "希望在这里，能有你们的影子",
+	"profile": "你好，破局者",
+	"settings": "外观与声音",
+}
 const HOME_TIP_INTERVAL := 5.0
 const HOME_MENU_HOVER_SCALE := 1.12
 
@@ -365,7 +371,7 @@ func _build_home_preview() -> void:
 
 	_home_preview_desc = Label.new()
 	_home_preview_desc.name = "HomeMenuPreviewDesc"
-	_home_preview_desc.text = HOME_MENU_DESC
+	_home_preview_desc.text = ""
 	_home_preview_desc.add_theme_font_size_override("font_size", 21)
 	_home_preview_desc.add_theme_color_override("font_color", Color(0.93, 0.96, 1.0, 0.88))
 	_home_preview_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -406,7 +412,7 @@ func _show_home_preview(kind: String) -> void:
 	if _home_preview_icon != null and is_instance_valid(_home_preview_icon):
 		_home_preview_icon.setup(kind, Color(0.93, 0.96, 1.0, 0.95))
 	if _home_preview_desc != null and is_instance_valid(_home_preview_desc):
-		_home_preview_desc.text = "外观与声音" if kind == "settings" else HOME_MENU_DESC
+		_home_preview_desc.text = String(HOME_MENU_DESC.get(kind, ""))
 	_home_preview.visible = true
 	if _preview_tween != null and _preview_tween.is_valid():
 		_preview_tween.kill()

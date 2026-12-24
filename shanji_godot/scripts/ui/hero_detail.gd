@@ -10,12 +10,14 @@ signal picked(hero_name: String)
 
 var hero_name := ""
 var allow_pick := false
+## 右下角主按钮文案：手动选将时是「选择该武将」，随机转轮跳过来时是「阅读完毕」。
+var pick_text := "选择该武将"
 
 var _overlay: Control
 var _card: HoloCard
 
 
-static func popup(host: Control, hero: String, can_pick := false) -> HeroDetailOverlay:
+static func popup(host: Control, hero: String, can_pick := false, pick_label := "选择该武将") -> HeroDetailOverlay:
 	var overlay := ColorRect.new()
 	overlay.name = "HeroDetailOverlay"
 	overlay.color = Color(0.01, 0.014, 0.024, 0.86)
@@ -36,6 +38,7 @@ static func popup(host: Control, hero: String, can_pick := false) -> HeroDetailO
 	panel._overlay = overlay
 	panel.hero_name = hero
 	panel.allow_pick = can_pick
+	panel.pick_text = pick_label
 	panel.custom_minimum_size = Vector2(760, 540)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	shell.add_child(panel)
@@ -132,7 +135,7 @@ func _build() -> void:
 	footer.add_theme_constant_override("separation", 10)
 	right.add_child(footer)
 	if allow_pick:
-		var pick := GameTheme.make_button("选择该武将", GameTheme.ACCENT)
+		var pick := GameTheme.make_button(pick_text, GameTheme.ACCENT)
 		pick.name = "HeroDetailPick"
 		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pick.pressed.connect(func():
