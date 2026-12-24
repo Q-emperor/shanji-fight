@@ -189,16 +189,24 @@ func _paper() -> Dictionary:
 	}
 
 
-func _draw() -> void:
-	if card.is_empty():
-		return
+func visual_center() -> Vector2:
+	return get_global_transform() * (_pose() * (size / 2.0))
+
+
+func _pose() -> Transform2D:
 	## 扇形倾角/悬停抬起/选中放大/按压缩放都走绘制变换，底边中点作轴。
 	var pivot := Vector2(W * 0.5, H)
 	var sc := _cur_scale * (1.0 - 0.08 * _press) + 0.14 * _pop
 	var xf := Transform2D(0.0, Vector2.ONE, 0.0, pivot + Vector2(_cur_spread, _cur_lift + _cur_drop))
 	xf = xf * Transform2D(_cur_rot, Vector2(sc, sc), 0.0, Vector2.ZERO)
 	xf = xf * Transform2D(0.0, Vector2.ONE, 0.0, -pivot)
-	draw_set_transform_matrix(xf)
+	return xf
+
+
+func _draw() -> void:
+	if card.is_empty():
+		return
+	draw_set_transform_matrix(_pose())
 	var th := _paper()
 	var border_col: Color = th["border"]
 	var top_col: Color = th["top"]

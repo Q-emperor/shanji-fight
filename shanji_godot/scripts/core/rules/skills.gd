@@ -183,6 +183,7 @@ func _use_zhouji(player: PlayerState, params: Dictionary) -> Dictionary:
 	var result: Dictionary = e._play_attack(player, picked[0], ids, "肘击", picked.size() - 1)
 	e._bypass_attack_limit = false
 	if bool(result.get("success", false)):
+		e.record_active_play(player.player_id, picked, ids)
 		e._log("%s 发动【肘击】，以 %d 张【肘】当一张【肘】对 %s 使用" % [
 				player.name, picked.size(), target.name])
 		if not e._blocking_pending():

@@ -7,7 +7,12 @@ class_name TableFx
 ## game_table.gd 的实例。故意不写类型，避免与 game_table 形成循环依赖。
 var t
 
-# 日志行解析：桌面特效全部由引擎日志派生，避免改动引擎。
+const PlayMotion = preload("res://scripts/ui/play_motion.gd")
+var _last_play := -1
+var _active_actors := {}
+var _animated_cards := {}
+
+# 伤害、响应等仍由原日志触发，主动出牌只认引擎成功确认的事件。
 var _rx_damage: RegEx
 var _rx_heal: RegEx
 var _rx_use_on: RegEx
@@ -29,6 +34,41 @@ func _init(table) -> void:
 ## 玩家名不含空格，所以用 \S+ 锁定主语，避免把整句当成名字。
 ## 联机时日志来自 Python 服务器，措辞和本引擎差一个「了」字、阵亡行还带 💀 前缀，
 ## 所以这些式子都得把「了」写成可选，否则联机桌面演不出飞牌、摸牌和阵亡。
+## 初次进入或中途观战先对齐序号，避免把历史出牌重播一遍。
+func sync_plays(plays: Array) -> void:
+	_active_actors.clear()
+	if _last_play < 0:
+		_last_play = 0 if plays.is_empty() else int(plays.back()["seq"])
+		return
+	for play in plays:
+		var serial := int(play["seq"])
+		if serial <= _last_play:
+			continue
+		_last_play = serial
+		var pid := str(play["player_id"])
+		_active_actors[pid] = true
+		for card in play["cards"]:
+			_animated_cards[int(card["card_id"])] = pid
+		var motion := PlayMotion.new()
+		t._fx.add_child(motion)
+		motion.start(t, play)
+		Sfx.play("card")
+
+
+## 主动牌已有独立时间轴，原待结算区仅保留响应牌及旧服务器发来的牌。
+func pending_without_plays(records: Array) -> Array:
+	var remaining: Array = []
+	var held := {}
+	for rec in records:
+		var cid := int(rec.get("card", {}).get("card_id", -1))
+		if _animated_cards.get(cid) == rec.get("player_id", ""):
+			held[cid] = _animated_cards[cid]
+		else:
+			remaining.append(rec)
+	_animated_cards = held
+	return remaining
+
+
 func _compile_regexes() -> void:
 	_rx_damage = _rx("^(\\S+) 受到 (\\d+) 点伤害")
 	_rx_heal = _rx("^(\\S+).*?回复 ?(\\d+) ?点体力")
@@ -153,6 +193,8 @@ func _fx_events(lines: Array, state: Dictionary) -> Array:
 			continue
 		m = _rx_use_on.search(line)
 		if m != null:
+			if _active_actors.has(_pid_of(names, m.get_string(1))):
+				continue
 			_append_card_event(out, names, m.get_string(1), m.get_string(3))
 			var tid := _pid_of(names, m.get_string(2))
 			if tid != "":
@@ -160,10 +202,14 @@ func _fx_events(lines: Array, state: Dictionary) -> Array:
 			continue
 		m = _rx_use.search(line)
 		if m != null:
+			if _active_actors.has(_pid_of(names, m.get_string(1))):
+				continue
 			_append_card_event(out, names, m.get_string(1), m.get_string(2))
 			continue
 		m = _rx_equip.search(line)
 		if m != null:
+			if _active_actors.has(_pid_of(names, m.get_string(1))):
+				continue
 			_append_card_event(out, names, m.get_string(1), m.get_string(2))
 			continue
 		m = _rx_play.search(line)

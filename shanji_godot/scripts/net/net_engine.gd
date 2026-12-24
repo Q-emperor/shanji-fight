@@ -104,6 +104,15 @@ func apply_state(state: Dictionary) -> void:
 			team_lords[int(t)] = String(lords[t])
 	pending_action = _pending_of(state.get("pending_action"))
 	resolving_cards = _resolving_of(state.get("resolving_cards"))
+	recent_plays.clear()
+	for play in _array(state.get("recent_plays")):
+		if not play is Dictionary:
+			continue
+		var cards := _cards_of(_array(play.get("cards")))
+		if not cards.is_empty():
+			recent_plays.append({"seq": int(play.get("seq", 0)), "player_id": _s(play.get("player_id")),
+					"cards": cards, "targets": _array(play.get("targets")),
+					"destination": _s(play.get("destination", "discard"))})
 	game_log.clear()
 	for line in _array(state.get("game_log")):
 		game_log.append(String(line))

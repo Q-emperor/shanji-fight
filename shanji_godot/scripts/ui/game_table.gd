@@ -417,6 +417,10 @@ func _build_layout() -> void:
 	hand.offset_top = -268
 	hand.offset_bottom = -2
 	main.add_child(hand)
+	# 手牌栏顶部有透明区域，出牌区置于其上才能整张点击。
+	_play_zone.reparent(main, false)
+	_play_zone.set_anchors_preset(Control.PRESET_CENTER)
+	_play_zone.position = main.size / 2.0 + Vector2(-CardPile.FACE_SIZE.x / 2, PILE_GAP)
 
 	## ② 顶栏：浮在桌面上沿的窄条，半透明，不占桌面高度。
 	## 顶栏不再铺底：底衬一压就是一条半透明的蓝框，看着像窗口标题栏。
@@ -1184,6 +1188,7 @@ func _build_table_area() -> Control:
 	_play_zone = Panel.new()
 	_play_zone.name = "PlayZone"
 	_play_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play_zone.gui_input.connect(_on_zone_input)
 	_zone_idle.bg_color = Color("#96969659")
 	_zone_idle.border_color = Color("#484848")
 	_zone_active.bg_color = Color("#ffda395e")
@@ -1220,6 +1225,39 @@ func _update_play_zone(state: Dictionary) -> void:
 	var style := _zone_active if _can_play_selection(state) else _zone_idle
 	if _play_zone.get_theme_stylebox("panel") != style:
 		_play_zone.add_theme_stylebox_override("panel", style)
+	var can_submit := style == _zone_active and _response_kind() == "" and _zone_card(_find_card(selected_card_id))
+	_play_zone.mouse_filter = Control.MOUSE_FILTER_STOP if can_submit else Control.MOUSE_FILTER_IGNORE
+	_play_zone.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can_submit else Control.CURSOR_ARROW
+
+
+## 按实际用法判断，不让需要指定对象的牌借出牌区跳过选人。
+func _zone_card(card: Dictionary) -> bool:
+	if card.is_empty():
+		return false
+	var my := engine.get_player(player_id)
+	if my == null:
+		return false
+	if _lin_mode and my.hero_name == "神·林慕远" and my.lin_origin_ids.has(selected_card_id):
+		return true
+	var tag := GameEngine.card_tag(card)
+	if engine.attack_convert_skill(my, card, tag) != "":
+		return false
+	if _shen_as == "attack" and not engine._attack_limit_reached(my):
+		return false
+	if _shen_as == "peach" and my.hp < my.max_hp:
+		return true
+	return not _needs_target(card) and tag not in ["dodge", "nullification"]
+
+
+func _on_zone_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
+		return
+	if engine == null or selected_card_id < 0 or _response_kind() != "" or _menu_overlay.visible:
+		return
+	if not _zone_card(_find_card(selected_card_id)) or not _can_play_selection(engine.get_game_state(player_id)):
+		return
+	_play_zone.accept_event()
+	_play_selected([])
 
 
 ## 待结算牌和短提示留在牌堆右边，不遮住牌面、判定条和出牌区。
@@ -1326,7 +1364,7 @@ func _build_hand_area() -> Control:
 	## 后半句是入门提示，看一遍就会了，让它先被省略号吃掉。
 	## 整行不裁字的话它的最小宽度会把手牌面板撑到 750 宽，中央列跟着一起撑，
 	## 右侧日志面板被挤出窗口 —— 全屏时看到的是日志最后一列字被切掉。
-	var hint := GameTheme.label("先点牌，再点人",
+	var hint := GameTheme.label("选牌后点击目标或出牌区",
 			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	hint.name = "HandHint"
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1460,6 +1498,8 @@ func _refresh() -> void:
 	if state.is_empty():
 		return
 
+	# 旧手牌还在树上，此时能取到选中牌真实的扇形位置。
+	_fx_dir.sync_plays(engine.recent_plays)
 	_update_top_bar(state)
 	## 待结算牌挂在中央；要在日志特效之前同步，TableFx 才知道哪些牌不用立刻飞弃牌堆。
 	_sync_pending_cards(state)
@@ -1604,7 +1644,7 @@ func _pending_width() -> float:
 func _sync_pending_cards(state: Dictionary) -> void:
 	if _fx == null:
 		return
-	var records := _as_array(state.get("resolving_cards"))
+	var records := _fx_dir.pending_without_plays(_as_array(state.get("resolving_cards")))
 	var center: Vector2 = _fx_dir._table_center()
 	var width := _pending_width()
 	center.x += CardPile.FACE_SIZE.x + 24 + width / 2
@@ -1638,12 +1678,12 @@ func _update_status_line(state: Dictionary) -> void:
 	if selected_card_id >= 0:
 		var card := _find_card(selected_card_id)
 		if not card.is_empty():
-			if _needs_target(card):
+			if _zone_card(card):
+				_status_label.text = "已选【%s】· 点击出牌区" % String(card.get("name", ""))
+			else:
 				var borrow_step1 := GameEngine.card_tag(card) == "borrow_sword" and _borrow_holder == ""
 				var hint := "点击武器持有者" if borrow_step1 else "点击目标玩家"
 				_status_label.text = "已选【%s】· %s" % [String(card.get("name", "")), hint]
-			else:
-				_status_label.text = "已选【%s】" % String(card.get("name", ""))
 			return
 		_status_label.text = ""
 		return
@@ -2608,7 +2648,7 @@ func _on_cycle_skin() -> void:
 	if hero == "":
 		return
 	## 立绘这块同时是本人的座位：手里已经选了牌、或者技能正在瞄准，
-	## 这一点就该落在自己身上（【直升机】要进自己的判定区），
+	## 已选牌时交给座位点击逻辑处理，
 	## 不能拿去换皮肤。真要换皮肤还有旁边的「皮肤」按钮。
 	if _skill_aim != "" or selected_card_id >= 0:
 		var ev := InputEventMouseButton.new()
@@ -2855,9 +2895,9 @@ func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents:
 			return ""
 		"dodge", "nullification":
 			return "只能在别人的牌结算时打出"
-		"peach":
+		"peach", "yoxi":
 			return "" if my.hp < my.max_hp else "体力已满，用不上【大台北】"
-		"duel":
+		"duel", "dice", "void":
 			return "" if not opponents.is_empty() else "没有能当【垫脚】目标的角色"
 		"discard":
 			return "" if not _lose_targets(opponents).is_empty() else "没有人身上有牌可拆"
@@ -2867,7 +2907,7 @@ func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents:
 			return "" if not _borrow_holders(opponents).is_empty() else "没人拿着能打到的武器"
 		"barbarian", "archery":
 			return "" if not opponents.is_empty() else "场上没有其他人"
-		"draw2", "peach_garden", "harvest":
+		"draw2", "peach_garden", "harvest", "delay":
 			return ""
 		## 延时锦囊进判定区：同一区域不许有两张同名牌。
 		"indulgence":
@@ -2875,7 +2915,7 @@ func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents:
 		"lightning":
 			return "" if not engine._judge_area_has(my, "lightning") else "自己的判定区已经有【直升机】"
 		"weapon", "armor", "horse_plus", "horse_minus":
-			return ""
+			return "这个装备栏已废除" if my.disabled_slots.has(tag_now) else ""
 	return "现在打不出这张牌"
 
 
@@ -2977,7 +3017,7 @@ func _borrow_victims() -> Array[String]:
 
 
 ## 这一格能不能作为「这一下点击」的目标：2V2 的队友一律排除，
-## 自己的牌位永远是确认键。与 _on_player_row_clicked 的分流保持一致。
+## 出牌选人时不允许指定队友。
 func _clickable(pid: String) -> bool:
 	if pid == player_id:
 		return true
@@ -2985,8 +3025,7 @@ func _clickable(pid: String) -> bool:
 
 
 ## 选中这张牌后「点下去有意义」的座位集合，桌面金框按它来画。
-## 说的是点击语义而不是牌义：跑操/月考影响所有人，但那一下点的是自己（确认），
-## 所以它们算自目标牌；只有需要指定对象的牌才会框别人。
+## 自用和群体牌只亮出牌区，不再给本人牌位套选人框。
 func _legal_targets(card: Dictionary) -> Array[String]:
 	var out: Array[String] = []
 	if engine == null or card.is_empty():
@@ -2995,10 +3034,17 @@ func _legal_targets(card: Dictionary) -> Array[String]:
 	if my == null or not my.is_alive:
 		return out
 	var opponents := engine.foes_of(player_id)
-	match GameEngine.card_tag(card):
+	var tag := GameEngine.card_tag(card)
+	if engine.trick_convert_tag(my, card, tag) != "":
+		return _lose_targets(opponents)
+	if _zone_card(card):
+		return out
+	if engine.attack_convert_skill(my, card, tag) != "" or _shen_as == "attack":
+		return _legal_attack_targets(card, my)
+	match tag:
 		"attack":
 			return _legal_attack_targets(card, my)
-		"duel":
+		"duel", "dice", "void":
 			return opponents
 		"discard":
 			return _lose_targets(opponents)
@@ -3012,7 +3058,7 @@ func _legal_targets(card: Dictionary) -> Array[String]:
 			return _borrow_victims()
 		"dodge", "nullification":
 			return out
-	return [player_id]
+	return out
 
 
 ## 【仁德】送牌：活着的其他角色都能接，2V2 里给队友也算。
@@ -3146,7 +3192,7 @@ func _sync_focus_rect() -> void:
 		_fx.set_focus(Rect2())
 		return
 	_fx.set_focus(Rect2(_fx_local(anchor.global_position - Vector2(3, 3)),
-			anchor.size + Vector2(6, 6)))
+			anchor.size + Vector2(6, 6)), _focus_pid == player_id)
 
 
 ## 框的位置每帧重量一次：座位行由容器排版，刚重建的那一帧尺寸还是 0，
@@ -3395,7 +3441,7 @@ func _response_id(kind: String) -> int:
 	return _my_hand_card_id(kind)
 
 
-## 双击出牌：连着点同一张牌两下。计时只能挂在桌面这里——手牌控件每次刷新都被
+## 双击选牌。计时只能挂在桌面这里——手牌控件每次刷新都被
 ## 重建，牌自己记不住上一拍。挑牌（弃牌/贯石斧）和送牌模式下不认双击：
 ## 那两种模式里再点一下这张牌的意思是「取消勾选」。
 const DOUBLE_TAP_MS := 320
@@ -3454,7 +3500,7 @@ func _on_card_clicked(card_id: int) -> void:
 	else:
 		selected_card_id = card_id
 		_shen_as = _shen_convert(_find_card(card_id))
-		targeting_mode = _needs_target(_find_card(card_id)) or _shen_as == "attack"
+		targeting_mode = not _zone_card(_find_card(card_id))
 		_borrow_holder = ""
 		_hint_self_cast(_find_card(card_id))
 	## 换牌、撤牌都算重开一手：画戟攒到一半的名单不该跟着下一张牌走。
@@ -3475,8 +3521,7 @@ func _toggle_hand_pick(card_id: int) -> void:
 	_refresh()
 
 
-## 双击出牌：连着点同一张牌两下，等于「选中 + 立刻打出」。
-## 要挑目标的牌仍然要再点一名角色，双击只替玩家省掉「再点一次这张牌」那一下。
+## 双击保留选牌，不绕过出牌区或选人步骤。
 func _on_card_double_clicked(card_id: int) -> void:
 	if engine == null or spectating or _hand_pick_need > 0 or _skill_aim != "":
 		return
@@ -3493,13 +3538,10 @@ func _on_card_double_clicked(card_id: int) -> void:
 	selected_card_id = card_id
 	_borrow_holder = ""
 	_halberd_targets.clear()
-	if _needs_target(card):
-		targeting_mode = true
-		_show_toast("已选中【%s】：再点一名角色就打出去" % String(card.get("name", "")), true)
-		_refresh()
-		return
-	targeting_mode = false
-	_play_selected([])
+	_shen_as = _shen_convert(card)
+	targeting_mode = not _zone_card(card)
+	_hint_self_cast(card)
+	_refresh()
 
 
 ## 点到置灰的牌：不选中，但要说清为什么。只把牌摁灰却不吭声，
@@ -3524,26 +3566,14 @@ func _on_card_blocked(card_id: int) -> void:
 
 
 ## 延时锦囊与群体锦囊不需要选目标，但引擎仍要求一次点击确认，
-## 这里提示点自己的玩家栏，免得玩家对着亮起的牌不知道往哪点。
-## 同一类操作一局只啰嗦一次：装备怎么装、自伤锦囊点哪里，会了之后
-## 每次点牌都弹一条横幅，等于把提示做成了噪音。
+## 仅对实际能点击出牌区的牌提示。
 func _hint_self_cast(card: Dictionary) -> void:
-	if card.is_empty() or _needs_target(card):
+	if not _zone_card(card):
 		return
-	var tag := GameEngine.card_tag(card)
-	var key := "装备" if int(card.get("card_type", -1)) == CardData.CardType.EQUIPMENT else tag
-	if bool(_cast_hint_shown.get(key, false)):
-		return
-	_cast_hint_shown[key] = true
-	match tag:
-		"lightning":
-			_show_toast("【直升机】放进自己的判定区：点击自己的玩家栏确认", true)
-		"indulgence":
-			_show_toast("【音游】：点击要压住的角色", true)
-		"dodge", "peach", "nullification":
-			pass
-		_:
-			_show_toast("点击自己的玩家栏即可打出【%s】" % String(card.get("name", "")), true)
+	var key := "装备" if int(card.get("card_type", -1)) == CardData.CardType.EQUIPMENT else GameEngine.card_tag(card)
+	if not _cast_hint_shown.has(key):
+		_cast_hint_shown[key] = true
+		_show_toast("点击出牌区打出【%s】" % String(card.get("name", "")), true)
 
 
 func _skill_aim_max() -> int:
@@ -3587,10 +3617,15 @@ func _on_player_row_clicked(event: InputEvent, pid: String) -> void:
 		return
 
 	var tag := GameEngine.card_tag(card)
+	if _zone_card(card):
+		# 甘宁可把黑色牌当小测，点他人仍是转化，点出牌区按原牌使用。
+		if pid == player_id or engine.trick_convert_tag(engine.get_player(player_id), card, tag) == "":
+			_show_toast("请点击出牌区确认出牌", true)
+			return
 	if _shen_as == "attack":
 		_play_selected([pid])
 		return
-	## 2V2：队友不能成为牌的目标（自己的玩家栏仍然是确认键，不受影响）。
+	## 2V2：队友不能成为牌的目标。
 	if engine.team_mode and pid != player_id and not engine.foes_of(player_id).has(pid):
 		_show_toast("%s 是你的队友，不能成为目标" % _display_name(pid))
 		return

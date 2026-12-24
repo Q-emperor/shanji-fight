@@ -577,6 +577,7 @@ func _wire_state(eng, viewer: String) -> Dictionary:
 		"winner_team": int(raw.get("winner_team", -1)),
 		"winner_id": String(raw.get("winner_id", "")),
 		"pending_action": _wire_deep(_dict(raw.get("pending_action", {}))),
+		"recent_plays": _wire_deep(eng.recent_plays),
 		"resolving_cards": _wire_deep(_array(raw.get("resolving_cards", []))),
 		## 「打进绝境」是引擎算好的牌桌状态（全桌同一个布尔值），服务器原样转给每一座位。
 		"last_stand": bool(raw.get("last_stand", false)),

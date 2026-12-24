@@ -31,6 +31,7 @@ var _pulse_tweens := {}
 var _marks: Array = []
 ## 当前行动者的座位框：非空就一直呼吸，抬眼就知道这一手是谁的。
 var _focus := Rect2()
+var _border_only := false
 ## 出牌落点的扩散光环：{at, color, r, t, node}
 var _bursts: Array = []
 var _mark_t := 0.0
@@ -538,10 +539,11 @@ func set_marks(rects: Array) -> void:
 ## 当前行动者的座位框（特效层坐标系），传空 Rect2 即清除。
 ## 桌面一圈牌里只有一块在慢慢呼吸，玩家抬眼就知道这一手归谁，
 ## 不用去顶栏念那行「第 3 回合 · 出牌阶段 · 小明」。
-func set_focus(rect: Rect2) -> void:
-	if rect == _focus:
+func set_focus(rect: Rect2, border_only := false) -> void:
+	if rect == _focus and border_only == _border_only:
 		return
 	_focus = rect
+	_border_only = border_only
 	_wake()
 	queue_redraw()
 
@@ -595,6 +597,9 @@ func _draw() -> void:
 ## 亮度只到「一眼挑得出来」，压不住牌上的体力数字和手牌数。
 func _draw_focus() -> void:
 	if _focus.size.x <= 0.0 or _focus.size.y <= 0.0:
+		return
+	if _border_only:
+		GameTheme.stroke_round_rect(self, _focus, 6.0, Color("#ffdc39"), 2.5, 10)
 		return
 	var gold := GameTheme.GOLD
 	var breath := 0.5 + 0.5 * sin(_mark_t * 2.1)
