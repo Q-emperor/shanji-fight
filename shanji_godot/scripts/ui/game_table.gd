@@ -81,6 +81,7 @@ var _card_info_id := -1
 var _cast_hint_shown := {}
 var _banner: Label
 var _status_label: Label
+var _novice_hint: Label
 var _skill_buttons := {}
 ## 【丈八蛇矛】的入口：只在装了这把武器、又还出得动肘时才露出来，
 ## 按钮名压成两个字跟技能按钮一样宽，全名写在浮层和状态行里。
@@ -119,6 +120,10 @@ var _roster_scroll: ScrollContainer
 var _victory_panel: PanelContainer
 ## 本局战绩是否已写入个人档案（防止重复记）。
 var _stats_recorded := false
+## 单机回放：每次局面变化存一份快照，终局写进 ReplayStore。
+var _replay_states: Array = []
+var _replay_last_fp := ""
+var _replay_saved := false
 ## 结算框底下那层整窗遮罩：居中靠它，淡入也归它。
 var _victory_veil: Control
 var _fx: FxLayer
@@ -193,7 +198,10 @@ func _ready() -> void:
 
 
 func _on_settings_changed(key: String) -> void:
-	if key != "table_skin" and key != "card_skin":
+	if key == "hide_log":
+		_apply_log_visibility()
+		return
+	if key != "table_skin" and key != "card_skin" and key != "novice_mode":
 		return
 	## 桌布和牌堆自己会重画，手牌/牌位是控件树，重建一次才换纸。
 	_refresh()
@@ -213,6 +221,9 @@ func setup_single_player(p_name: String, hero_name: String, bot_count: int,
 	_pause_state = {}
 	_cast_hint_shown = {}
 	_stats_recorded = false
+	_replay_states.clear()
+	_replay_last_fp = ""
+	_replay_saved = false
 	engine = GameEngine.new()
 	engine.add_player(HUMAN_ID, p_name)
 	var choices := {HUMAN_ID: hero_name}
@@ -469,8 +480,7 @@ func _init_log_handle() -> void:
 	_log_handle.size = Vector2(92, 30)
 	## 日志默认摊开：玩家一坐下就能看到开局记录，想收再点把手。
 	_log_handle.text = "收起"
-	if _log_panel != null:
-		_log_panel.visible = true
+	_apply_log_visibility()
 	_place_log_panel.call_deferred()
 
 
@@ -498,11 +508,22 @@ func _on_log_handle_input(event: InputEvent) -> void:
 func _toggle_log() -> void:
 	_log_open = not _log_open
 	if _log_panel != null:
-		_log_panel.visible = _log_open
-		if _log_open:
+		_log_panel.visible = _log_open and not bool(Settings.hide_log)
+		if _log_open and not bool(Settings.hide_log):
 			_place_log_panel()
 	if _log_handle != null:
 		_log_handle.text = "收起" if _log_open else "日志"
+
+
+## 设置里的「隐藏日志」：把日志面板和拖拽把手一起藏起来，对局里不再占地方。
+func _apply_log_visibility() -> void:
+	var hidden := bool(Settings.hide_log)
+	if _log_handle != null:
+		_log_handle.visible = not hidden
+	if _log_panel != null:
+		_log_panel.visible = _log_open and not hidden
+		if _log_open and not hidden:
+			_place_log_panel()
 
 
 ## 日志面板贴着把手展开：面板右边缘对齐把手右缘，底边压在把手上面一点。
@@ -1298,6 +1319,15 @@ func _build_hand_area() -> Control:
 	right.add_child(_build_spectate_bar())
 	header.add_child(right)
 
+	## 新手提示：设置里打开后才出现，把当前阶段该做什么、受什么限制写清楚。
+	_novice_hint = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD.lightened(0.15))
+	_novice_hint.name = "NoviceHint"
+	_novice_hint.clip_text = true
+	_novice_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_novice_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_novice_hint.visible = false
+	box.add_child(_novice_hint)
+
 	## 技能说明不再铺在按钮下面：要看技能点左侧牌位旁的「?」，整段说明都在那里。
 	_skill_info_label = null
 
@@ -1412,6 +1442,7 @@ func _refresh() -> void:
 	var cur := String(state.get("current_player_id", ""))
 	_set_turn_focus(cur if playing else "", playing and cur == player_id)
 	_update_status_line(state)
+	_update_novice_hint(state)
 	_update_players(state)
 	_update_own_hero(state)
 	_update_skill_line()
@@ -1422,6 +1453,7 @@ func _refresh() -> void:
 	_refresh_takeover(state)
 	_update_hand(state)
 	_update_log(state)
+	_record_replay_step(state)
 	_update_response_panel(state)
 	## 放在最后：座位行这时已经重建完，框才量得准。
 	_paint_target_marks(state)
@@ -1482,10 +1514,19 @@ func _update_top_bar(state: Dictionary) -> void:
 		if not online_mode:
 			_discard_pile.set_top(_top_discard_card(state))
 
-	_end_turn_btn.disabled = not _is_my_play_turn(state) or _has_blocking_pending(state)
+	var play_turn := _is_my_play_turn(state)
+	var me_p = engine.get_player(player_id) if engine != null else null
+	var skill_blocked := play_turn and me_p != null and bool(me_p.no_skills)
+	_end_turn_btn.disabled = not play_turn or _has_blocking_pending(state)
 
 	for s in _skill_buttons:
-		(_skill_buttons[s] as Button).disabled = not _is_my_play_turn(state) or _has_blocking_pending(state)
+		var sk_btn := _skill_buttons[s] as Button
+		sk_btn.disabled = not play_turn or _has_blocking_pending(state) or skill_blocked
+		sk_btn.tooltip_text = "本回合不能使用技能（音游判定：黑桃）" if skill_blocked else ""
+	if _shen_btn != null:
+		_shen_btn.disabled = skill_blocked
+	if _lin_btn != null:
+		_lin_btn.disabled = skill_blocked
 
 	if _zhangba_btn != null:
 		## 观战席没有座位，get_player 拿不到人，zhangba_ready 直接判 false。
@@ -1553,11 +1594,53 @@ func _update_status_line(state: Dictionary) -> void:
 		if my != null and not _is_my_play_turn(state):
 			_status_label.text = "弃牌阶段：手牌需 ≤ %d" % my.hand_limit()
 		elif my != null:
-			_status_label.text = "出牌阶段（本回合已出肘 %d）" % my.attack_used
+			var flags := ""
+			if bool(my.no_draw):
+				flags += " · 本回合不能摸牌"
+			if bool(my.no_skills):
+				flags += " · 本回合不能使用技能"
+			_status_label.text = "出牌阶段（本回合已出肘 %d）%s" % [my.attack_used, flags]
 		else:
 			_status_label.text = "轮到你行动"
 	else:
 		_status_label.text = "等待 %s 行动" % _display_name(cur)
+
+
+## 新手模式提示：打开后把当前阶段该做什么、受什么限制写全。
+func _update_novice_hint(state: Dictionary) -> void:
+	if _novice_hint == null:
+		return
+	var on := bool(Settings.novice_mode)
+	_novice_hint.visible = on
+	if on:
+		_novice_hint.text = _novice_tip_text(state)
+
+
+func _novice_tip_text(state: Dictionary) -> String:
+	var phase := String(state.get("turn_phase_name", ""))
+	var base := {
+		"START": "准备阶段：本回合即将开始，接着进入判定与摸牌。",
+		"JUDGE": "判定阶段：先结算判定区里的【音游】等延时牌。",
+		"PLAY": "出牌阶段：先点手牌，再点目标；打出【肘】后会有响应窗口。",
+		"DISCARD": "弃牌阶段：手牌数量要弃到体力上限以内。",
+		"END": "结束阶段：结算结束阶段效果，然后轮到下一位。",
+	}
+	var tips: Array[String] = [String(base.get(phase, phase))]
+	var cur := String(state.get("current_player_id", ""))
+	if cur == player_id and engine != null:
+		var my = engine.get_player(player_id)
+		if my != null:
+			if phase == "PLAY":
+				tips.append("技能按钮在右下，技能说明看牌位旁的「?」。")
+			if bool(my.no_draw):
+				tips.append("【音游】影响：本回合不能摸牌。")
+			if bool(my.no_skills):
+				tips.append("【音游】影响：本回合不能使用技能。")
+			if phase == "DISCARD":
+				tips.append("当前手牌 %d，需弃到 %d。" % [my.hand_cards.size(), my.hand_limit()])
+	elif phase == "PLAY":
+		tips.append("现在轮到 %s 行动；需要你响应时，屏幕中央会出现提示按钮。" % _name_of(state, cur))
+	return "新手提示：" + " ".join(tips)
 
 
 func _update_players(state: Dictionary) -> void:
@@ -4919,6 +5002,61 @@ func _show_victory(state: Dictionary) -> void:
 	tw.tween_property(veil, "modulate:a", 1.0, 0.16)
 	tw.tween_property(panel, "scale", Vector2.ONE, 0.32) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## 单机回放录制：把每次局面变化拍一张快照（去掉日志和立绘等冗余字段），
+## 终局时一次性存进 ReplayStore。联机/观战不录。
+func _record_replay_step(state: Dictionary) -> void:
+	if online_mode or spectating or engine == null or _setup.is_empty():
+		return
+	var full: Dictionary = engine.get_game_state("")
+	if full.is_empty():
+		return
+	var phase := int(full.get("phase", 0))
+	if phase != GameEngine.GamePhase.PLAYING and phase != GameEngine.GamePhase.FINISHED:
+		return
+	var slim: Dictionary = full.duplicate(true)
+	slim.erase("game_log")
+	slim.erase("music_cue")
+	slim.erase("discard_pile")
+	for info in (slim.get("players", []) as Array):
+		if info is Dictionary:
+			(info as Dictionary).erase("hero")
+	var fp := JSON.stringify(slim)
+	if fp == _replay_last_fp:
+		return
+	_replay_last_fp = fp
+	if _replay_states.size() >= ReplayStore.MAX_STATES:
+		return
+	slim["log_index"] = engine.game_log.size()
+	_replay_states.append(slim)
+	if phase == GameEngine.GamePhase.FINISHED and not _replay_saved:
+		_replay_saved = true
+		_save_replay(full)
+
+
+func _save_replay(full_state: Dictionary) -> void:
+	if _replay_states.is_empty():
+		return
+	var mode_key := "identity"
+	if engine.brawl_mode:
+		mode_key = "brawl"
+	elif engine.team_mode:
+		mode_key = "team_open" if engine.team_open else "team_hidden"
+	var data := {
+		"version": 1,
+		"mode": mode_key,
+		"mode_label": Profile.mode_label(mode_key),
+		"hero": String(_setup.get("hero", "")),
+		"player_name": String(_setup.get("name", "")),
+		"won": _i_won(full_state),
+		"turns": int(full_state.get("turn_number", 0)),
+		"time": Time.get_datetime_string_from_system().replace("T", " "),
+		"viewer": player_id,
+		"states": _replay_states.duplicate(true),
+		"log": engine.game_log.duplicate(),
+	}
+	ReplayStore.save_replay(data)
 
 
 func _record_single_result(state: Dictionary) -> void:

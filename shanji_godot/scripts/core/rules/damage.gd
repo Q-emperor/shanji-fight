@@ -101,6 +101,12 @@ func _rescue_dying(dying: PlayerState, peach_pa: Dictionary) -> void:
 		"await_judge":
 			# 直升机把人劈进濒死又被救回：接着判判定区里剩下的牌
 			e._judge_next(e.current_player())
+		"skip_turn":
+			# 【音游】梅花：判定的回合主人扣血进濒死，救回后直接跳过本回合
+			e._return_bingwang()
+			e._resolve_weak(dying)
+			e._lin_clear(dying)
+			e._finish_turn()
 		"attack_chain":
 			# 这一刀还没结算完就被求桃打断：救回来接着砍剩下的目标
 			var chain: Dictionary = resume.get("pa", {})
@@ -322,7 +328,6 @@ func _finish_death(dying: PlayerState, peach_pa: Dictionary) -> void:
 	for card in dying.judge_area:
 		e._to_discard(card)
 	dying.judge_area = []
-	dying.indulged = false
 	for slot in e.EQUIP_SLOTS:
 		var old: Dictionary = dying.equipment.get(slot, {})
 		if not old.is_empty():

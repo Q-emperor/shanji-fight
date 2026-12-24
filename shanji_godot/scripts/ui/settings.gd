@@ -23,9 +23,16 @@ var music_volume := 0.45
 ## 单机牌桌真的代玩家收尾（放弃响应 / 弃牌 / 结束回合）。
 ## 联机时秒数由服务器的托管时间决定，这里只当显示，改服务器启动参数才能变。
 var prompt_seconds := 60
+## 新手模式：对局中显示更详细的阶段说明与操作提示。
+var novice_mode := false
+## 隐藏对局日志：牌桌右侧日志面板不显示。
+var hide_log := false
+## 对局回放保留局数（个人档案里可看最近 N 局）。
+var replay_keep := 5
 
 ## 一分钟左右最贴合「走神了但没离席」，太短会让玩家觉得被催。
 const PROMPT_CHOICES := [0, 30, 60, 90, 120]
+const REPLAY_CHOICES := [1, 3, 5, 10, 20]
 
 
 func _ready() -> void:
@@ -46,6 +53,9 @@ func load_settings() -> void:
 	music_enabled = bool(cfg.get_value(SECTION, "music_enabled", music_enabled))
 	music_volume = _clampf(float(cfg.get_value(SECTION, "music_volume", music_volume)))
 	prompt_seconds = _prompt_seconds(int(cfg.get_value(SECTION, "prompt_seconds", prompt_seconds)))
+	novice_mode = bool(cfg.get_value(SECTION, "novice_mode", novice_mode))
+	hide_log = bool(cfg.get_value(SECTION, "hide_log", hide_log))
+	replay_keep = _replay_keep(int(cfg.get_value(SECTION, "replay_keep", replay_keep)))
 	Skins.set_current(table_skin, card_skin)
 
 
@@ -59,6 +69,9 @@ func save_settings() -> void:
 	cfg.set_value(SECTION, "music_enabled", music_enabled)
 	cfg.set_value(SECTION, "music_volume", music_volume)
 	cfg.set_value(SECTION, "prompt_seconds", prompt_seconds)
+	cfg.set_value(SECTION, "novice_mode", novice_mode)
+	cfg.set_value(SECTION, "hide_log", hide_log)
+	cfg.set_value(SECTION, "replay_keep", replay_keep)
 	cfg.save(PATH)
 
 
@@ -129,6 +142,32 @@ func set_prompt_seconds(v: int) -> void:
 ## 只认菜单里给的那几档，存档被手改成别的数字就退回默认值。
 func _prompt_seconds(v: int) -> int:
 	return v if PROMPT_CHOICES.has(v) else 60
+
+
+func set_novice_mode(on: bool) -> void:
+	if on == novice_mode:
+		return
+	novice_mode = on
+	_emit("novice_mode")
+
+
+func set_hide_log(on: bool) -> void:
+	if on == hide_log:
+		return
+	hide_log = on
+	_emit("hide_log")
+
+
+func set_replay_keep(v: int) -> void:
+	var normalized := _replay_keep(v)
+	if normalized == replay_keep:
+		return
+	replay_keep = normalized
+	_emit("replay_keep")
+
+
+func _replay_keep(v: int) -> int:
+	return v if REPLAY_CHOICES.has(v) else 5
 
 
 func _emit(key: String) -> void:

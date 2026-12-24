@@ -23,7 +23,8 @@ func _start_turn() -> void:
 	player.zhouji_used = false
 	player.rende_used = false
 	player.fanjian_used = false
-	player.indulged = false
+	player.no_draw = false
+	player.no_skills = false
 	e._lin_snapshot(player)
 	## 【延时锦囊】：挂上去后每回合开始 -1，归零那回合摸三张。
 	if player.delayed_draw > 0:
@@ -88,11 +89,25 @@ func _apply_judge_effect(player: PlayerState, card: Dictionary, judged: Dictiona
 		return
 	if tag == "indulgence":
 		e._to_discard(card)
-		if int(judged.get("suit", -1)) == CardData.Suit.CLUBS:
-			e._log("判定为梅花，【音游】失效")
-		else:
-			player.indulged = true
-			e._log("%s 判定不为梅花，本回合跳过出牌阶段" % player.name)
+		var suit := int(judged.get("suit", -1))
+		match suit:
+			CardData.Suit.HEARTS:
+				e._log("【音游】判定红桃：PERFECT！%s 本回合不受影响" % player.name)
+			CardData.Suit.DIAMONDS:
+				player.no_draw = true
+				e._log("【音游】判定方块：GREAT！%s 本回合不能摸牌" % player.name)
+			CardData.Suit.SPADES:
+				player.no_skills = true
+				e._log("【音游】判定黑桃：GOOD！%s 本回合不能使用技能" % player.name)
+			CardData.Suit.CLUBS:
+				e._log("【音游】判定梅花：BAD！%s 跳过回合并失去 1 点体力" % player.name)
+				player.hp -= 1
+				e._log("%s 失去 1 点体力（%d/%d）" % [player.name, player.hp, player.max_hp])
+				if player.hp <= 0:
+					e._handle_dying(player, null, {"type": "skip_turn"})
+					return
+				e._skip_rest_of_turn(player)
+				return
 		e._judge_next(player)
 		return
 
@@ -150,6 +165,10 @@ func _draw_phase() -> void:
 	var player = e.current_player()
 	if player == null:
 		return
+	if player.no_draw:
+		e._log("%s 受【音游】判定影响，本回合不能摸牌" % player.name)
+		e._enter_play()
+		return
 	var count = 2
 	if player.hero_name == "周瑜":
 		count = 3
@@ -161,12 +180,6 @@ func _draw_phase() -> void:
 func _enter_play() -> void:
 	## 进入出牌阶段；被【音游】判中的玩家直接跳过出牌，走结束回合流程。
 	e.turn_phase = e.TurnPhase.PLAY
-	var player = e.current_player()
-	if player != null and player.indulged:
-		player.indulged = false
-		e._log("%s 受【音游】影响，跳过出牌阶段" % player.name)
-		e.end_turn(player.player_id)
-		return
 	e._back_to_play()
 
 
@@ -291,8 +304,21 @@ func discard_to_limit(pid: String, card_ids: Array) -> Dictionary:
 	return e._ok("弃牌完成")
 
 
+func _skip_rest_of_turn(player: PlayerState) -> void:
+	## 跳过当前回合（音游梅花）：与正常结束回合保持同样的收尾清理，然后轮转。
+	e.pending_action = {}
+	e._return_bingwang()
+	e._resolve_weak(player)
+	e._lin_clear(player)
+	e._finish_turn()
+
+
 func _finish_turn() -> void:
 	## END 阶段：触发回合结束效果（当前无）并轮转。
+	var player = e.current_player()
+	if player != null:
+		player.no_draw = false
+		player.no_skills = false
 	e.turn_phase = e.TurnPhase.END
 	e._bingwang.clear()
 	e._advance_turn()

@@ -17,8 +17,10 @@ func check(cond: bool, label: String) -> void:
 
 func _init() -> void:
 	test_new_cards_in_deck()
-	test_indulgence_skips_play()
-	test_indulgence_club_fails()
+	test_indulgence_hearts_perfect()
+	test_indulgence_diamonds_no_draw()
+	test_indulgence_spades_no_skills()
+	test_indulgence_clubs_bad_skips_and_hurts()
 	test_indulgence_can_be_nullified()
 	test_lightning_hits_and_transfers()
 	test_lightning_kills_current_player()
@@ -181,43 +183,82 @@ func test_new_cards_in_deck() -> void:
 			check(int(card.get("number", 0)) == 1 or int(card.get("number", 0)) == 2, "【直升机】点数为 A 或 2")
 
 
-func test_indulgence_skips_play() -> void:
+func test_indulgence_hearts_perfect() -> void:
 	var eng := engine_with(4)
 	play_indulgence(eng)
 	var p1 := ps(eng, "p1")
 	check(p1.judge_area.size() == 1, "【音乐】进入 p1 判定区")
 	check(ps(eng, "p0").hand_cards.is_empty(), "【音乐】已离开手牌")
 	check(not in_discard(eng, 500), "【音乐】不在弃牌堆")
-
-	# 判定牌：红桃 7（非梅花）→ 跳过出牌阶段
+	clear_hand(eng, "p1")
+	# 判定牌：红桃 7 → PERFECT，本回合不受影响（正常摸 2 张、进入出牌阶段）
 	top_up_deck(eng, mk_card(600, 0, 0, "肘", 1, 7))
 	eng.current_player_id = "p1"
 	eng._start_turn()
-	check(log_has(eng, "跳过出牌阶段"), "判定非梅花：跳过出牌阶段")
-	check(eng.turn_phase == ENGINE.TurnPhase.DISCARD, "直接进入弃牌阶段")
+	check(log_has(eng, "判定红桃") and log_has(eng, "PERFECT"), "红桃：PERFECT")
+	check(not p1.no_draw and not p1.no_skills, "红桃：没有负面效果")
+	check(p1.hand_cards.size() == 2, "红桃：正常摸 2 张")
+	check(eng.turn_phase == ENGINE.TurnPhase.PLAY, "红桃：正常进入出牌阶段")
+	check(str(eng.pending_action.get("type", "")) == "await_play", "红桃：轮到 p1 出牌")
 	check(p1.judge_area.is_empty(), "判定完毕后判定区清空")
 	check(in_discard(eng, 600), "判定牌进弃牌堆")
 	check(in_discard(eng, 500), "判完的【音乐】进弃牌堆")
 
-	# 弃光手牌后应轮到 p2
-	var ids: Array = []
-	for card in p1.hand_cards:
-		ids.append(int(card.get("card_id", -1)))
-	eng.discard_to_limit("p1", ids)
-	check(eng.current_player_id == "p2", "弃牌后轮转到 p2")
 
-
-func test_indulgence_club_fails() -> void:
+func test_indulgence_diamonds_no_draw() -> void:
 	var eng := engine_with(4)
 	play_indulgence(eng)
 	var p1 := ps(eng, "p1")
-	# 判定牌：梅花 7 → 音乐失效，正常出牌
-	top_up_deck(eng, mk_card(601, 0, 0, "肘", 2, 7))
+	clear_hand(eng, "p1")
+	# 判定牌：方块 7 → GREAT，本回合不能摸牌
+	top_up_deck(eng, mk_card(610, 0, 0, "肘", 3, 7))
 	eng.current_player_id = "p1"
 	eng._start_turn()
-	check(log_has(eng, "【音游】失效"), "判定梅花：【音乐】失效")
-	check(eng.turn_phase == ENGINE.TurnPhase.PLAY, "正常进入出牌阶段")
-	check(str(eng.pending_action.get("type", "")) == "await_play", "轮到 p1 出牌")
+	check(log_has(eng, "判定方块") and log_has(eng, "GREAT"), "方块：GREAT")
+	check(p1.no_draw, "方块：挂上不能摸牌标记")
+	check(p1.hand_cards.is_empty(), "方块：摸牌阶段一张也不摸")
+	check(eng.turn_phase == ENGINE.TurnPhase.PLAY, "方块：仍然进入出牌阶段")
+	check(str(eng.pending_action.get("type", "")) == "await_play", "方块：轮到 p1 出牌")
+
+
+func test_indulgence_spades_no_skills() -> void:
+	var eng := engine_with(4)
+	play_indulgence(eng)
+	var p1 := ps(eng, "p1")
+	clear_hand(eng, "p1")
+	# 判定牌：黑桃 7 → GOOD，本回合不能使用技能
+	top_up_deck(eng, mk_card(620, 0, 0, "肘", 0, 7))
+	eng.current_player_id = "p1"
+	eng._start_turn()
+	check(log_has(eng, "判定黑桃") and log_has(eng, "GOOD"), "黑桃：GOOD")
+	check(p1.no_skills, "黑桃：挂上不能使用技能标记")
+	check(p1.hand_cards.size() == 2, "黑桃：仍正常摸 2 张")
+	check(eng.turn_phase == ENGINE.TurnPhase.PLAY, "黑桃：正常进入出牌阶段")
+	var cid := int(p1.hand_cards[0].get("card_id", -1))
+	var r: Dictionary = eng.use_skill("p1", "仁德", {"cards": [cid], "target": "p0"})
+	check(not bool(r.get("success", false)), "黑桃：技能被禁")
+	check(String(r.get("message", "")).find("不能使用技能") >= 0, "黑桃：提示不能使用技能")
+
+
+func test_indulgence_clubs_bad_skips_and_hurts() -> void:
+	var eng := engine_with(4)
+	play_indulgence(eng)
+	var p1 := ps(eng, "p1")
+	clear_hand(eng, "p1")
+	p1.hp = 4
+	# 判定牌：梅花 7 → BAD，跳过回合并扣 1 点体力；轮转直接到 p2
+	top_up_deck(eng, mk_card(630, 0, 0, "肘", 2, 7))
+	eng.current_player_id = "p1"
+	eng._start_turn()
+	check(log_has(eng, "判定梅花") and log_has(eng, "BAD"), "梅花：BAD")
+	check(p1.hp == 3, "梅花：失去 1 点体力（4→3）")
+	check(p1.hand_cards.is_empty(), "梅花：整个回合被跳过，不摸牌")
+	check(eng.current_player_id == "p2", "梅花：回合直接轮转到 p2")
+	check(p1.judge_area.is_empty(), "判定完毕后判定区清空")
+	check(in_discard(eng, 630), "判定牌进弃牌堆")
+	check(in_discard(eng, 500), "判完的【音乐】进弃牌堆")
+	check(str(eng.pending_action.get("type", "")) == "await_play" \
+			and str(eng.pending_action.get("player", "")) == "p2", "梅花：p2 正常开始出牌")
 
 
 func test_indulgence_can_be_nullified() -> void:
@@ -347,8 +388,8 @@ func test_judge_nullify_window() -> void:
 	var snort := mk_card(551, CardData.CardType.STRATAGEM,
 			CardData.StratagemKind.NULLIFICATION, "烦死了", 0, 3)
 	p2.hand_cards.append(snort)
-	## 判定不为梅花：本来要跳过出牌阶段。
-	top_up_deck(eng, mk_card(630, 0, 0, "肘", 1, 7))
+	## 判定牌用方块：若不抵消会挂上「不能摸牌」。
+	top_up_deck(eng, mk_card(631, 0, 0, "肘", 3, 7))
 	eng.current_player_id = "p2"
 	eng._start_turn()
 	check(String(eng.pending_action.get("type", "")) == "await_nullify",
@@ -363,7 +404,7 @@ func test_judge_nullify_window() -> void:
 			break
 	var rr: Dictionary = eng.respond_nullify(who, true, hand_card)
 	check(bool(rr.get("success", false)), "打出【烦死了】（%s）" % rr.get("message", ""))
-	## 抵消后不进入流放状态，并且回合必须接着往下走（不能停在判定里卡死）。
-	check(not bool(ps(eng, "p2").indulged), "判定被抵消，不跳过出牌阶段")
+	## 抵消后不施加判定效果，并且回合必须接着往下走（不能停在判定里卡死）。
+	check(not ps(eng, "p2").no_draw and not ps(eng, "p2").no_skills, "判定被抵消，不施加音游效果")
 	check(eng.turn_phase != ENGINE.TurnPhase.JUDGE and eng.phase == ENGINE.GamePhase.PLAYING,
 			"判定被抵消后回合继续（不在 JUDGE 卡住）")

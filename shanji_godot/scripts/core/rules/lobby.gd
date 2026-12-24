@@ -85,7 +85,8 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 		p.hand_cards = []
 		p.equipment = {"weapon": {}, "armor": {}, "horse_plus": {}, "horse_minus": {}}
 		p.judge_area = []
-		p.indulged = false
+		p.no_draw = false
+		p.no_skills = false
 		p.is_alive = true
 		p.is_dying = false
 		p.attack_used = 0

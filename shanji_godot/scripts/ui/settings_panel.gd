@@ -27,6 +27,9 @@ var _music_slider: HSlider
 var _music_value: Label
 var _music_source: Label
 var _prompt_buttons := {}
+var _novice_check: CheckBox
+var _hide_log_check: CheckBox
+var _replay_buttons := {}
 
 ## 嵌进 SettingsHub 时设为 true：不铺自己的遮罩、不画标题栏，ESC 也交给壳子，
 ## 「完成」按 close_hook 收整层，而不是把自己从页签里 free 掉。
@@ -121,6 +124,7 @@ func _build() -> void:
 	add_child(_preview_area())
 	add_child(_audio_row())
 	add_child(_prompt_row())
+	add_child(_gameplay_row())
 	add_child(_footer())
 
 
@@ -288,6 +292,54 @@ func _on_prompt_pressed(secs: int) -> void:
 	_sync_from_settings()
 
 
+## 新手提示、日志开关与回放保留局数。
+func _gameplay_row() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	box.add_child(row)
+	_novice_check = CheckBox.new()
+	_novice_check.text = "新手提示"
+	_novice_check.tooltip_text = "打开后对局中显示更详细的阶段说明与操作提示"
+	_novice_check.add_theme_font_size_override("font_size", GameTheme.FONT_SIZE_BODY)
+	_novice_check.toggled.connect(func(on: bool): Settings.set_novice_mode(on))
+	row.add_child(_novice_check)
+	_hide_log_check = CheckBox.new()
+	_hide_log_check.text = "隐藏日志"
+	_hide_log_check.tooltip_text = "打开后对局中不显示游戏日志"
+	_hide_log_check.add_theme_font_size_override("font_size", GameTheme.FONT_SIZE_BODY)
+	_hide_log_check.toggled.connect(func(on: bool): Settings.set_hide_log(on))
+	row.add_child(_hide_log_check)
+
+	var replay_row := HBoxContainer.new()
+	replay_row.add_theme_constant_override("separation", 8)
+	box.add_child(replay_row)
+	var lbl := GameTheme.label("回放保留", GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
+	lbl.custom_minimum_size = Vector2(96, 0)
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	replay_row.add_child(lbl)
+	for n in Settings.REPLAY_CHOICES:
+		var btn := Button.new()
+		btn.text = "%d 局" % int(n)
+		btn.tooltip_text = "个人档案里保留最近 %d 局回放" % int(n)
+		btn.custom_minimum_size = Vector2(0, 34)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.add_theme_font_size_override("font_size", GameTheme.FONT_SIZE_SMALL)
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		GameTheme.attach_click_fx(btn)
+		btn.pressed.connect(_on_replay_keep_pressed.bind(int(n)))
+		_replay_buttons[int(n)] = btn
+		replay_row.add_child(btn)
+	return box
+
+
+func _on_replay_keep_pressed(n: int) -> void:
+	Sfx.play("keypress")
+	Settings.set_replay_keep(n)
+	_sync_from_settings()
+
+
 func _slider(initial: float, setter: Callable) -> HSlider:
 	var slider := HSlider.new()
 	slider.min_value = 0.0
@@ -330,6 +382,9 @@ func _on_reset() -> void:
 	Settings.set_music_enabled(true)
 	Settings.set_music_volume(0.45)
 	Settings.set_prompt_seconds(60)
+	Settings.set_novice_mode(false)
+	Settings.set_hide_log(false)
+	Settings.set_replay_keep(5)
 	_sync_from_settings()
 
 
@@ -348,6 +403,13 @@ func _sync_from_settings() -> void:
 	for secs in _prompt_buttons:
 		_paint_button(_prompt_buttons[secs], GameTheme.PANEL, GameTheme.ACCENT2,
 				int(secs) == Settings.prompt_seconds, false)
+	if _novice_check != null:
+		_novice_check.set_pressed_no_signal(Settings.novice_mode)
+	if _hide_log_check != null:
+		_hide_log_check.set_pressed_no_signal(Settings.hide_log)
+	for n in _replay_buttons:
+		_paint_button(_replay_buttons[n], GameTheme.PANEL, GameTheme.ACCENT2,
+				int(n) == Settings.replay_keep, false)
 
 	for id in _table_buttons:
 		var skin := Skins.table(String(id))

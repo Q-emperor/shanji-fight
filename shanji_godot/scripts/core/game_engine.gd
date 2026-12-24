@@ -466,6 +466,10 @@ func discard_to_limit(pid: String, card_ids: Array) -> Dictionary:
 	return _turn.discard_to_limit(pid, card_ids)
 
 
+func _skip_rest_of_turn(player: PlayerState) -> void:
+	_turn._skip_rest_of_turn(player)
+
+
 func _finish_turn() -> void:
 	_turn._finish_turn()
 

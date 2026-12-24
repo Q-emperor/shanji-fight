@@ -24,6 +24,8 @@ func use_skill(pid: String, skill_name: String, params: Dictionary = {}) -> Dict
 		return e._fail("玩家不存在")
 	if pid != e.current_player_id or e.turn_phase != e.TurnPhase.PLAY:
 		return e._fail("只能在你的出牌阶段使用技能")
+	if player.no_skills:
+		return e._fail("【音游】判定影响：本回合不能使用技能")
 
 	match skill_name:
 		"制衡":

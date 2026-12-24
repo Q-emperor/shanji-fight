@@ -125,7 +125,7 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 		return e._ok("等待【烦死了】响应")
 
 	if tag == "indulgence":
-		# 音游（乐不思蜀）：无距离限制，进目标判定区，判定不为梅花则跳过其出牌阶段
+		# 音游（乐不思蜀）：无距离限制，进目标判定区，按判定花色生效
 		if targets.is_empty():
 			return e._fail("请选择目标")
 		var target: PlayerState = e.players.get(targets[0])

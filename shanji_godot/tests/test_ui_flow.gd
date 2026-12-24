@@ -1396,7 +1396,8 @@ func _check_discard_multi_pick() -> void:
 	solo.queue_free()
 
 
-## 【音乐】判中 → 跳过出牌 → 直接进弃牌阶段：这条路全程只能点手牌。
+## 【音乐】判定方块（GREAT：本回合不能摸牌）后，仍在出牌阶段；主动结束回合
+## 才会因手牌超限进入弃牌阶段——弃牌这条路全程只能点手牌。
 ## 2026-10-17 那次「音乐的弃牌选不了手牌」不在引擎，而在牌控件读了一个
 ## 这版 Godot 没有的属性（click_count），按下当场报错、信号一个也发不出来，
 ## 桌面根本收不到「点了这张」。所以这里必须走真实按下事件，不能直接调桌面方法。
@@ -1406,7 +1407,7 @@ func _check_indulgence_discard_click() -> void:
 		return
 	var eng := _engine(solo)
 	var me := eng.get_player(HUMAN)
-	## 判定牌钉成红桃：【音乐】必中，用例不能跟着牌堆随机
+	## 牌堆钉成方块：【音乐】判定方块 → GREAT，本回合不能摸牌但不会跳过出牌阶段
 	eng.deck.clear()
 	for i in 12:
 		eng.deck.append(_dodge_card(1300 + i))
@@ -1415,22 +1416,30 @@ func _check_indulgence_discard_click() -> void:
 	for i in me.hand_limit() + 3:
 		me.hand_cards.append(_dodge_card(1330 + i))
 	## 判定翻开后新增了「烦死了」窗口：别的玩家手里要是正好有，就会先挂在响应上，
-	## 这个用例只关心「跳过出牌→弃牌」，所以先把全桌的【烦死了】摘掉。
+	## 这个用例只关心方块判定后的出牌→弃牌，所以先把全桌的【烦死了】摘掉。
 	for p in eng.players.values():
 		var kept: Array = []
 		for c in p.hand_cards:
 			if eng.card_tag(c) != "nullification":
 				kept.append(c)
 		p.hand_cards = kept
-	## 由上一家交棒：判定、摸牌、跳过出牌、进弃牌，一整拍走下来
+	## 由上一家交棒：判定方块后进入自己的出牌阶段，但本回合不能摸牌
 	var n := eng.seat_order.size()
 	var idx := eng.seat_order.find(HUMAN)
 	eng.turn_phase = GameEngine.TurnPhase.PLAY
 	eng.pending_action = {}
 	eng.current_player_id = eng.seat_order[(idx - 1 + n) % n]
 	eng._advance_turn()
+	if eng.turn_phase != GameEngine.TurnPhase.PLAY:
+		_fails.append("【音乐】方块判定后应进出牌阶段（现在 %d）" % int(eng.turn_phase))
+		solo.queue_free()
+		return
+	if not me.no_draw:
+		_fails.append("【音乐】方块判定后 no_draw 没置上")
+	## 手牌已超上限：主动结束出牌阶段，应进入弃牌阶段
+	eng.end_turn(HUMAN)
 	if eng.turn_phase != GameEngine.TurnPhase.DISCARD:
-		_fails.append("【音乐】跳过后没进弃牌阶段（现在 %d）" % int(eng.turn_phase))
+		_fails.append("【音乐】结束后没进弃牌阶段（现在 %d）" % int(eng.turn_phase))
 		solo.queue_free()
 		return
 	solo.call("_refresh")

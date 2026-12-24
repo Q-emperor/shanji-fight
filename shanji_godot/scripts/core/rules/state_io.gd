@@ -43,6 +43,8 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 			"jiuzu_ready": p.jiuzu_ready,
 			"jiuzu_used": p.jiuzu_used,
 			"delayed_draw": p.delayed_draw,
+			"no_draw": p.no_draw,
+			"no_skills": p.no_skills,
 			"team": int(e.teams.get(pid, -1)),
 		}
 		## 身份牌：大乱斗没有身份（写空串）；2V2 只对自己那一队翻开，对面藏着。

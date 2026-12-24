@@ -24,8 +24,10 @@ var equipment: Dictionary = {
 }
 ## 判定区：延时锦囊（音乐 / 直升机）按使用顺序排队，回合开始时依次判定。
 var judge_area: Array = []
-## 本回合被【音游】判定命中，跳过出牌阶段
-var indulged: bool = false
+## 【音游】方块判定：本回合不能摸牌
+var no_draw: bool = false
+## 【音游】黑桃判定：本回合不能使用技能
+var no_skills: bool = false
 ## Role 数值（-1 表示无身份）
 var role: int = -1
 var is_alive: bool = true

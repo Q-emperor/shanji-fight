@@ -539,6 +539,52 @@ func _check_profile_page(menu: Node) -> void:
 	profile.call("load_profile")
 	_eq("重读存档后名字仍是新名字", String(profile.get("player_name")), "山鸡测试")
 
+	## 回放列表：档案页展示最近回放，点「观看回放」打开查看器。
+	var replay_store := root.get_node_or_null("ReplayStore")
+	var old_base := ""
+	if replay_store != null:
+		old_base = String(replay_store.get("base_dir"))
+		replay_store.set("base_dir", "user://_replay_menu_test")
+		replay_store.call("clear_all")
+		replay_store.call("save_replay", {
+			"mode": "identity", "mode_label": "身份局", "hero": "刘备",
+			"player_name": "山鸡测试", "won": true, "turns": 1,
+			"time": "2026-12-24 12:00:00", "viewer": "local_player",
+			"states": [
+				{"phase": 1, "turn_phase_name": "PLAY", "current_player_id": "",
+					"seat_order": [], "players": [], "log_index": 1},
+				{"phase": 3, "turn_phase_name": "PLAY", "current_player_id": "",
+					"seat_order": [], "players": [], "log_index": 1},
+			],
+			"log": ["测试日志"],
+		})
+		menu.call("_open_profile_page")
+		await process_frame
+		var replay_list := menu.find_child("ReplayList", true, false)
+		_eq("档案页显示回放列表", replay_list != null, true)
+		var watch: Button = null
+		if replay_list != null:
+			for n in replay_list.find_children("*", "Button", true, false):
+				if (n as Button).text == "观看回放":
+					watch = n as Button
+					break
+		_eq("档案页有观看回放按钮", watch != null, true)
+		if watch != null:
+			watch.pressed.emit()
+			await process_frame
+			var viewer := menu.find_child("ReplayViewer", true, false)
+			_eq("观看回放打开查看器", viewer != null, true)
+			if viewer != null:
+				_eq("查看器从第 1 步开始", int(viewer.get("_step")), 0)
+				var close_btn := viewer.find_child("ReplayClose", true, false) as Button
+				_eq("查看器有关闭按钮", close_btn != null, true)
+				if close_btn != null:
+					close_btn.pressed.emit()
+					await process_frame
+					_eq("关闭后查看器销毁", menu.find_child("ReplayViewer", true, false), null)
+		replay_store.call("clear_all")
+		replay_store.set("base_dir", old_base)
+
 	## 还原测试前的档案，避免污染测试存档。
 	profile.set("player_name", old_name)
 	profile.emit_signal("profile_changed")
@@ -642,11 +688,44 @@ func _check_settings(menu: Node) -> void:
 	_eq("设置只剩外观声音一个页签", tabs.size(), 1)
 	if tabs.size() == 1:
 		_eq("页签叫外观·声音", (tabs[0] as Button).text, "外观 · 声音")
+	## 新增：新手提示、隐藏日志、回放保留局数
+	var novice_check: CheckBox = null
+	var hide_check: CheckBox = null
+	for node in hub.find_children("*", "CheckBox", true, false) as Array:
+		var cb := node as CheckBox
+		if cb.text == "新手提示":
+			novice_check = cb
+		elif cb.text == "隐藏日志":
+			hide_check = cb
+	_eq("设置有新手提示开关", novice_check != null, true)
+	_eq("设置有隐藏日志开关", hide_check != null, true)
+	var settings := root.get_node("Settings")
+	var old_novice: bool = bool(settings.get("novice_mode"))
+	var old_hide: bool = bool(settings.get("hide_log"))
+	var old_keep: int = int(settings.get("replay_keep"))
+	if novice_check != null:
+		novice_check.button_pressed = not old_novice
+	_eq("新手提示开关写入设置", bool(settings.get("novice_mode")), not old_novice)
+	if hide_check != null:
+		hide_check.button_pressed = not old_hide
+	_eq("隐藏日志开关写入设置", bool(settings.get("hide_log")), not old_hide)
+	var keep3: Button = null
+	for node in hub.find_children("*", "Button", true, false) as Array:
+		if (node as Button).text == "3 局":
+			keep3 = node as Button
+			break
+	_eq("设置里有回放保留 3 局按钮", keep3 != null, true)
+	if keep3 != null:
+		keep3.pressed.emit()
+	_eq("回放保留局数写入设置", int(settings.get("replay_keep")), 3)
+	settings.call("set_novice_mode", old_novice)
+	settings.call("set_hide_log", old_hide)
+	settings.call("set_replay_keep", old_keep)
 	hub.call("close")
 	await process_frame
 
 
-## 大模式独立页：纸上谈兵（现役，唯一可点）+ 两个筹备占位。
+## 大模式独立页：纸上谈兵（现役，唯一可点）+ 山鸡往事·残卷（筹备占位）。
 func _check_grand_modes(menu: Node) -> void:
 	menu.call("_open_grand_page")
 	var page := menu.get("_page") as Control
@@ -658,6 +737,7 @@ func _check_grand_modes(menu: Node) -> void:
 				texts.append((node as Label).text)
 	var paper_count := 0
 	var prep_count := 0
+	var lost_scroll_count := 0
 	for node in page.find_children("*", "Label", true, false) as Array:
 		var lbl := node as Label
 		if not lbl.is_visible_in_tree():
@@ -665,10 +745,13 @@ func _check_grand_modes(menu: Node) -> void:
 		if lbl.get_theme_font_size("font_size") == 24:
 			if lbl.text == "纸上谈兵":
 				paper_count += 1
+			elif lbl.text == "山鸡往事·残卷":
+				lost_scroll_count += 1
 			elif lbl.text == "筹备中":
 				prep_count += 1
 	_eq("大模式：纸上谈兵有且只有一张", paper_count, 1)
-	_eq("大模式：留了两个筹备空位", prep_count, 2)
+	_eq("大模式：第二模式是山鸡往事·残卷", lost_scroll_count, 1)
+	_eq("大模式：只剩一个筹备占位", prep_count, 1)
 	var card_btns: Array = []
 	if page != null:
 		for node in page.find_children("*", "Button", true, false):

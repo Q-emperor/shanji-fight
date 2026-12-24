@@ -10,6 +10,7 @@ const ONLINE_LOBBY_SCENE := "res://scenes/ui/online_lobby.tscn"
 
 const MENU_BG_NODE := "MenuBg"
 const MENU_VIDEO := preload("res://assets/campus_clouds.ogv")
+const REPLAY_VIEWER := preload("res://scripts/ui/replay_viewer.gd")
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
 
 ## 左侧栏宽度 = 屏幕宽度 × 黄金分割的一半（0.618 / 2 ≈ 0.309）。
@@ -31,7 +32,7 @@ const MODES := [
 ## 三个大模式：第一个就是现在的三国杀规则框架，另外两个先占位。
 const GRAND_MODES := [
 		{"key": "paper", "title": "纸上谈兵", "en": "GRAND · 01", "desc": "身份局 · 2V2 · 大乱斗，三国杀规则框架下的全部玩法。", "enabled": true},
-		{"key": "grand_2", "title": "筹备中", "en": "GRAND · 02", "desc": "第二个大模式，以后开放。", "enabled": false},
+		{"key": "grand_2", "title": "山鸡往事·残卷", "en": "GRAND · 02", "desc": "《山鸡往事》的残卷章节，内容筹备中。", "enabled": false},
 		{"key": "grand_3", "title": "筹备中", "en": "GRAND · 03", "desc": "第三大模式，以后开放。", "enabled": false},
 ]
 
@@ -1328,6 +1329,76 @@ func _fill_profile() -> void:
 		l.add_theme_color_override("font_color", GOLD)
 		l.custom_minimum_size = Vector2(120, 0)
 		grid.add_child(l)
+
+
+
+	## 对局回放：最近 N 局单机自动保存，点击直接看回放。
+	_profile_box.add_child(_section_title("对局回放"))
+	var replay_tip := Label.new()
+	replay_tip.text = "单机对局结束后自动保存最近 %d 局（设置 → 游戏里可改）" % Settings.replay_keep
+	replay_tip.add_theme_font_size_override("font_size", 12)
+	replay_tip.add_theme_color_override("font_color", TEXT_DIM)
+	_profile_box.add_child(replay_tip)
+	var replays: Array = ReplayStore.list_replays()
+	if replays.is_empty():
+		var empty_replay := Label.new()
+		empty_replay.name = "ReplayEmpty"
+		empty_replay.text = "还没有回放。打完一局单机对战后，会自动出现在这里。"
+		empty_replay.add_theme_font_size_override("font_size", 13)
+		empty_replay.add_theme_color_override("font_color", TEXT_DIM)
+		_profile_box.add_child(empty_replay)
+	else:
+		var replay_list := VBoxContainer.new()
+		replay_list.name = "ReplayList"
+		replay_list.add_theme_constant_override("separation", 6)
+		_profile_box.add_child(replay_list)
+		for raw in replays:
+			if not (raw is Dictionary):
+				continue
+			var item: Dictionary = raw
+			var rr := HBoxContainer.new()
+			rr.add_theme_constant_override("separation", 10)
+			var won := bool(item.get("won", false))
+			var res_lbl := Label.new()
+			res_lbl.text = "胜" if won else "负"
+			res_lbl.add_theme_font_size_override("font_size", 15)
+			res_lbl.add_theme_color_override("font_color", GOLD if won else GameTheme.DANGER.lightened(0.25))
+			res_lbl.custom_minimum_size = Vector2(24, 0)
+			rr.add_child(res_lbl)
+			var title_lbl := Label.new()
+			title_lbl.text = "%s · %s · 武将 %s" % [
+				String(item.get("time", "")),
+				String(item.get("mode_label", "")),
+				String(item.get("hero", "")),
+			]
+			title_lbl.add_theme_font_size_override("font_size", 13)
+			title_lbl.add_theme_color_override("font_color", TEXT)
+			title_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			rr.add_child(title_lbl)
+			var meta_lbl := Label.new()
+			meta_lbl.text = "%d 回合 · %d 步" % [int(item.get("turns", 0)), int(item.get("steps", 0))]
+			meta_lbl.add_theme_font_size_override("font_size", 12)
+			meta_lbl.add_theme_color_override("font_color", TEXT_DIM)
+			meta_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			rr.add_child(meta_lbl)
+			var sp := Control.new()
+			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rr.add_child(sp)
+			var watch := GameTheme.make_button("观看回放", GameTheme.ACCENT2, 12, 12)
+			watch.custom_minimum_size = Vector2(0, 30)
+			watch.pressed.connect(_open_replay.bind(String(item.get("id", ""))))
+			rr.add_child(watch)
+			replay_list.add_child(rr)
+
+## 打开一条单机对局回放。
+func _open_replay(replay_id: String) -> void:
+	var replay: Dictionary = ReplayStore.load_replay(replay_id)
+	if replay.is_empty():
+		_show_toast("回放文件丢失或损坏")
+		return
+	var viewer = REPLAY_VIEWER.new()
+	viewer.name = "ReplayViewer"
+	viewer.setup(self, replay)
 
 
 func _stat_block(caption: String, value: String, value_size: int = 30) -> VBoxContainer:

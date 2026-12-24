@@ -145,6 +145,8 @@ func zhangba_ready(player: PlayerState) -> bool:
 		return false
 	if player.player_id != e.current_player_id or e.turn_phase != e.TurnPhase.PLAY:
 		return false
+	if player.no_skills:
+		return false
 	return player.has_weapon(e.ZHANGBA) and not e._attack_limit_reached(player) \
 			and player.hand_cards.size() >= 2
 
@@ -162,6 +164,8 @@ func use_zhangba(pid: String, card_ids: Array, targets: Array[String] = []) -> D
 		return e._fail("玩家不存在或已阵亡")
 	if pid != e.current_player_id or e.turn_phase != e.TurnPhase.PLAY:
 		return e._fail("只能在你的出牌阶段使用")
+	if player.no_skills:
+		return e._fail("【音游】判定影响：本回合不能使用技能")
 	if not player.has_weapon(e.ZHANGBA):
 		return e._fail("你没有装备【丈八蛇矛】")
 	if e._attack_limit_reached(player):
