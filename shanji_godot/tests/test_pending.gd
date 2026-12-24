@@ -73,8 +73,12 @@ func _init() -> void:
 
 func _check_attack_and_dodge() -> void:
 	var eng := _engine()
+	# 大乱斗会随机洗座。固定相邻座位，让无武器的 p0 确实能够对 p1 出肘。
+	eng.seat_order.assign(["p0", "p1", "p2", "p3"])
 	_give(eng, "p0", _mk(900, 0, 0, "肘"))
 	_give(eng, "p1", _mk(901, 0, 1, "闪"))
+	var invalid := eng.play_card("p0", 900, ["p2"])
+	check(not invalid.get("success", false) and eng.recent_plays.is_empty(), "超出攻击范围不播放出牌动画")
 	var r: Dictionary = eng.play_card("p0", 900, ["p1"])
 	check(bool(r.get("success", false)), "出肘成功并挂起响应")
 	check(eng._pending_type() == "await_dodge", "进入 await_dodge")
@@ -85,6 +89,8 @@ func _check_attack_and_dodge() -> void:
 	check((state.get("resolving_cards", []) as Array).size() == 1, "状态包带出 resolving_cards")
 	var r2: Dictionary = eng.respond_dodge("p1", 901)
 	check(bool(r2.get("success", false)), "打出闪响应成功")
+	check(eng.recent_plays.size() == 1 and eng.recent_plays[0]["targets"] == ["p1"]
+			and eng.recent_plays[0]["cards"][0]["card_id"] == 900, "只记录主动出肘，不记录响应闪")
 	check(eng.resolving_cards.is_empty(), "响应结算完清空待结算")
 	check(_has_discard(eng, 900) and _has_discard(eng, 901), "肘和闪都进了弃牌堆")
 	check(not eng.resolving_cards.any(func(rec): return String((rec.get("card", {}) as Dictionary).get("name", "")) == "闪"),

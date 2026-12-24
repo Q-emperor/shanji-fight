@@ -952,8 +952,20 @@ func _check_halberd_ui() -> void:
 	if multi == null:
 		_fails.append("画戟未生成主动出牌动画")
 	else:
+		multi.call("_step", 0.425)
+		var growing: Array = multi.get("segments").duplicate(true)
 		multi.call("_step", 0.55)
-		_eq("画戟同时连三条线", multi.get("segments").size(), 3)
+		var full: Array = multi.get("segments").duplicate(true)
+		_eq("画戟同时连三条线", full.size(), 3)
+		multi.call("_step", 0.675)
+		var shrinking: Array = multi.get("segments")
+		if growing.size() == 3 and full.size() == 3 and shrinking.size() == 3:
+			for i in 3:
+				_eq("线头向目标伸出", growing[i][0].is_equal_approx(full[i][0]), true)
+				_eq("线尾同向追上", shrinking[i][0].is_equal_approx(growing[i][1]), true)
+				_eq("消失时目标端固定", shrinking[i][1].is_equal_approx(full[i][1]), true)
+		else:
+			_fails.append("三条连线没有同步伸出、消失")
 		multi.call("_step", 0.81)
 		_eq("连线收完", multi.get("segments").size(), 0)
 	var hit := 0
