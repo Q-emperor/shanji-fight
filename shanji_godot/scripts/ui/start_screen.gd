@@ -99,7 +99,6 @@ func _ready() -> void:
 	wing.default_color = arrow.default_color
 	wing.antialiased = true
 	submit.add_child(wing)
-	GameTheme.attach_click_fx(submit)
 	submit.pressed.connect(func(): _submit(edit.text))
 	form.add_child(submit)
 	add_child(notice)

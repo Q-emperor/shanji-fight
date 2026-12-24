@@ -142,12 +142,6 @@ func screenshot() -> void:
 			hv.call("_on_hover_in")
 			t.call("_layout_hand")
 			await t.get_tree().create_timer(0.45).timeout
-	## --hoverbutton：把「提示」按钮的悬停态钉住，看亮点/上浮/波纹。
-	if OS.get_cmdline_user_args().has("--hoverbutton"):
-		var hb := t.get("_hint_btn") as BaseButton
-		if hb != null:
-			hb.mouse_entered.emit()
-			await t.get_tree().create_timer(0.16).timeout
 	var img: Image = t.get_viewport().get_texture().get_image()
 	img.save_png("user://table_shot.png")
 	print("截图已存 ", OS.get_user_data_dir(), "/table_shot.png")

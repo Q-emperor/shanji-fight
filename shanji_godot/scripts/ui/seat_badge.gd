@@ -110,7 +110,6 @@ func _init() -> void:
 	info.offset_top = -17
 	info.offset_right = -2
 	info.offset_bottom = -2
-	GameTheme.attach_click_fx(info)
 	info.pressed.connect(func(): info_pressed.emit(pid))
 	add_child(info)
 

@@ -514,7 +514,6 @@ func _build_room_page(box: VBoxContainer) -> void:
 	_prompt_row.add_theme_constant_override("separation", 6)
 	_prompt_option = OptionButton.new()
 	_prompt_option.custom_minimum_size = Vector2(118, 32)
-	GameTheme.attach_click_fx(_prompt_option)
 	for s in PROMPT_CHOICES:
 		_prompt_option.add_item("%d 秒" % int(s), int(s))
 	_prompt_option.select(_prompt_index(PROMPT_CHOICES[0]))
@@ -871,7 +870,6 @@ func _reopen_join_dialog() -> void:
 func _make_mode_option(current: String, on_pick: Callable) -> OptionButton:
 	var opt := OptionButton.new()
 	opt.custom_minimum_size = Vector2(118, 32)
-	GameTheme.attach_click_fx(opt)
 	for i in MODE_CHOICES.size():
 		opt.add_item(String(MODE_CHOICES[i].get("label", "")))
 		opt.set_item_tooltip(i, String(MODE_CHOICES[i].get("hint", "")))

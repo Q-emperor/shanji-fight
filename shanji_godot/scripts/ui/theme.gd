@@ -37,10 +37,8 @@ const TYPE_THEME := {
 }
 const FALLBACK_THEME := {"border": Color("#555555"), "top": Color("#f4f4f4"), "bottom": Color("#dcdcdc"), "badge": "牌", "accent": Color("#333333")}
 
-const CARD_W := 102
-const CARD_H := 144
-## 按钮悬停波纹：子节点自绘并自毁，不参与布局。
-const RIPPLE_SCRIPT := preload("res://scripts/ui/ui_ripple.gd")
+const CARD_W := 90
+const CARD_H := 127
 
 const FONT_SIZE_TITLE := 44
 const FONT_SIZE_HERO := 20
@@ -126,9 +124,8 @@ static func make_table_button(text: String, bg: Color, font_size: int = FONT_SIZ
 	return make_button(text, bg, font_size, h_pad, "click")
 
 
-## 给任意 BaseButton 挂上统一的「悬停亮一下 + 蓝白波纹 + 微浮 / 按下回弹 / 点击闪」反馈。
-## 只动视觉属性（scale / position.y / modulate）和瞬时子节点，不改布局与信号，
-## 测试里 emit pressed 不受影响。
+## 给任意 BaseButton 挂上统一的「悬停微浮 / 按下回弹 / 点击蓝白闪」反馈。
+## 只动视觉属性（scale / modulate），不改布局与信号，测试里 emit pressed 不受影响。
 static func attach_click_fx(btn: BaseButton) -> void:
 	if btn == null or btn.has_meta("click_fx"):
 		return
@@ -139,73 +136,40 @@ static func attach_click_fx(btn: BaseButton) -> void:
 	btn.mouse_entered.connect(func():
 		if btn.disabled:
 			return
-		_fx_pose(btn, Vector2(1.04, 1.04), 0.12, true)
-		_fx_flash(btn)
-		_fx_ripple(btn))
+		_fx_scale(btn, Vector2(1.035, 1.035), 0.12))
 	btn.mouse_exited.connect(func():
-		_fx_pose(btn, Vector2.ONE, 0.14, false))
+		_fx_scale(btn, Vector2.ONE, 0.14))
 	btn.button_down.connect(func():
 		if btn.disabled:
 			return
-		_fx_pose(btn, Vector2(0.955, 0.955), 0.06, btn.is_hovered()))
+		_fx_scale(btn, Vector2(0.955, 0.955), 0.06))
 	btn.button_up.connect(func():
 		if btn.disabled:
 			return
-		_fx_pose(btn, Vector2(1.04, 1.04) if btn.is_hovered() else Vector2.ONE,
-				0.16, btn.is_hovered()))
+		_fx_scale(btn, Vector2(1.035, 1.035) if btn.is_hovered() else Vector2.ONE, 0.16))
 	btn.pressed.connect(func(): _fx_flash(btn))
 
 
-static func _fx_tween(btn: BaseButton, key: String = "fx_tween") -> Tween:
-	var old = btn.get_meta(key, false)
+static func _fx_tween(btn: BaseButton) -> Tween:
+	var old = btn.get_meta("fx_tween", false)
 	if old is Tween and (old as Tween).is_valid():
 		(old as Tween).kill()
 	var tw := btn.create_tween()
-	btn.set_meta(key, tw)
+	btn.set_meta("fx_tween", tw)
 	return tw
 
 
-## 缩放与上浮共用一条位移动画：两者都改视觉位置，分开两条会互相覆盖。
-static func _fx_pose(btn: BaseButton, target: Vector2, dur: float, lifted: bool) -> void:
+static func _fx_scale(btn: BaseButton, target: Vector2, dur: float) -> void:
 	if btn.pivot_offset == Vector2.ZERO:
 		btn.pivot_offset = btn.size * 0.5
-	var base_y := btn.position.y
-	if lifted:
-		if not bool(btn.get_meta("fx_lifted", false)):
-			btn.set_meta("fx_base_y", btn.position.y)
-			btn.set_meta("fx_lifted", true)
-		base_y = float(btn.get_meta("fx_base_y"))
-	elif bool(btn.get_meta("fx_lifted", false)):
-		base_y = float(btn.get_meta("fx_base_y"))
 	var tw := _fx_tween(btn)
-	tw.set_parallel(true)
-	tw.tween_property(btn, "scale", target, dur) \
-			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(btn, "position:y", base_y - (3.0 if lifted else 0.0), dur) \
-			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	if not lifted and bool(btn.get_meta("fx_lifted", false)):
-		## 回位动画结束后才允许下一次悬停重新记录基准位置，
-		## 避免鼠标一进一出把还没归位的坐标当成新基准，越悬越歪。
-		tw.chain().tween_callback(func():
-			if not btn.is_hovered():
-				btn.set_meta("fx_lifted", false))
-
-
-static func _fx_ripple(btn: BaseButton) -> void:
-	if not btn.is_inside_tree():
-		return
-	var ripple: Control = RIPPLE_SCRIPT.new()
-	btn.add_child(ripple)
-	ripple.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	ripple.call("play", FX_GLOW)
+	tw.tween_property(btn, "scale", target, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 static func _fx_flash(btn: BaseButton) -> void:
-	## 亮度动画单独一条 tween：不然一入场就把缩放/上浮那条当场掐掉。
-	var tw := _fx_tween(btn, "fx_glow_tween")
+	var tw := _fx_tween(btn)
 	btn.modulate = Color(0.86, 0.95, 1.12)
-	tw.tween_property(btn, "modulate", Color.WHITE, 0.28) \
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(btn, "modulate", Color.WHITE, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 ## 创建输入框。
