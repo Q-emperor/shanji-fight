@@ -567,8 +567,7 @@ func _build_card_float() -> void:
 	_info_float = panel
 
 
-## 底边贴着手牌区上沿、横向居中：往上长只压到桌布，
-## 眼睛从牌移到说明只需要抬一点点。
+## 手牌说明浮在手牌上方，窗口高度不足时让到出牌区左侧。
 func _place_card_float() -> void:
 	if _info_float == null or _hand_panel == null:
 		return
@@ -576,23 +575,27 @@ func _place_card_float() -> void:
 	## 宽度是 0，于是报出几百像素的假高度。这块板子又不在任何容器里，被撑大之后
 	## 没人替它缩，屏幕上就留下一块盖住半张桌子的空底板。先把真正的排版宽度喂给它，
 	## 再按最小尺寸收一次，高度才是这一张牌真正要的那几行。
-	_card_info_label.size = Vector2(INFO_FLOAT_W - INFO_PAD.x * 2.0, _card_info_label.size.y)
-	_info_float.reset_size()
-	var h := _info_float.size.y
 	var hand_top := make_canvas_position_local(_hand_panel.global_position).y
-	var x := clampf(roundf((size.x - INFO_FLOAT_W) / 2.0), 8.0,
-			maxf(8.0, size.x - INFO_FLOAT_W - 8.0))
-	var y := roundf(hand_top - h - 6.0)
-	var zone_bottom := _play_zone.global_position.y - global_position.y + _play_zone.size.y
-	_info_float.position = Vector2(x, maxf(y, zone_bottom + 4.0))
+	var zone := Rect2(_play_zone.global_position - global_position, _play_zone.size)
+	var width := INFO_FLOAT_W
+	var x := (size.x - width) * 0.5
+	if hand_top - 100.0 < zone.end.y:
+		var left := _own_hero_box.global_position.x - global_position.x + _own_hero_box.size.x + 24
+		width = clampf(zone.position.x - left - 12, 180, INFO_FLOAT_W)
+		x = zone.position.x - width - 12
+	_info_float.custom_minimum_size.x = width
+	_card_info_label.size.x = width - INFO_PAD.x * 2.0
+	_info_float.reset_size()
+	_info_float.position = Vector2(roundf(x), roundf(hand_top - _info_float.size.y - 6.0))
 
 
-## 回合横幅铺满整块界面：桌布只占中间一块，「屏幕正中」的大字必须挂在根控件上，
-## 靠文本自身居中，不参与任何容器排版。
+## 回合横幅挂在根控件上，不参与容器排版。
 func _build_banner() -> void:
 	_banner = GameTheme.label("", 34, GameTheme.GOLD)
 	_banner.name = "TurnBanner"
 	_banner.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# 短暂的回合横幅放在两摞牌上方，避免遮住计数。
+	_banner.offset_bottom = -2.0 * (CardPile.FACE_SIZE.y + 48.0)
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1787,7 +1790,7 @@ func _update_seat_badges(state: Dictionary) -> void:
 		_seat_badges.erase(key)
 	for strips in [_seat_equip, _seat_judge]:
 		for key2 in strips.keys():
-			if seen.has(key2) and not (key2 == player_id and strips == _seat_equip):
+			if seen.has(key2) and not (key2 == player_id and is_same(strips, _seat_equip)):
 				continue
 			(strips[key2] as Control).queue_free()
 			strips.erase(key2)
@@ -4889,7 +4892,7 @@ func _center_toast(panel: PanelContainer) -> void:
 	panel.position = Vector2(maxf(10.0, (size.x - panel.size.x) / 2.0), 84.0)
 
 
-## 轮到谁就在屏幕正中打一行大字。自己的回合更大、更亮，并且从高处砸下来，
+## 轮到谁就在牌堆上方打一行大字。自己的回合更大、更亮，并且从高处砸下来，
 ## 玩家切去看别的窗口，回来也能一眼知道该自己动了。
 func _show_turn_banner(text: String, mine := false) -> void:
 	if _banner == null:

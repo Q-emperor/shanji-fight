@@ -410,7 +410,7 @@ func _count_chips(node: Node) -> int:
 	return n
 
 
-## 桌角牌摞：数量要跟状态一致，弃牌堆要翻面并写出堆顶那张牌的牌名。
+## 中央牌摞：数量要跟状态一致，弃牌堆要翻面并写出堆顶那张牌的牌名。
 ## strict 用于一局打完之后：那时弃牌堆必然有牌，空着就说明这条检查在空转。
 func _check_piles(table: Control, strict := false) -> void:
 	var deck := table.find_child("DeckPile", true, false)
@@ -420,6 +420,20 @@ func _check_piles(table: Control, strict := false) -> void:
 		return
 
 	var state: Dictionary = _engine(table).get_game_state(HUMAN)
+	var area := table.get("_table_area") as Control
+	var zone := table.get("_play_zone") as Panel
+	var center := area.size / 2.0
+	_eq("摸牌堆放大到78×104", deck.get("size"), Vector2(78, 104))
+	_eq("弃牌堆与摸牌堆等大", disc.get("size"), deck.get("size"))
+	_eq("两摞牌下沿贴中线", (deck as Control).position.y + (deck as Control).size.y, center.y)
+	_eq("两摞牌齐平", (deck as Control).position.y, (disc as Control).position.y)
+	_eq("两堆整体居中", ((deck as Control).position.x + (disc as Control).position.x + (disc as Control).size.x) / 2, center.x)
+	_eq("出牌区等大", zone.size, deck.get("size"))
+	_eq("出牌区居中且在牌堆下方", zone.get_rect().get_center().x == center.x and zone.position.y > center.y, true)
+	_eq("出牌区不接管点击", zone.mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	_eq("本人装备只留左侧", table.get("_seat_equip").has(HUMAN), false)
+	var judge := table.get("_seat_judge")[HUMAN] as Control
+	_eq("本人判定在摸牌堆左边", judge.get_rect().end.x < (deck as Control).position.x, true)
 	var want_deck := int(state.get("deck_count", -1))
 	var want_disc := int(state.get("discard_count")) if state.has("discard_count") \
 			else (state.get("discard_pile") as Array).size()
@@ -1247,10 +1261,13 @@ func _check_double_click_play() -> void:
 	eng.turn_phase = GameEngine.TurnPhase.PLAY
 	eng.pending_action = {"type": "await_play", "player": HUMAN}
 	solo.call("_refresh")
+	var zone := solo.get("_play_zone") as Panel
+	_eq("未选牌时灰色", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
 	if not _press_hand_card(solo, 980):
 		_fails.append("手牌排里找不到那张装备牌，点击路径没测到")
 		solo.queue_free()
 		return
+	_eq("可出装备激活黄色出牌区", zone.get_theme_stylebox("panel"), solo.get("_zone_active"))
 	if int(solo.get("selected_card_id")) != 980:
 		_fails.append("按一下装备牌没把它选中")
 	## 连着第二下才算双击：桌面自己掐表，走的是真实按下事件。
@@ -1264,6 +1281,7 @@ func _check_double_click_play() -> void:
 		_fails.append("双击装备牌没直接装上身（手里还剩 %d 张）" % me.hand_cards.size())
 	if int(solo.get("selected_card_id")) != -1:
 		_fails.append("牌都装上身了，手里那张还挂着选中态")
+	_eq("出牌后恢复灰色", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
 
 	## 要点人的牌：双击只选中、瞄准，不许替玩家挑目标。
 	me.attack_used = 0
@@ -1287,6 +1305,7 @@ func _check_double_click_play() -> void:
 	_press_hand_card(solo, 981)
 	if int(solo.get("selected_card_id")) == 981:
 		_fails.append("这一回合已经出过【肘】，双击却还是把它选中了")
+	_eq("不可出手牌不会激活", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
 
 	## 轮到别人时双击什么也不做：托管/联机下这张牌是别人的手牌。
 	me.attack_used = 0
@@ -1512,7 +1531,7 @@ func _check_seat_strips() -> void:
 	if solo == null:
 		return
 	var eng := _engine(solo)
-	var far := str(eng.seat_order[eng.seat_order.size() / 2])
+	var far := str(eng.seat_order[(eng.seat_order.find(HUMAN) + eng.seat_order.size() / 2) % eng.seat_order.size()])
 	var p := eng.get_player(far)
 	p.equipment["weapon"] = _weapon_card(1000, "贯石斧", 3)
 	p.equipment["armor"] = _equip_card(1001, "八卦阵", CardData.EquipKind.ARMOR, 0)

@@ -386,7 +386,7 @@ func _fx_death(pid: String) -> void:
 ## 才看得见是谁的事；座位牌还没建好（首帧、观战）才退回左侧名册行。
 func _seat_anchor(pid: String) -> Control:
 	var badge := t._seat_badges.get(pid) as Control
-	if badge != null and badge.size.x > 1.0:
+	if badge != null and badge.is_visible_in_tree() and badge.size.x > 1.0:
 		return badge
 	var row := t._player_rows.get(pid) as Control
 	if row == null or row.size.x <= 1.0:
