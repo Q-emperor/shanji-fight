@@ -1644,7 +1644,7 @@ func _pending_width() -> float:
 func _sync_pending_cards(state: Dictionary) -> void:
 	if _fx == null:
 		return
-	var records := _fx_dir.pending_without_plays(_as_array(state.get("resolving_cards")))
+	var records: Array = _fx_dir.pending_without_plays(_as_array(state.get("resolving_cards")))
 	var center: Vector2 = _fx_dir._table_center()
 	var width := _pending_width()
 	center.x += CardPile.FACE_SIZE.x + 24 + width / 2

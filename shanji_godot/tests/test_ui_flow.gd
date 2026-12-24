@@ -10,7 +10,7 @@ extends SceneTree
 ##       【画戟】一次点三名的攒名单 → 武器追加效果那句问话 →
 ##       周瑜【反间】「不挑牌、点人就发」与那四颗花色按钮 →
 ##       技能排只摆发动得了的按钮（突袭/国色/奇袭都不该有哑按钮）→
-##       真实按下事件点手牌（牌控件自己也在被测之列）：双击出牌、
+##       真实按下事件点手牌（牌控件自己也在被测之列）：点击出牌区确认、
 ##       【音乐】跳过出牌后的弃牌勾选与一次弃齐。
 ##
 ## 运行：godot --headless --path . --script res://tests/test_ui_flow.gd
@@ -946,6 +946,14 @@ func _check_halberd_ui() -> void:
 
 	if not me.hand_cards.is_empty():
 		_fails.append("点自己那一下没把攒好的三名打出去（目标=%s 日志尾=%s）" % [str(picked), str(eng.game_log.slice(-3))])
+	var multi := solo.find_child("ActivePlay_1", true, false)
+	if multi == null:
+		_fails.append("画戟未生成主动出牌动画")
+	else:
+		multi.call("_step", 0.55)
+		_eq("画戟同时连三条线", multi.get("segments").size(), 3)
+		multi.call("_step", 0.81)
+		_eq("连线收完", multi.get("segments").size(), 0)
 	var hit := 0
 	for pid in picked:
 		if int(eng.get_player(pid).hp) == int(hp_before[pid]) - 1:
@@ -1232,10 +1240,7 @@ func _check_axe_discard_pick() -> void:
 	solo.queue_free()
 
 
-## 双击出牌：连着点两下同一张牌，等于「选中 + 立刻打出」，
-## 省掉单点流程里那一下确认。但只有不用挑目标的牌（装备、自选目标的锦囊）
-## 才真的打完；【肘】这种要点人的，双击之后必须还停在瞄准态——
-## 替玩家选中目标等于替他决定砍谁。
+## 自用牌只接受出牌区确认，目标牌仍需点人。
 func _check_double_click_play() -> void:
 	## 用曹操而不是刘备：仁德、制衡把「任意手牌」都算成可打出的牌，
 	## 第三拍「这一回合已经出过【肘】」就永远量不到置灰那一路。
@@ -1276,9 +1281,26 @@ func _check_double_click_play() -> void:
 	solo.set("_tap_msec", Time.get_ticks_msec())
 	if not _press_hand_card(solo, 980):
 		_fails.append("第一下之后手牌重建，第二下的牌控件找不到了")
+	_eq("双击不直接装备", me.hand_cards.size(), 1)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	solo.call("_on_player_row_clicked", click, HUMAN)
+	_eq("点本人不直接装备", me.hand_cards.size(), 1)
+	_eq("出牌区可以确认装备", zone.mouse_filter, Control.MOUSE_FILTER_STOP)
+	zone.gui_input.emit(click)
+	_eq("主动出牌仅记录一次", eng.recent_plays.size(), 1)
+	var flight := solo.find_child("ActivePlay_1", true, false)
+	if flight == null:
+		_fails.append("没有出现装备平移动画")
+	else:
+		_eq("武器落入武器槽", flight.get("destination"), "weapon")
+		_eq("自用牌没有连线", flight.get("targets").size(), 0)
+		flight.call("_step", 0.45)
+		_eq("装备在出牌区停留", flight.get("segments").size(), 0)
 	var weapon: Dictionary = me.equipment["weapon"]
 	if String(weapon.get("name", "")) != "青龙偃月刀" or me.hand_cards.size() != 0:
-		_fails.append("双击装备牌没直接装上身（手里还剩 %d 张）" % me.hand_cards.size())
+		_fails.append("出牌区确认后未装备（手里还剩 %d 张）" % me.hand_cards.size())
 	if int(solo.get("selected_card_id")) != -1:
 		_fails.append("牌都装上身了，手里那张还挂着选中态")
 	_eq("出牌后恢复灰色", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
