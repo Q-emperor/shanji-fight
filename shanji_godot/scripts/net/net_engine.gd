@@ -103,6 +103,7 @@ func apply_state(state: Dictionary) -> void:
 			## 不然 bot_ai 的 `team_lords.keys()` 会拿到 "0" 而不是 0。
 			team_lords[int(t)] = String(lords[t])
 	pending_action = _pending_of(state.get("pending_action"))
+	resolving_cards = _resolving_of(state.get("resolving_cards"))
 	game_log.clear()
 	for line in _array(state.get("game_log")):
 		game_log.append(String(line))
@@ -157,6 +158,7 @@ func apply_state(state: Dictionary) -> void:
 		"winner_id": winner[1],
 		"game_log": game_log.duplicate(),
 		"pending_action": pending_action.duplicate(true),
+		"resolving_cards": resolving_cards.duplicate(true),
 		"stats": _dict(state.get("stats")),
 		## 观战席人数与「哪些座位正由 AI 代打」：服务器在 _tag_ai_seats 里盖进
 		## 每一份状态包（共享包和逐人包都有），桌面靠它们画观战标识和接管入口。
@@ -271,6 +273,24 @@ func _kind_of(d: Dictionary, type_int: int) -> int:
 		## 装备的 kind 有时与牌名不同，兜底再按牌名查一次
 		return int(table.get(_s(d.get("name")), -1))
 	return int(raw)
+
+
+func _resolving_of(raw: Variant) -> Array:
+	var out: Array = []
+	for item in _array(raw):
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var d: Dictionary = item
+		var card := _card_of(_dict(d.get("card")))
+		if card.is_empty():
+			continue
+		out.append({
+			"player_id": _s(d.get("player_id")),
+			"player_name": _s(d.get("player_name")),
+			"card": card,
+			"to_discard": bool(d.get("to_discard", true)),
+		})
+	return out
 
 
 func _pending_of(raw: Variant) -> Dictionary:

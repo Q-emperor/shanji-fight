@@ -185,6 +185,7 @@ func _enter_play() -> void:
 
 func _back_to_play() -> void:
 	## 结算链结束后回到当前玩家的出牌窗口。
+	e._clear_resolving_cards()
 	if e.phase != e.GamePhase.PLAYING or e.current_player_id == "":
 		e.pending_action = {}
 		return
@@ -245,6 +246,7 @@ func end_turn(pid: String) -> Dictionary:
 		return e._fail("当前阶段不能结束回合")
 
 	e.pending_action = {}
+	e._clear_resolving_cards()
 	## 【兵王】出牌阶段结束：扣在别人武器上的牌收回。
 	e._return_bingwang()
 	## 【真的在卖弱】回合结束：还回手牌、摘掉标记。
@@ -307,6 +309,7 @@ func discard_to_limit(pid: String, card_ids: Array) -> Dictionary:
 func _skip_rest_of_turn(player: PlayerState) -> void:
 	## 跳过当前回合（音游梅花）：与正常结束回合保持同样的收尾清理，然后轮转。
 	e.pending_action = {}
+	e._clear_resolving_cards()
 	e._return_bingwang()
 	e._resolve_weak(player)
 	e._lin_clear(player)
@@ -377,6 +380,7 @@ func _lin_clear(player: PlayerState) -> void:
 
 func _advance_turn() -> void:
 	## 移动到下一位存活玩家的回合。
+	e._clear_resolving_cards()
 	if e.phase != e.GamePhase.PLAYING:
 		return
 	var alive = e._alive_ids()

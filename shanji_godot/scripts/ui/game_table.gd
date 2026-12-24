@@ -1436,6 +1436,8 @@ func _refresh() -> void:
 		return
 
 	_update_top_bar(state)
+	## 待结算牌挂在中央；要在日志特效之前同步，TableFx 才知道哪些牌不用立刻飞弃牌堆。
+	_sync_pending_cards(state)
 	## 行动者一确定就把高光和桌布颜色一起定下来：整回合（判定/出牌/弃牌）都算我的，
 	## 不只出牌那一段，否则颜色会在阶段切换时一闪一闪。
 	var playing := int(state.get("phase", 0)) == GameEngine.GamePhase.PLAYING
@@ -1534,20 +1536,53 @@ func _update_top_bar(state: Dictionary) -> void:
 
 
 ## 本地引擎给出弃牌堆数组，服务器只给数量。
+## 已进弃牌堆但还挂在桌面中央等结算的牌先不算进数字，结算后才飞回去。
 func _discard_count(state: Dictionary) -> int:
+	var held := 0
+	for raw in _as_array(state.get("resolving_cards")):
+		if typeof(raw) == TYPE_DICTIONARY and bool(raw.get("to_discard", true)):
+			held += 1
 	if state.has("discard_count"):
-		return int(state.get("discard_count"))
-	return _as_array(state.get("discard_pile")).size()
+		return maxi(0, int(state.get("discard_count")) - held)
+	return maxi(0, _as_array(state.get("discard_pile")).size() - held)
 
 
 ## 弃牌堆面上那张牌：只认本地牌堆数组，服务器不下发内容时留空，
-## 拿旧日志凑一个名字会让人误以为那是堆顶。
+## 拿旧日志凑一个名字会让人误以为那是堆顶。还挂在中央的牌跳过。
 func _top_discard_card(state: Dictionary) -> Dictionary:
 	var pile := _as_array(state.get("discard_pile"))
 	if pile.is_empty():
 		return {}
-	var card := pile[pile.size() - 1] as Dictionary
-	return {} if card == null else card
+	var held_ids := {}
+	for raw in _as_array(state.get("resolving_cards")):
+		if typeof(raw) != TYPE_DICTIONARY or not bool(raw.get("to_discard", true)):
+			continue
+		var pending_card: Dictionary = raw.get("card", {})
+		if not pending_card.is_empty():
+			held_ids[int(pending_card.get("card_id", -1))] = true
+	for i in range(pile.size() - 1, -1, -1):
+		var card := pile[i] as Dictionary
+		if card == null:
+			continue
+		if held_ids.has(int(card.get("card_id", -1))):
+			continue
+		return card
+	return {}
+
+
+## 把引擎的未结算牌同步到桌面中央特效层；结算完的牌由特效层演飞回弃牌堆。
+func _sync_pending_cards(state: Dictionary) -> void:
+	if _fx == null:
+		return
+	var records := _as_array(state.get("resolving_cards"))
+	var center: Vector2 = _fx_dir._table_center()
+	var width := 420.0
+	if _surface != null:
+		width = clampf(_surface.size.x * 0.46, 260.0, 560.0)
+	var dst: Vector2 = center
+	if _discard_pile != null:
+		dst = _fx_dir._pile_center(_discard_pile)
+	_fx.sync_pending(records, center, width, dst, _fx_dir._on_pile_landed)
 
 
 ## 顶部提示行：把“现在该做什么”说清楚，避免玩家靠猜。

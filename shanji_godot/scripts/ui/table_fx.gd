@@ -261,6 +261,11 @@ func _fx_heal(pid: String, amount: int) -> void:
 ## 顺带让出牌者自己的座位亮一下 —— 光看飞牌不容易认出发起人。
 ## 装备牌落在玩家身上（它确实挂在那儿），其余一律砸进桌角的弃牌堆。
 func _fx_card(pid: String, card_name: String, kind: String) -> void:
+	## 还挂在中央待结算的牌：中央已经有真牌面了，不再弹文本牌、也不提前飞走。
+	if t._fx != null and t._fx.pending_covers(pid, card_name):
+		_pulse_seat(pid, Color(1.3, 1.22, 0.85), 0.26)
+		Sfx.play("card")
+		return
 	t._fx.show_played(t._display_name(pid), card_name, kind)
 	var tint := FxLayer.kind_color(kind)
 	if kind == "装备" or t._discard_pile == null:

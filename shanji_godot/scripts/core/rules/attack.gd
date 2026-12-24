@@ -208,11 +208,12 @@ func use_zhangba(pid: String, card_ids: Array, targets: Array[String] = []) -> D
 
 	## 两张牌先按正常路线落进弃牌堆，之后的响应链（奸雄捡牌、反馈拿牌）才看得见它们。
 	for card in cards:
+		e._hold_resolving_card(player, card)
 		e._discard_hand_card(player, card)
 	player.attack_used += 1
 
 	e._log("%s 发动【%s】，将两张牌当【肘】对 %s 使用" % [player.name, e.ZHANGBA, target.name])
-	return e._open_dodge({
+	var result: Dictionary = e._open_dodge({
 		"type": "await_dodge",
 		"target": target.player_id,
 		"attacker": player.player_id,
@@ -222,6 +223,9 @@ func use_zhangba(pid: String, card_ids: Array, targets: Array[String] = []) -> D
 		## 只跳过防具这一格，【八卦阵】的判定该翻还是要翻。
 		"armor_checked": true,
 	}, "等待 %s 响应【闪】" % target.name)
+	if not e._blocking_pending():
+		e._clear_resolving_cards()
+	return result
 
 
 func respond_dodge(pid: String, card_id: int = -1) -> Dictionary:
@@ -477,7 +481,7 @@ func _apply_weapon_choice(attacker: PlayerState, target: PlayerState,
 		e._discard_hand_card(attacker, again)
 		attacker.attack_used += 1
 		e._log("%s 发动【%s】，再次对 %s 使用【肘】" % [attacker.name, weapon, target.name])
-		return e._open_dodge({
+		var chase_result: Dictionary = e._open_dodge({
 			"type": "await_dodge",
 			"target": target.player_id,
 			"attacker": attacker.player_id,
@@ -486,6 +490,9 @@ func _apply_weapon_choice(attacker: PlayerState, target: PlayerState,
 			"is_fire": is_fire,
 			"ignore_armor": ignore_armor,
 		}, "等待 %s 响应【闪】" % target.name)
+		if not e._blocking_pending():
+			e._clear_resolving_cards()
+		return chase_result
 	if weapon == e.ROCK_AXE:
 		## 弃哪两张由发动的人自己挑：先挂一道选牌问句，选完才落这一刀。
 		## target/weapon 也写进 payload：桌面那句问话要报名字，不能只显示「选择弃置的牌」。

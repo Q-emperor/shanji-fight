@@ -74,6 +74,7 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 		"winner_id": e.winner_id,
 		"game_log": e.game_log.slice(maxi(0, e.game_log.size() - 30)),
 		"pending_action": e._serialize_pending(),
+		"resolving_cards": e.resolving_cards.duplicate(true),
 		## 「打进绝境」是牌桌的状态、与观众是谁无关：每一份状态包都带同一个布尔值，
 		## 所以活着的那位、已经阵亡那一格、观战席听到的是同一首歌。
 		"last_stand": e.last_stand_now(),

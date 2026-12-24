@@ -109,6 +109,26 @@ func screenshot() -> void:
 				"kind": 0, "name": "肘"},
 		]
 		t._refresh()
+	## --pending：往引擎的待结算列表塞两张牌，截图看桌面中央的展示。
+	if OS.get_cmdline_user_args().has("--pending"):
+		var me_p = t.engine.players[t.player_id]
+		var other_id := ""
+		for pid in t.engine.players.keys():
+			if String(pid) != t.player_id:
+				other_id = String(pid)
+				break
+		var other_p = t.engine.players.get(other_id)
+		if other_p == null:
+			other_p = me_p
+		var c1 := {"card_id": 8301, "suit": CardData.Suit.SPADES, "number": 9,
+				"card_type": 0, "kind": 0, "name": "肘"}
+		var c2 := {"card_id": 8302, "suit": CardData.Suit.HEARTS, "number": 4,
+				"card_type": 1, "kind": 0, "name": "垫脚"}
+		t.engine.resolving_cards = [
+			{"player_id": other_id, "player_name": String(other_p.name), "card": c1, "to_discard": true},
+			{"player_id": t.player_id, "player_name": String(me_p.name), "card": c2, "to_discard": true},
+		]
+		t._refresh()
 	## --qin：给陈子谦塞两个「秦」，截图看技能排上的计数。
 	if OS.get_cmdline_user_args().has("--qin"):
 		var me_qin = t.engine.players[t.player_id]

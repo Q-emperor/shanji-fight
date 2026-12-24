@@ -199,6 +199,7 @@ func _trigger_damage_skills(source: PlayerState, target: PlayerState, cause_card
 			if int(e.discard_pile[i].get("card_id", -1)) == cid:
 				var card: Dictionary = e.discard_pile[i]
 				e.discard_pile.remove_at(i)
+				e._mark_resolving_kept(card)
 				target.hand_cards.append(card)
 				e._log("%s 发动【奸雄】，获得【%s】" % [target.name, str(card.get("name", ""))])
 				break

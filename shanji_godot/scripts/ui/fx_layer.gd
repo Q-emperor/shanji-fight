@@ -9,6 +9,7 @@ class_name FxLayer
 const CHIP_W := 54.0
 const CHIP_H := 72.0
 const MAX_PLAQUES := 3
+const PENDING_NAME_H := 18.0
 
 const KIND_COLOR := {
 	"基本": Color("#2f6fa8"),
@@ -16,6 +17,12 @@ const KIND_COLOR := {
 	"装备": Color("#8a6d1f"),
 }
 const KIND_FALLBACK := Color("#6a6a78")
+
+## 待结算牌：压在桌面中央等响应链结束，结算完再飞回弃牌堆。
+var _pending_layer: Control
+var _pending: Array = []
+var _pending_dst := Vector2.ZERO
+var _pending_on_release := Callable()
 
 ## 中央展示区：最近打出的牌，自上而下堆叠、自动淡出。
 var _plaques: VBoxContainer
@@ -34,6 +41,12 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	set_process(false)
+
+	_pending_layer = Control.new()
+	_pending_layer.name = "PendingCards"
+	_pending_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pending_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_pending_layer)
 
 	_plaques = VBoxContainer.new()
 	_plaques.name = "Plaques"
@@ -60,6 +73,9 @@ func place_plaques(center_x: float, top_y: float, width: float, height: float = 
 ## 在桌面中央挂出「谁 使用【什么】」，停留后淡出。
 func show_played(actor: String, card_name: String, kind: String = "锦囊") -> void:
 	if actor.is_empty() and card_name.is_empty():
+		return
+	## 桌面中央正在展示待结算牌时，文本牌先让位，避免叠在牌面上。
+	if not _pending.is_empty():
 		return
 	var tint := kind_color(kind)
 
@@ -112,6 +128,193 @@ func _plaque_style(tint: Color) -> StyleBoxFlat:
 
 static func kind_color(kind: String) -> Color:
 	return KIND_COLOR.get(kind, KIND_FALLBACK)
+
+
+static func kind_of_card(card: Dictionary) -> String:
+	match int(card.get("card_type", -1)):
+		0:
+			return "基本"
+		1:
+			return "锦囊"
+		2:
+			return "装备"
+	return "锦囊"
+
+
+# ---------------------------------------------------------------------------
+# 待结算牌：留在桌面中央，结算完再飞回弃牌堆
+# ---------------------------------------------------------------------------
+
+## 把引擎当前这批未结算牌同步到桌上。只增删/移动卡牌控件，不改任何规则状态。
+## records 每项：{player_id, player_name, card, to_discard}。
+func sync_pending(records: Array, center: Vector2, max_width: float,
+		discard_dst: Vector2, on_release: Callable = Callable()) -> void:
+	_pending_dst = discard_dst
+	_pending_on_release = on_release
+	var wanted: Array = []
+	var counts := {}
+	for raw in records:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var rec: Dictionary = raw
+		var card: Dictionary = rec.get("card", {})
+		if card.is_empty():
+			continue
+		var base := "%s:%d" % [String(rec.get("player_id", "")), int(card.get("card_id", -1))]
+		var n := int(counts.get(base, 0))
+		counts[base] = n + 1
+		wanted.append({"key": base + ":" + str(n), "rec": rec})
+
+	## 先摘掉已经结算完的牌。
+	var keep: Array = []
+	for entry in _pending:
+		var still := false
+		for item in wanted:
+			if String(item["key"]) == String(entry["key"]):
+				still = true
+				break
+		if still:
+			entry["rec"] = (wanted.filter(func(w): return String(w["key"]) == String(entry["key"]))[0] as Dictionary)["rec"]
+			keep.append(entry)
+		else:
+			_retire_pending(entry)
+	_pending = keep
+
+	## 新打出的牌挂到中央。
+	for item in wanted:
+		var key := String(item["key"])
+		var exists := false
+		for entry in _pending:
+			if String(entry["key"]) == key:
+				exists = true
+				break
+		if exists:
+			continue
+		var entry := _make_pending_entry(item["rec"], key, center)
+		_pending.append(entry)
+
+	## 有牌挂在中央时收起文本牌，结算完再恢复。
+	if not _pending.is_empty():
+		while _plaques.get_child_count() > 0:
+			var old := _plaques.get_child(0)
+			_plaques.remove_child(old)
+			old.queue_free()
+	_plaques.visible = _pending.is_empty()
+	_layout_pending(center, max_width)
+
+
+## 这张牌是否正挂在中央待结算（TableFx 据此不再把它立刻飞进弃牌堆）。
+func pending_covers(pid: String, card_name: String) -> bool:
+	for entry in _pending:
+		var rec: Dictionary = entry["rec"]
+		if String(rec.get("player_id", "")) != pid:
+			continue
+		var card: Dictionary = rec.get("card", {})
+		if String(card.get("name", "")) == card_name:
+			return true
+	return false
+
+
+func _make_pending_entry(rec: Dictionary, key: String, center: Vector2) -> Dictionary:
+	var card: Dictionary = rec.get("card", {})
+	var holder := Control.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.size = Vector2(CardView.W, CardView.H + PENDING_NAME_H)
+	holder.position = center - holder.size / 2.0
+	holder.pivot_offset = holder.size / 2.0
+
+	var lbl := Label.new()
+	lbl.text = String(rec.get("player_name", ""))
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.position = Vector2.ZERO
+	lbl.size = Vector2(CardView.W, PENDING_NAME_H)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.clip_text = true
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	lbl.add_theme_font_override("font", GameTheme.ui_font())
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", Color("#e8eefc"))
+	lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	lbl.add_theme_constant_override("outline_size", 4)
+	holder.add_child(lbl)
+
+	var view := CardView.new()
+	view.position = Vector2(0, PENDING_NAME_H)
+	view.size = Vector2(CardView.W, CardView.H)
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view.setup(card, false, true)
+	view.set_process(false)
+	holder.add_child(view)
+
+	_pending_layer.add_child(holder)
+	holder.modulate.a = 0.0
+	holder.scale = Vector2(0.84, 0.84)
+	var tw := holder.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(holder, "modulate:a", 1.0, 0.14)
+	tw.tween_property(holder, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	return {"key": key, "rec": rec, "holder": holder}
+
+
+func _retire_pending(entry: Dictionary) -> void:
+	var holder := entry["holder"] as Control
+	if holder == null or not is_instance_valid(holder):
+		return
+	var rec: Dictionary = entry["rec"]
+	var card: Dictionary = rec.get("card", {})
+	var card_name := String(card.get("name", ""))
+	var kind := kind_of_card(card)
+	if not bool(rec.get("to_discard", true)):
+		var fade := holder.create_tween()
+		fade.tween_property(holder, "modulate:a", 0.0, 0.22)
+		fade.tween_callback(holder.queue_free)
+		return
+	var src := holder.position + holder.size / 2.0
+	var dst := _pending_dst
+	var dist := src.distance_to(dst)
+	var duration := clampf(dist / 1000.0, 0.18, 0.42)
+	var flight := {
+		"node": holder,
+		"src": src,
+		"dst": dst,
+		"ctrl": (src + dst) / 2.0 + Vector2(0, -maxf(36.0, dist * 0.16)),
+		"half": holder.size / 2.0,
+	}
+	var on_release := _pending_on_release
+	var tw := holder.create_tween()
+	tw.tween_method(_step_flight.bind(flight), 0.0, 1.0, duration).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func():
+		if on_release.is_valid():
+			on_release.call(card_name, kind, dst))
+	tw.tween_property(holder, "modulate:a", 0.0, 0.14)
+	tw.tween_callback(holder.queue_free)
+
+
+func _layout_pending(center: Vector2, max_width: float) -> void:
+	var n := _pending.size()
+	if n == 0:
+		return
+	var w := float(CardView.W)
+	var h := float(CardView.H + PENDING_NAME_H)
+	var step := w + 12.0
+	var max_w := maxf(max_width, w)
+	if n > 1 and w + step * float(n - 1) > max_w:
+		step = maxf(26.0, (max_w - w) / float(n - 1))
+	var total := w + step * float(n - 1)
+	var start_x := center.x - total / 2.0
+	var base_y := center.y - h / 2.0
+	for i in n:
+		var holder := _pending[i]["holder"] as Control
+		if holder == null or not is_instance_valid(holder):
+			continue
+		var target := Vector2(start_x + step * float(i), base_y)
+		holder.pivot_offset = holder.size / 2.0
+		if holder.position.distance_to(target) > 0.5 and holder.modulate.a >= 1.0:
+			var tw := holder.create_tween()
+			tw.tween_property(holder, "position", target, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		else:
+			holder.position = target
 
 
 # ---------------------------------------------------------------------------

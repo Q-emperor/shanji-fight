@@ -148,6 +148,11 @@ var winner_id: String = ""
 
 ## play_card 正在使用的那张牌：代答链要在它进弃牌堆之后才开跑，见 _settle_cause_card()
 var _casting_card: Dictionary = {}
+
+## 结算链进行中留在桌面上的牌（纯展示用，不参与规则判定）。
+## 每条：{player_id, player_name, card, to_discard}；牌在规则上已离开手牌/进入弃牌堆，
+## 但界面要等等待响应链收完再把它飞进弃牌堆，所以这里单独记一份。
+var resolving_cards: Array = []
 ## 【肘击】用的是技能名额，不占本回合那次出肘
 var _bypass_attack_limit := false
 ## 【兵王】扣在别人武器上的牌：目标 pid -> {"owner": 王熠 pid, "cards": [...]}。
@@ -391,6 +396,57 @@ func draw_cards(pid: String, count: int) -> Array[Dictionary]:
 
 func _to_discard(card: Dictionary) -> void:
 	_deck._to_discard(card)
+	_mark_resolving_discarded(card)
+
+
+## 记录一张「已打出但结算链还没收完」的牌，供界面留在桌面中央展示。
+func _hold_resolving_card(player: PlayerState, card: Dictionary) -> void:
+	if player == null or card.is_empty():
+		return
+	var cid := int(card.get("card_id", -1))
+	for rec in resolving_cards:
+		if int((rec.get("card", {}) as Dictionary).get("card_id", -2)) == cid:
+			return
+	resolving_cards.append({
+		"player_id": String(player.player_id),
+		"player_name": String(player.name),
+		"card": card,
+		"to_discard": false,
+	})
+
+
+## 撤掉一张误挂上去的牌（出牌失败或装备直接进装备区时）。
+func _unhold_resolving_card(card: Dictionary) -> void:
+	var cid := int(card.get("card_id", -1))
+	for i in range(resolving_cards.size() - 1, -1, -1):
+		if int((resolving_cards[i].get("card", {}) as Dictionary).get("card_id", -2)) == cid:
+			resolving_cards.remove_at(i)
+			return
+
+
+## 这张牌已经进弃牌堆（规则上），界面等结算链结束后再飞过去。
+func _mark_resolving_discarded(card: Dictionary) -> void:
+	var cid := int(card.get("card_id", -1))
+	for rec in resolving_cards:
+		if int((rec.get("card", {}) as Dictionary).get("card_id", -2)) == cid:
+			rec["to_discard"] = true
+			return
+
+
+## 结算链收尾：桌面中央的待结算牌一次性放回弃牌堆（界面按前后差演飞牌）。
+func _clear_resolving_cards() -> void:
+	resolving_cards.clear()
+
+
+## 待结算的牌被技能从弃牌堆拿走（如【奸雄】）：不飞去弃牌堆，改为淡出。
+func _mark_resolving_kept(card: Dictionary) -> void:
+	var cid := int(card.get("card_id", -1))
+	for rec in resolving_cards:
+		if typeof(rec) != TYPE_DICTIONARY:
+			continue
+		var c: Dictionary = rec.get("card", {})
+		if int(c.get("card_id", -2)) == cid:
+			rec["to_discard"] = false
 
 
 func _after_armor_lost(player: PlayerState, card: Dictionary) -> void:
@@ -917,6 +973,8 @@ func _finish_death(dying: PlayerState, peach_pa: Dictionary) -> void:
 
 func _check_win() -> void:
 	_damage._check_win()
+	if phase != GamePhase.PLAYING:
+		_clear_resolving_cards()
 
 
 # ---------------------------------------------------------------------------

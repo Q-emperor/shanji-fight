@@ -58,6 +58,7 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 	e.discard_pile = []
 	e.game_log = []
 	e.pending_action = {}
+	e.resolving_cards = []
 	e.role_distribution = {}
 	e.teams = {}
 	e.team_lords = {}

@@ -315,6 +315,7 @@ func _close_nullify() -> void:
 				e._back_to_play()
 				return
 			target.judge_area.append(trick)
+			e._mark_resolving_kept(trick)
 			e._log("%s 的判定区多了【%s】" % [target.name, str(trick.get("name", ""))])
 			e._back_to_play()
 		"judge_effect":

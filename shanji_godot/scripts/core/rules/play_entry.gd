@@ -44,6 +44,8 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 	## 代答的那一路会在 play_card 内部一路走到伤害结算，先记下这张牌，
 	## 结算链开跑前由 _settle_cause_card() 把它按正常路线落进弃牌堆。
 	e._casting_card = card
+	## 先挂到待结算展示里：如果这一次出牌当场就结算完了，内部收链会统一清掉它。
+	e._hold_resolving_card(player, card)
 	if convert != "":
 		# 武将技能转化：关羽【武圣】红色牌当肘 / 赵云【龙胆】闪当肘（需指定目标）
 		result = e._play_attack(player, card, targets, convert)
@@ -78,9 +80,18 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 		if into_judge_area:
 			# 延时锦囊从手牌摘出但暂存于无懈链，等结算决定去留
 			e._consume_hand_card(player, card)
+			## 还没进弃牌堆：展示归展示，弃牌堆数字先不把它算进去；
+			## 若稍后被【烦死了】抵消，_to_discard 会把它重新标回 to_discard。
+			e._mark_resolving_kept(card)
 		else:
 			# 基本/锦囊牌（含被技能转化的装备牌）结算后置入弃牌堆
 			e._discard_hand_card(player, card)
+		## 跳过响应链（直接回出牌阶段）的牌不留在桌面中央。
+		if not e._blocking_pending():
+			e._clear_resolving_cards()
+	else:
+		## 出牌失败，或者装备直接进了装备区：不该留在待结算展示里。
+		e._unhold_resolving_card(card)
 	return result
 
 

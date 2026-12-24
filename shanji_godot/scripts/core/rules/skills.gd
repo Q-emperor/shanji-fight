@@ -174,6 +174,8 @@ func _use_zhouji(player: PlayerState, params: Dictionary) -> Dictionary:
 	if block != "":
 		return e._fail("%s 的%s" % [target.name, block])
 	player.zhouji_used = true
+	var shown_card: Dictionary = picked[0]
+	e._hold_resolving_card(player, shown_card)
 	for card in picked:
 		e._discard_hand_card(player, card)
 	e._bypass_attack_limit = true
@@ -183,6 +185,10 @@ func _use_zhouji(player: PlayerState, params: Dictionary) -> Dictionary:
 	if bool(result.get("success", false)):
 		e._log("%s 发动【肘击】，以 %d 张【肘】当一张【肘】对 %s 使用" % [
 				player.name, picked.size(), target.name])
+		if not e._blocking_pending():
+			e._clear_resolving_cards()
+	else:
+		e._unhold_resolving_card(shown_card)
 	return result
 
 
