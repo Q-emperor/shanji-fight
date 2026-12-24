@@ -1984,6 +1984,9 @@ func _check_play_and_end_turn(table: Control) -> void:
 		_fails.append("没有对手座位")
 		return
 
+	## 随机初手可能全是响应牌，固定加入一张无需指定目标的武器。
+	eng.get_player(HUMAN).hand_cards.push_front(_weapon_card(9831, "贯石斧", 3))
+	table.call("_refresh")
 	var state: Dictionary = eng.get_game_state(HUMAN)
 	var playable: Array = table.call("_playable_card_ids", state)
 	if playable.is_empty():
@@ -2014,7 +2017,13 @@ func _check_play_and_end_turn(table: Control) -> void:
 			targets.append(victim)
 		var before := _hand_count(table)
 		table.call("_on_card_clicked", cid)
-		table.call("_play_selected", targets)
+		if targets.is_empty():
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = true
+			(table.get("_play_zone") as Panel).gui_input.emit(click)
+		else:
+			table.call("_play_selected", targets)
 		if _hand_count(table) < before:
 			played_any = true
 		else:

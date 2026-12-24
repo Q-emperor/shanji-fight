@@ -67,7 +67,7 @@ func _landing() -> Vector2:
 					destination != "judge" and GameEngine.card_tag(card) == destination):
 				return table._fx_local(strip.global_position + Vector2(
 						i * (MiniStrip.TILE_W + MiniStrip.GAP) + MiniStrip.TILE_W / 2, MiniStrip.TILE_H / 2))
-		if destination == "judge" and table.engine.pending_action.is_empty():
+		if destination == "judge" and not table.engine._blocking_pending():
 			return _center(table._discard_pile)
 		return _center(strip)
 	return table._fx_dir._row_center(pid)
@@ -113,6 +113,19 @@ func _draw() -> void:
 
 
 func _finish() -> void:
+	var flying: Dictionary = table._fx_dir.in_flight
+	for v in views:
+		if flying.get(v.card_id()) == get_instance_id():
+			flying.erase(v.card_id())
+	var bar := table._own_hero_box.get_node_or_null("EquipBar") as Control
+	if bar != null:
+		bar.queue_redraw()
+	for strips in [table._seat_equip, table._seat_judge]:
+		for strip in strips.values():
+			strip.queue_redraw()
+	var state: Dictionary = table.engine.get_game_state(table.player_id)
+	if not state.is_empty():
+		table._update_top_bar(state)
 	if destination == "discard":
 		table._discard_pile.land()
 		if table.online_mode:

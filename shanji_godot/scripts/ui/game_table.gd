@@ -1604,28 +1604,34 @@ func _update_top_bar(state: Dictionary) -> void:
 ## 本地引擎给出弃牌堆数组，服务器只给数量。
 ## 已进弃牌堆但还挂在桌面中央等结算的牌先不算进数字，结算后才飞回去。
 func _discard_count(state: Dictionary) -> int:
-	var held := 0
-	for raw in _as_array(state.get("resolving_cards")):
-		if typeof(raw) == TYPE_DICTIONARY and bool(raw.get("to_discard", true)):
-			held += 1
+	var held := _held_discard_ids(state)
 	if state.has("discard_count"):
-		return maxi(0, int(state.get("discard_count")) - held)
-	return maxi(0, _as_array(state.get("discard_pile")).size() - held)
-
-
-## 弃牌堆面上那张牌：只认本地牌堆数组，服务器不下发内容时留空，
-## 拿旧日志凑一个名字会让人误以为那是堆顶。还挂在中央的牌跳过。
-func _top_discard_card(state: Dictionary) -> Dictionary:
+		return maxi(0, int(state.get("discard_count")) - held.size())
 	var pile := _as_array(state.get("discard_pile"))
-	if pile.is_empty():
-		return {}
-	var held_ids := {}
+	var count := pile.size()
+	for card in pile:
+		if held.has(int(card.get("card_id", -1))):
+			count -= 1
+	return count
+
+
+func _held_discard_ids(state: Dictionary) -> Dictionary:
+	var held := {}
+	if not online_mode:
+		held = _fx_dir.in_flight.duplicate()
 	for raw in _as_array(state.get("resolving_cards")):
 		if typeof(raw) != TYPE_DICTIONARY or not bool(raw.get("to_discard", true)):
 			continue
-		var pending_card: Dictionary = raw.get("card", {})
-		if not pending_card.is_empty():
-			held_ids[int(pending_card.get("card_id", -1))] = true
+		var cid := int(raw.get("card", {}).get("card_id", -1))
+		if not _fx_dir.is_active_card(raw) or _fx_dir.in_flight.has(cid):
+			held[cid] = true
+	return held
+
+
+## 已飞完的主动牌可以落堆，即使响应尚未结束。
+func _top_discard_card(state: Dictionary) -> Dictionary:
+	var pile := _as_array(state.get("discard_pile"))
+	var held_ids := _held_discard_ids(state)
 	for i in range(pile.size() - 1, -1, -1):
 		var card := pile[i] as Dictionary
 		if card == null:
@@ -1850,6 +1856,7 @@ func _upsert_strip(store: Dictionary, pid: String, node_name: String,
 		strip.mouse_filter = Control.MOUSE_FILTER_PASS
 		store[pid] = strip
 		_table_area.add_child(strip)
+	strip.in_flight = _fx_dir.in_flight
 	strip.setup(cards, kind, caption)
 
 
@@ -2324,6 +2331,7 @@ func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) 
 
 	var bar := EquipSlots.new()
 	bar.name = "EquipBar"
+	bar.in_flight = _fx_dir.in_flight
 	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)), info.get("disabled_slots", []))
 	box.add_child(bar)
 
@@ -2638,6 +2646,7 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 
 	var bar := EquipSlots.new()
 	bar.name = "EquipBar"
+	bar.in_flight = _fx_dir.in_flight
 	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)), info.get("disabled_slots", []))
 	_own_hero_box.add_child(bar)
 

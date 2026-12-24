@@ -21,6 +21,7 @@ const SLOT_TAG := {
 	"horse_minus": "-1马",
 }
 
+var in_flight := {}
 var _equip := {}
 var _attack_range := 1
 var _disabled: Array = []
@@ -101,7 +102,7 @@ func _draw() -> void:
 		if _disabled.has(SLOT_KEYS[i]):
 			_draw_disabled(rect)
 			continue
-		if card.is_empty():
+		if card.is_empty() or in_flight.has(int(card.get("card_id", -1))):
 			_draw_empty(rect, String(SLOT_TAG[SLOT_KEYS[i]]))
 		else:
 			_draw_card(rect, card)

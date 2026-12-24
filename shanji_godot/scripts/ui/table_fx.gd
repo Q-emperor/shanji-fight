@@ -11,6 +11,8 @@ const PlayMotion = preload("res://scripts/ui/play_motion.gd")
 var _last_play := -1
 var _active_actors := {}
 var _animated_cards := {}
+# 槽位共享此表，仅暂缓画出牌面；规则、技能与倒计时始终读取真实状态。
+var in_flight := {}
 
 # 伤害、响应等仍由原日志触发，主动出牌只认引擎成功确认的事件。
 var _rx_damage: RegEx
@@ -51,17 +53,24 @@ func sync_plays(plays: Array) -> void:
 			_animated_cards[int(card["card_id"])] = pid
 		var motion := PlayMotion.new()
 		t._fx.add_child(motion)
+		for card in play["cards"]:
+			in_flight[int(card["card_id"])] = motion.get_instance_id()
 		motion.start(t, play)
 		Sfx.play("card")
 
 
 ## 主动牌已有独立时间轴，原待结算区仅保留响应牌及旧服务器发来的牌。
+func is_active_card(rec: Dictionary) -> bool:
+	var cid := int(rec.get("card", {}).get("card_id", -1))
+	return _animated_cards.get(cid) == rec.get("player_id", "")
+
+
 func pending_without_plays(records: Array) -> Array:
 	var remaining: Array = []
 	var held := {}
 	for rec in records:
 		var cid := int(rec.get("card", {}).get("card_id", -1))
-		if _animated_cards.get(cid) == rec.get("player_id", ""):
+		if is_active_card(rec):
 			held[cid] = _animated_cards[cid]
 		else:
 			remaining.append(rec)
