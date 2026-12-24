@@ -153,6 +153,9 @@ var _casting_card: Dictionary = {}
 ## 每条：{player_id, player_name, card, to_discard}；牌在规则上已离开手牌/进入弃牌堆，
 ## 但界面要等等待响应链收完再把它飞进弃牌堆，所以这里单独记一份。
 var resolving_cards: Array = []
+## 只记录已经公开的主动出牌。短历史让联机合并快照时也能还原瞬间结算的牌。
+var recent_plays: Array = []
+
 ## 【肘击】用的是技能名额，不占本回合那次出肘
 var _bypass_attack_limit := false
 ## 【兵王】扣在别人武器上的牌：目标 pid -> {"owner": 王熠 pid, "cards": [...]}。
@@ -397,6 +400,14 @@ func draw_cards(pid: String, count: int) -> Array[Dictionary]:
 func _to_discard(card: Dictionary) -> void:
 	_deck._to_discard(card)
 	_mark_resolving_discarded(card)
+
+
+func record_active_play(pid: String, cards: Array, targets: Array, destination := "discard") -> void:
+	var serial := 1 if recent_plays.is_empty() else int(recent_plays.back()["seq"]) + 1
+	recent_plays.append({"seq": serial, "player_id": pid, "cards": cards.duplicate(true),
+			"targets": targets.duplicate(), "destination": destination})
+	if recent_plays.size() > 6:
+		recent_plays.pop_front()
 
 
 ## 记录一张「已打出但结算链还没收完」的牌，供界面留在桌面中央展示。

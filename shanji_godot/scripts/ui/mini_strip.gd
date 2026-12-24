@@ -8,6 +8,7 @@ const TILE_H := 22.0
 const GAP := 2.0
 const RADIUS := 3.0
 
+var in_flight := {}
 var _cards: Array = []
 var _kind := "装备"
 var _caption := ""
@@ -33,7 +34,7 @@ func _draw() -> void:
 	var th: Dictionary = GameTheme.TYPE_THEME.get(_kind, GameTheme.TYPE_THEME["装备"])
 	var face: Color = (th["top"] as Color).lerp(th["bottom"] as Color, 0.55)
 	var f := GameTheme.ui_font()
-	if _cards.is_empty():
+	if _cards.is_empty() or (_cards.size() == 1 and in_flight.has(int(_cards[0].get("card_id", -1)))):
 		## 一条空槽：说清这一格是留给什么的，不然玩家会以为渲染漏了一块。
 		var empty := Rect2(0.0, 0.0, TILE_W, TILE_H)
 		GameTheme.fill_round_rect(self, empty, RADIUS, Color(0.075, 0.09, 0.145, 0.92), 4)
@@ -43,6 +44,8 @@ func _draw() -> void:
 	for i in _cards.size():
 		var rect := Rect2(float(i) * (TILE_W + GAP), 0.0, TILE_W, TILE_H)
 		var card: Dictionary = _cards[i]
+		if in_flight.has(int(card.get("card_id", -1))):
+			continue
 		GameTheme.fill_round_rect(self, rect, RADIUS, face, 4)
 		var name := String(card.get("name", "?"))
 		_centered(name, Rect2(rect.position, Vector2(rect.size.x, rect.size.y - 9.0)),

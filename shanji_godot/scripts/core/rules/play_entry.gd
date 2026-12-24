@@ -43,25 +43,36 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 	var trick_convert = e.trick_convert_tag(player, card, tag)
 	## 代答的那一路会在 play_card 内部一路走到伤害结算，先记下这张牌，
 	## 结算链开跑前由 _settle_cause_card() 把它按正常路线落进弃牌堆。
+	# 群体牌可能当场造成阵亡，取出牌时的存活名单。技能转化以实际用途决定动画。
+	var effect: String = tag
+	var group: Array = []
+	if tag in ["barbarian", "archery", "peach_garden", "harvest"]:
+		group = e._alive_ids_without(pid)
+	var attack_limit: int = e._attack_max_targets(player)
 	e._casting_card = card
 	## 先挂到待结算展示里：如果这一次出牌当场就结算完了，内部收链会统一清掉它。
 	e._hold_resolving_card(player, card)
 	if convert != "":
 		# 武将技能转化：关羽【武圣】红色牌当肘 / 赵云【龙胆】闪当肘（需指定目标）
+		effect = "attack"
 		result = e._play_attack(player, card, targets, convert)
 	elif trick_convert != "" and not targets.is_empty():
 		# 甘宁【奇袭】：黑色牌当【小测】使用（需指定目标）
+		effect = "discard"
 		result = e._play_stratagem(player, card, trick_convert, targets, "奇袭")
 	elif use_as == "attack" and e._can_use_as_attack(player, card):
 		## 神·薛祺畅【全能的神】：梅花牌当【肘】。神模式开着一路自动就走到这。
+		effect = "attack"
 		result = e._play_attack(player, card, targets, "全能的神")
 	elif use_as == "peach" and e._peach_convert_tag(player, card, tag) != "":
 		## 神·薛祺畅【全能的神】：红桃牌当【大台北】。
 		## 这是可选技能——不传 use_as 就按牌面本身打，免得红桃装备/锦囊全被吃成桃。
+		effect = "peach"
 		result = e._play_basic(player, card, "peach", targets)
 	elif use_as == "dizhi" and player.hero_name == "神·林慕远" \
 			and player.lin_origin_ids.has(card_id):
 		## 神·林慕远【古一中在恒一掌管底盘的神】：本回合原有手牌当【底盘】用
+		effect = "draw2"
 		result = e._play_stratagem(player, card, "draw2", targets)
 	elif tag == "yoxi":
 		result = e._play_yoxi(player)
@@ -75,6 +86,22 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 	e._casting_card = {}
 
 	if result.get("success", false):
+		var linked: Array = []
+		var destination := "discard"
+		match effect:
+			"attack":
+				linked = targets.slice(0, attack_limit)
+			"barbarian", "archery", "harvest", "peach_garden":
+				linked = group
+			"borrow_sword":
+				linked = targets.slice(0, 2)
+			"duel", "discard", "steal", "void", "dice", "indulgence":
+				linked = targets.slice(0, 1)
+		if placed_in_equipment:
+			destination = effect
+		elif effect in ["indulgence", "lightning"]:
+			destination = "judge"
+		e.record_active_play(pid, [card], linked, destination)
 		e._number_life(player, tag)
 	if result.get("success", false) and not placed_in_equipment:
 		if into_judge_area:

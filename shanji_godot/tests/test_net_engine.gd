@@ -20,11 +20,30 @@ func _init() -> void:
 	_check_actions(eng)
 	_check_winner(eng)
 	_check_last_stand()
+	_check_active_plays()
 
 	print("==== net engine: %d failure(s) ====" % _fails.size())
 	for f in _fails:
 		print("  - ", f)
 	quit(1 if not _fails.is_empty() else 0)
+
+
+func _check_active_plays() -> void:
+	var eng := NetEngine.new()
+	eng.setup(_capture, "me")
+	var state := _sample_state()
+	state["recent_plays"] = [{"seq": 5, "player_id": "b1", "cards": [_attack()],
+			"targets": ["me"], "destination": "discard"}]
+	eng.apply_state(state)
+	eng.apply_state(state)
+	_eq("重复快照覆盖出牌历史", eng.recent_plays.size(), 1)
+	if not eng.recent_plays.is_empty():
+		var event: Dictionary = eng.recent_plays[0]
+		_eq("出牌序号", event["seq"], 5)
+		_eq("出牌对象", event["targets"], ["me"])
+		_eq("出牌牌面", GameEngine.card_tag(event["cards"][0]), "attack")
+	eng.apply_state(_sample_state())
+	_eq("兼容旧服务器", eng.recent_plays.size(), 0)
 
 
 func _capture(data: Dictionary) -> void:

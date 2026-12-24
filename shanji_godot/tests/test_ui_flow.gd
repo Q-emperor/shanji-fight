@@ -10,7 +10,7 @@ extends SceneTree
 ##       【画戟】一次点三名的攒名单 → 武器追加效果那句问话 →
 ##       周瑜【反间】「不挑牌、点人就发」与那四颗花色按钮 →
 ##       技能排只摆发动得了的按钮（突袭/国色/奇袭都不该有哑按钮）→
-##       真实按下事件点手牌（牌控件自己也在被测之列）：双击出牌、
+##       真实按下事件点手牌（牌控件自己也在被测之列）：点击出牌区确认、
 ##       【音乐】跳过出牌后的弃牌勾选与一次弃齐。
 ##
 ## 运行：godot --headless --path . --script res://tests/test_ui_flow.gd
@@ -75,7 +75,9 @@ func _init() -> void:
 	await _check_roles_secret()
 	_check_spectate()
 	await _check_full_game(table)
-	## 一局打完，弃牌堆里已经有牌：再量一次牌名和数量。
+	## 自对弈加速跳过了动画时间。最后一批牌落地后，堆顶和数量都要追上引擎。
+	await create_timer(load("res://scripts/ui/play_motion.gd").TOTAL + 0.15).timeout
+	_eq("结算后没有残留飞牌", table.get("_fx_dir").in_flight.size(), 0)
 	_check_piles(table, true)
 	await _check_keyboard_sfx()
 
@@ -410,7 +412,7 @@ func _count_chips(node: Node) -> int:
 	return n
 
 
-## 桌角牌摞：数量要跟状态一致，弃牌堆要翻面并写出堆顶那张牌的牌名。
+## 中央牌摞：数量要跟状态一致，弃牌堆要翻面并写出堆顶那张牌的牌名。
 ## strict 用于一局打完之后：那时弃牌堆必然有牌，空着就说明这条检查在空转。
 func _check_piles(table: Control, strict := false) -> void:
 	var deck := table.find_child("DeckPile", true, false)
@@ -420,6 +422,20 @@ func _check_piles(table: Control, strict := false) -> void:
 		return
 
 	var state: Dictionary = _engine(table).get_game_state(HUMAN)
+	var area := table.get("_table_area") as Control
+	var zone := table.get("_play_zone") as Panel
+	var center := area.size / 2.0
+	_eq("摸牌堆放大到78×104", deck.get("size"), Vector2(78, 104))
+	_eq("弃牌堆与摸牌堆等大", disc.get("size"), deck.get("size"))
+	_eq("两摞牌下沿贴中线", (deck as Control).position.y + (deck as Control).size.y, center.y)
+	_eq("两摞牌齐平", (deck as Control).position.y, (disc as Control).position.y)
+	_eq("两堆整体居中", ((deck as Control).position.x + (disc as Control).position.x + (disc as Control).size.x) / 2, center.x)
+	_eq("出牌区等大", zone.size, deck.get("size"))
+	_eq("出牌区居中且在牌堆下方", zone.get_rect().get_center().x == center.x and zone.position.y > center.y, true)
+	_eq("出牌区不接管点击", zone.mouse_filter, Control.MOUSE_FILTER_IGNORE)
+	_eq("本人装备只留左侧", table.get("_seat_equip").has(HUMAN), false)
+	var judge := table.get("_seat_judge")[HUMAN] as Control
+	_eq("本人判定在摸牌堆左边", judge.get_rect().end.x < (deck as Control).position.x, true)
 	var want_deck := int(state.get("deck_count", -1))
 	var want_disc := int(state.get("discard_count")) if state.has("discard_count") \
 			else (state.get("discard_pile") as Array).size()
@@ -932,6 +948,26 @@ func _check_halberd_ui() -> void:
 
 	if not me.hand_cards.is_empty():
 		_fails.append("点自己那一下没把攒好的三名打出去（目标=%s 日志尾=%s）" % [str(picked), str(eng.game_log.slice(-3))])
+	var multi := solo.find_child("ActivePlay_1", true, false)
+	if multi == null:
+		_fails.append("画戟未生成主动出牌动画")
+	else:
+		multi.call("_step", 0.425)
+		var growing: Array = multi.get("segments").duplicate(true)
+		multi.call("_step", 0.55)
+		var full: Array = multi.get("segments").duplicate(true)
+		_eq("画戟同时连三条线", full.size(), 3)
+		multi.call("_step", 0.675)
+		var shrinking: Array = multi.get("segments")
+		if growing.size() == 3 and full.size() == 3 and shrinking.size() == 3:
+			for i in 3:
+				_eq("线头向目标伸出", growing[i][0].is_equal_approx(full[i][0]), true)
+				_eq("线尾同向追上", shrinking[i][0].is_equal_approx(growing[i][1]), true)
+				_eq("消失时目标端固定", shrinking[i][1].is_equal_approx(full[i][1]), true)
+		else:
+			_fails.append("三条连线没有同步伸出、消失")
+		multi.call("_step", 0.81)
+		_eq("连线收完", multi.get("segments").size(), 0)
 	var hit := 0
 	for pid in picked:
 		if int(eng.get_player(pid).hp) == int(hp_before[pid]) - 1:
@@ -1218,10 +1254,7 @@ func _check_axe_discard_pick() -> void:
 	solo.queue_free()
 
 
-## 双击出牌：连着点两下同一张牌，等于「选中 + 立刻打出」，
-## 省掉单点流程里那一下确认。但只有不用挑目标的牌（装备、自选目标的锦囊）
-## 才真的打完；【肘】这种要点人的，双击之后必须还停在瞄准态——
-## 替玩家选中目标等于替他决定砍谁。
+## 自用牌只接受出牌区确认，目标牌仍需点人。
 func _check_double_click_play() -> void:
 	## 用曹操而不是刘备：仁德、制衡把「任意手牌」都算成可打出的牌，
 	## 第三拍「这一回合已经出过【肘】」就永远量不到置灰那一路。
@@ -1247,10 +1280,13 @@ func _check_double_click_play() -> void:
 	eng.turn_phase = GameEngine.TurnPhase.PLAY
 	eng.pending_action = {"type": "await_play", "player": HUMAN}
 	solo.call("_refresh")
+	var zone := solo.get("_play_zone") as Panel
+	_eq("未选牌时灰色", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
 	if not _press_hand_card(solo, 980):
 		_fails.append("手牌排里找不到那张装备牌，点击路径没测到")
 		solo.queue_free()
 		return
+	_eq("可出装备激活黄色出牌区", zone.get_theme_stylebox("panel"), solo.get("_zone_active"))
 	if int(solo.get("selected_card_id")) != 980:
 		_fails.append("按一下装备牌没把它选中")
 	## 连着第二下才算双击：桌面自己掐表，走的是真实按下事件。
@@ -1259,11 +1295,30 @@ func _check_double_click_play() -> void:
 	solo.set("_tap_msec", Time.get_ticks_msec())
 	if not _press_hand_card(solo, 980):
 		_fails.append("第一下之后手牌重建，第二下的牌控件找不到了")
+	_eq("双击不直接装备", me.hand_cards.size(), 1)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	solo.call("_on_player_row_clicked", click, HUMAN)
+	_eq("点本人不直接装备", me.hand_cards.size(), 1)
+	_eq("出牌区可以确认装备", zone.mouse_filter, Control.MOUSE_FILTER_STOP)
+	zone.gui_input.emit(click)
+	_eq("主动出牌仅记录一次", eng.recent_plays.size(), 1)
+	var flight := solo.find_child("ActivePlay_1", true, false)
+	if flight == null:
+		_fails.append("没有出现装备平移动画")
+	else:
+		_eq("武器落入武器槽", flight.get("destination"), "weapon")
+		_eq("自用牌没有连线", flight.get("targets").size(), 0)
+		_eq("装备到达前槽位暂不画牌", solo.get("_fx_dir").in_flight.has(980), true)
+		flight.call("_step", 0.45)
+		_eq("装备在出牌区停留", flight.get("segments").size(), 0)
 	var weapon: Dictionary = me.equipment["weapon"]
 	if String(weapon.get("name", "")) != "青龙偃月刀" or me.hand_cards.size() != 0:
-		_fails.append("双击装备牌没直接装上身（手里还剩 %d 张）" % me.hand_cards.size())
+		_fails.append("出牌区确认后未装备（手里还剩 %d 张）" % me.hand_cards.size())
 	if int(solo.get("selected_card_id")) != -1:
 		_fails.append("牌都装上身了，手里那张还挂着选中态")
+	_eq("出牌后恢复灰色", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
 
 	## 要点人的牌：双击只选中、瞄准，不许替玩家挑目标。
 	me.attack_used = 0
@@ -1287,6 +1342,18 @@ func _check_double_click_play() -> void:
 	_press_hand_card(solo, 981)
 	if int(solo.get("selected_card_id")) == 981:
 		_fails.append("这一回合已经出过【肘】，双击却还是把它选中了")
+	_eq("不可出手牌不会激活", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
+
+	## 响应选牌允许任意手牌被点起，但只有合规的那张能让出牌区变黄。
+	me.hand_cards.append(_dodge_card(982))
+	eng.pending_action = {"type": "await_dodge", "target": HUMAN, "source": victim, "card": {}}
+	solo.call("_refresh")
+	solo.call("_on_card_clicked", 981)
+	_eq("不能以肘响应闪", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
+	solo.call("_on_card_clicked", 982)
+	_eq("选中闪激活出牌区", zone.get_theme_stylebox("panel"), solo.get("_zone_active"))
+	solo.call("_on_card_clicked", 982)
+	_eq("取消响应选牌后恢复灰色", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
 
 	## 轮到别人时双击什么也不做：托管/联机下这张牌是别人的手牌。
 	me.attack_used = 0
@@ -1512,7 +1579,7 @@ func _check_seat_strips() -> void:
 	if solo == null:
 		return
 	var eng := _engine(solo)
-	var far := str(eng.seat_order[eng.seat_order.size() / 2])
+	var far := str(eng.seat_order[(eng.seat_order.find(HUMAN) + eng.seat_order.size() / 2) % eng.seat_order.size()])
 	var p := eng.get_player(far)
 	p.equipment["weapon"] = _weapon_card(1000, "贯石斧", 3)
 	p.equipment["armor"] = _equip_card(1001, "八卦阵", CardData.EquipKind.ARMOR, 0)
@@ -1932,6 +1999,9 @@ func _check_play_and_end_turn(table: Control) -> void:
 		_fails.append("没有对手座位")
 		return
 
+	## 随机初手可能全是响应牌，固定加入一张无需指定目标的武器。
+	eng.get_player(HUMAN).hand_cards.push_front(_weapon_card(9831, "贯石斧", 3))
+	table.call("_refresh")
 	var state: Dictionary = eng.get_game_state(HUMAN)
 	var playable: Array = table.call("_playable_card_ids", state)
 	if playable.is_empty():
@@ -1962,7 +2032,13 @@ func _check_play_and_end_turn(table: Control) -> void:
 			targets.append(victim)
 		var before := _hand_count(table)
 		table.call("_on_card_clicked", cid)
-		table.call("_play_selected", targets)
+		if targets.is_empty():
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = true
+			(table.get("_play_zone") as Panel).gui_input.emit(click)
+		else:
+			table.call("_play_selected", targets)
 		if _hand_count(table) < before:
 			played_any = true
 		else:

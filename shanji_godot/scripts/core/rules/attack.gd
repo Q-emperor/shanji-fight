@@ -223,6 +223,8 @@ func use_zhangba(pid: String, card_ids: Array, targets: Array[String] = []) -> D
 		## 只跳过防具这一格，【八卦阵】的判定该翻还是要翻。
 		"armor_checked": true,
 	}, "等待 %s 响应【闪】" % target.name)
+	if result.get("success", false):
+		e.record_active_play(pid, cards, [target.player_id])
 	if not e._blocking_pending():
 		e._clear_resolving_cards()
 	return result
