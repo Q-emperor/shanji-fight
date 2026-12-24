@@ -150,7 +150,8 @@ func _draw() -> void:
 	if _count <= 0:
 		## 空堆只留一圈虚位：摆一张白牌会让人盯着找「牌呢」。
 		var slot := Rect2(Vector2.ZERO, FACE_SIZE).grow(-0.75)
-		GameTheme.stroke_round_rect(self, slot, RADIUS, Color(1, 1, 1, 0.13), 1.5, DETAIL)
+		GameTheme.fill_round_rect(self, slot, RADIUS, Color(0.04, 0.05, 0.09, 0.32), DETAIL)
+		GameTheme.stroke_round_rect(self, slot, RADIUS, Color(1, 1, 1, 0.36), 1.5, DETAIL)
 		_draw_badge()
 		return
 	var layers := mini(LAYERS, _count)

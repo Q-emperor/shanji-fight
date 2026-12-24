@@ -1307,6 +1307,17 @@ func _check_double_click_play() -> void:
 		_fails.append("这一回合已经出过【肘】，双击却还是把它选中了")
 	_eq("不可出手牌不会激活", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
 
+	## 响应选牌允许任意手牌被点起，但只有合规的那张能让出牌区变黄。
+	me.hand_cards.append(_dodge_card(982))
+	eng.pending_action = {"type": "await_dodge", "target": HUMAN, "source": victim, "card": {}}
+	solo.call("_refresh")
+	solo.call("_on_card_clicked", 981)
+	_eq("不能以肘响应闪", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
+	solo.call("_on_card_clicked", 982)
+	_eq("选中闪激活出牌区", zone.get_theme_stylebox("panel"), solo.get("_zone_active"))
+	solo.call("_on_card_clicked", 982)
+	_eq("取消响应选牌后恢复灰色", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
+
 	## 轮到别人时双击什么也不做：托管/联机下这张牌是别人的手牌。
 	me.attack_used = 0
 	solo.set("selected_card_id", -1)
