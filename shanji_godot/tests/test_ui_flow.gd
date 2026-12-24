@@ -75,7 +75,9 @@ func _init() -> void:
 	await _check_roles_secret()
 	_check_spectate()
 	await _check_full_game(table)
-	## 一局打完，弃牌堆里已经有牌：再量一次牌名和数量。
+	## 自对弈加速跳过了动画时间。最后一批牌落地后，堆顶和数量都要追上引擎。
+	await create_timer(TableFx.PlayMotion.TOTAL + 0.15).timeout
+	_eq("结算后没有残留飞牌", table.get("_fx_dir").in_flight.size(), 0)
 	_check_piles(table, true)
 	await _check_keyboard_sfx()
 
@@ -1296,6 +1298,7 @@ func _check_double_click_play() -> void:
 	else:
 		_eq("武器落入武器槽", flight.get("destination"), "weapon")
 		_eq("自用牌没有连线", flight.get("targets").size(), 0)
+		_eq("装备到达前槽位暂不画牌", solo.get("_fx_dir").in_flight.has(980), true)
 		flight.call("_step", 0.45)
 		_eq("装备在出牌区停留", flight.get("segments").size(), 0)
 	var weapon: Dictionary = me.equipment["weapon"]

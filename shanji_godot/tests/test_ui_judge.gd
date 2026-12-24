@@ -75,7 +75,7 @@ func _check_indulgence_needs_target(table: Control) -> void:
 	table.call("_clear_aim")
 
 
-## 【直升机】是自己的延时锦囊：不需要选目标，点自己的玩家栏就该进判定区。
+## 【直升机】是自己的延时锦囊：不需要选目标，点出牌区后进入自己的判定区。
 func _check_lightning_self_cast(table: Control) -> void:
 	var eng := _engine(table)
 	_set_my_play_turn(table, eng)
@@ -91,13 +91,16 @@ func _check_lightning_self_cast(table: Control) -> void:
 	if not 902 in playable:
 		_fails.append("【直升机】没有被标成可打出：%s" % playable)
 	table.call("_on_player_row_clicked", _click_event(), HUMAN)
+	if int(table.get("selected_card_id")) != 902 or not eng.get_player(HUMAN).judge_area.is_empty():
+		_fails.append("点本人不应提交【直升机】")
+	(table.get("_play_zone") as Panel).gui_input.emit(_click_event())
 	## 打出【直升机】后引擎开了一段【烦死了】响应窗口，牌桌靠节拍器逐拍推进；
 	## 这里一口气让机器人答完，再断言牌最终落进判定区。
 	var bots = table.get("bots")
 	if bots != null:
 		bots.call("settle")
 	if eng.get_player(HUMAN).judge_area.is_empty():
-		_fails.append("点自己的玩家栏后【直升机】没有进判定区")
+		_fails.append("点击出牌区后【直升机】没有进判定区")
 
 
 func _set_my_play_turn(table: Control, eng: GameEngine) -> void:

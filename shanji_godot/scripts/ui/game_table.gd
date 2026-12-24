@@ -2440,7 +2440,7 @@ func _chip(text: String, bg: Color, tag: String, full: String = "") -> PanelCont
 	var box := PanelContainer.new()
 	box.name = tag
 	## 色块只是装饰，不能把点击吃掉：PanelContainer 默认 STOP，
-	## 按住【直升机】这类自残锦囊点自己牌位时，落在角标上就没人接单了。
+	## 例如用【方天画戟】点本人确认多名目标时，点角标也应当有效。
 	box.mouse_filter = Control.MOUSE_FILTER_PASS
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
