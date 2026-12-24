@@ -22,6 +22,7 @@ func _init() -> void:
 func _run() -> void:
 	await process_frame
 	_test_store()
+	_test_store_fallback()
 	await _test_viewer()
 	print("\n==== ui replay: %d failures ====" % _fails.size())
 	quit(0 if _fails.is_empty() else 1)
@@ -98,6 +99,42 @@ func _test_store() -> void:
 	settings.call("set_replay_keep", old_keep)
 	store.set("base_dir", old_dir)
 	store.call("clear_all")
+
+
+func _test_store_fallback() -> void:
+	## user:// 不可写（受控文件夹等）时，回放要退到 exe 同目录的兜底目录。
+	var store := root.get_node("ReplayStore")
+	var settings := root.get_node("Settings")
+	var old_dir: String = String(store.get("base_dir"))
+	var old_fb: String = String(store.get("fallback_base_dir"))
+	var old_keep: int = int(settings.get("replay_keep"))
+	var blocker := "user://_replay_blocker"
+	var blocker_abs := ProjectSettings.globalize_path(blocker)
+	if FileAccess.file_exists(blocker_abs):
+		DirAccess.remove_absolute(blocker_abs)
+	var bf := FileAccess.open(blocker, FileAccess.WRITE)
+	bf.store_string("blocker")
+	bf.close()
+	store.set("base_dir", blocker + "/sub")
+	store.set("fallback_base_dir", "user://_replay_fallback")
+	store.call("clear_all")
+	settings.call("set_replay_keep", 3)
+
+	var id := String(store.call("save_replay", _fake_replay("回退")))
+	check(id != "", "user:// 不可写时能回退保存回放")
+	var listed := store.call("list_replays") as Array
+	check(listed.size() == 1, "回退目录里的回放能列出来")
+	if listed.size() == 1:
+		check(String(listed[0].get("id", "")) == id, "回退目录列表带回放 id")
+		var loaded := store.call("load_replay", id) as Dictionary
+		check(String(loaded.get("player_name", "")) == "测试玩家", "回退目录里的回放能读回")
+	store.call("delete_replay", id)
+	check((store.call("list_replays") as Array).is_empty(), "回退目录里的回放能删除")
+	store.set("base_dir", old_dir)
+	store.set("fallback_base_dir", old_fb)
+	settings.call("set_replay_keep", old_keep)
+	if FileAccess.file_exists(blocker_abs):
+		DirAccess.remove_absolute(blocker_abs)
 
 
 func _test_viewer() -> void:
