@@ -1,16 +1,12 @@
 extends Control
 class_name CardPile
 
-## 桌面一角的牌堆 / 弃牌堆：一摞错开的牌 + 底部数字。
+## 桌面中央的牌堆 / 弃牌堆：一摞错开的牌 + 底部数字。
 ## 数字用 tween 滚动，摸牌时牌堆掉数、弃牌时弃牌堆涨数，
 ## 再配 fx 层的飞牌和落牌那一下，玩家才看得见「牌从哪来、往哪去、最后落在哪儿」。
 
-const CARD_W := 46.0
-const CARD_H := 62.0
-## 弃牌堆要把整张牌面读出来（点数、花色、牌名、类型），46×62 塞不下，
-## 所以亮面那一摞单独放大一号；牌堆只画牌背，维持原尺寸不占桌布。
-const FACE_W := 60.0
-const FACE_H := 80.0
+## 以原弃牌堆的 60×80 为基准放大 30%，两摞和出牌区共用牌面尺寸。
+const FACE_SIZE := Vector2(78, 104)
 const RADIUS := 5.0
 const DETAIL := 6
 ## 每往下一层，牌背往左上错开这么多像素：三层的错位就够读出「这是一摞」。
@@ -30,8 +26,6 @@ const SETTLE_POP := 0.14
 
 ## 弃牌堆要把最近一张画成真正的牌，牌堆只画牌背。
 var face_up := false
-var _card_w := CARD_W
-var _card_h := CARD_H
 
 var _count := 0
 var _shown := 0
@@ -46,7 +40,7 @@ var _settle_t := 0.0
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	_resize()
+	custom_minimum_size = FACE_SIZE
 
 
 func _ready() -> void:
@@ -55,18 +49,8 @@ func _ready() -> void:
 		cfg.connect("settings_changed", _on_setting_changed)
 
 
-## 亮面堆改尺寸要在挂到桌面上之前调用：锚位是按最小宽度排出来的，
-## 之后再放大就会和左边的牌堆叠在一起。
 func make_face_up() -> void:
 	face_up = true
-	_card_w = FACE_W
-	_card_h = FACE_H
-	_resize()
-
-
-func _resize() -> void:
-	custom_minimum_size = Vector2(_card_w + SKEW * (LAYERS - 1) + 2.0,
-			_card_h + SKEW * (LAYERS - 1) + BADGE_H + 4.0)
 	queue_redraw()
 
 
@@ -153,7 +137,7 @@ func _set_shown(v: float) -> void:
 
 ## 只缩牌摞本身，不动控件矩形：外层是容器布局，改尺寸会把整排控件挤来挤去。
 func _pop_scale() -> void:
-	pivot_offset = size / 2.0
+	pivot_offset = Vector2(size.x / 2.0, size.y)
 	if _pop != null and _pop.is_valid():
 		_pop.kill()
 	scale = Vector2.ONE
@@ -165,16 +149,14 @@ func _pop_scale() -> void:
 func _draw() -> void:
 	if _count <= 0:
 		## 空堆只留一圈虚位：摆一张白牌会让人盯着找「牌呢」。
-		var slot := Rect2(Vector2(SKEW * float(LAYERS - 1), SKEW * float(LAYERS - 1)),
-				Vector2(_card_w, _card_h))
+		var slot := Rect2(Vector2.ZERO, FACE_SIZE).grow(-0.75)
 		GameTheme.stroke_round_rect(self, slot, RADIUS, Color(1, 1, 1, 0.13), 1.5, DETAIL)
 		_draw_badge()
 		return
 	var layers := mini(LAYERS, _count)
-	var base := Vector2(SKEW * float(LAYERS - 1), SKEW * float(LAYERS - 1))
 	for i in range(layers - 1, -1, -1):
-		var off := base - Vector2(SKEW * float(i), SKEW * float(i))
-		var rect := Rect2(off, Vector2(_card_w, _card_h))
+		var off := -Vector2.ONE * SKEW * float(i)
+		var rect := Rect2(off, FACE_SIZE)
 		# 越靠下的层越暗，叠出厚度；最上面那张才是玩家真正看的牌。
 		var shade := 1.0 - 0.34 * float(layers - 1 - i)
 		if face_up:
@@ -341,7 +323,7 @@ func _draw_badge() -> void:
 	var text := str(_shown)
 	var size_px := GameTheme.FONT_SIZE_SMALL
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x + 12.0
-	var rect := Rect2(Vector2(2.0, size.y - BADGE_H), Vector2(minf(w, size.x - 4.0), BADGE_H - 2.0))
+	var rect := Rect2(Vector2((size.x - w) * 0.5, size.y - BADGE_H - 2.0), Vector2(minf(w, size.x - 4.0), BADGE_H - 2.0))
 	GameTheme.fill_round_rect(self, rect, 4.0, Color(0.04, 0.05, 0.09, 0.88), DETAIL)
 	var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
 	draw_string(f, Vector2(rect.get_center().x - tw / 2.0, rect.position.y + 11.5), text,

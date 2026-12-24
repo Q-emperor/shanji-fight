@@ -55,10 +55,6 @@ var _seat_badges := {}
 ## 装了什么叫牌面，判定区压着谁的延时锦囊，抬头看桌子就知道。
 var _seat_equip := {}
 var _seat_judge := {}
-## 座位环的短半轴与牌高：出牌展示区要靠这两个数算出椭圆内部还剩多高，
-## 不然响应面板一撑开、环被压扁，展示区就会盖到对家那两张牌上。
-var _seat_ry := 0.0
-var _seat_bh := 62.0
 ## 正在动手的那一家：座位圈的高光只跟着他，轮到自己时桌布再一起泛暖。
 var _focus_pid := ""
 var _own_hero_box: VBoxContainer
@@ -131,6 +127,10 @@ var _surface: TableSurface
 var _table_area: Control
 var _deck_pile: CardPile
 var _discard_pile: CardPile
+const PILE_GAP := 16.0
+var _play_zone: Panel
+var _zone_idle := StyleBoxFlat.new()
+var _zone_active := StyleBoxFlat.new()
 var _settings_hub: SettingsHub
 var _codex_panel: CardCodex
 ## 暂停：联机读服务器的 pause_state，单机用 _local_paused 顶住机器人节拍。
@@ -582,7 +582,9 @@ func _place_card_float() -> void:
 	var hand_top := make_canvas_position_local(_hand_panel.global_position).y
 	var x := clampf(roundf((size.x - INFO_FLOAT_W) / 2.0), 8.0,
 			maxf(8.0, size.x - INFO_FLOAT_W - 8.0))
-	_info_float.position = Vector2(x, roundf(hand_top - h - 6.0))
+	var y := roundf(hand_top - h - 6.0)
+	var zone_bottom := _play_zone.global_position.y - global_position.y + _play_zone.size.y
+	_info_float.position = Vector2(x, maxf(y, zone_bottom + 4.0))
 
 
 ## 回合横幅铺满整块界面：桌布只占中间一块，「屏幕正中」的大字必须挂在根控件上，
@@ -1168,45 +1170,65 @@ func _build_table_area() -> Control:
 	_surface.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wrap.add_child(_surface)
 
-	## 牌堆与弃牌堆贴在桌布左下角：离手牌区近，又不压住中央的出牌展示区。
 	_deck_pile = CardPile.new()
 	_deck_pile.name = "DeckPile"
 	_discard_pile = CardPile.new()
 	_discard_pile.name = "DiscardPile"
-	## 弃牌堆要把堆顶画成一张能读出来的牌，先放大再排锚位。
 	_discard_pile.make_face_up()
-	_anchor_bottom_left(_deck_pile, 14.0)
-	_anchor_bottom_left(_discard_pile, 14.0 + _deck_pile.custom_minimum_size.x + 16.0)
-	wrap.add_child(_deck_pile)
-	wrap.add_child(_discard_pile)
+	_add_center_slot(wrap, _deck_pile, Vector2(-CardPile.FACE_SIZE.x - PILE_GAP / 2, -CardPile.FACE_SIZE.y))
+	_add_center_slot(wrap, _discard_pile, Vector2(PILE_GAP / 2, -CardPile.FACE_SIZE.y))
+
+	_play_zone = Panel.new()
+	_play_zone.name = "PlayZone"
+	_play_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_zone_idle.bg_color = Color("#96969659")
+	_zone_idle.border_color = Color("#484848")
+	_zone_active.bg_color = Color("#ffda395e")
+	_zone_active.border_color = Color("#ffdc39")
+	for style in [_zone_idle, _zone_active]:
+		style.set_border_width_all(3)
+		style.set_corner_radius_all(6)
+	_play_zone.add_theme_stylebox_override("panel", _zone_idle)
+	_add_center_slot(wrap, _play_zone, Vector2(-CardPile.FACE_SIZE.x / 2, PILE_GAP))
 	return wrap
 
 
-## 把控件钉在父控件左下角，横向偏移 x，四周留 10px。
-## TableArea 不是容器，锚点就是它唯一的定位手段。
-func _anchor_bottom_left(node: Control, x: float) -> void:
-	node.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	node.offset_left = x
-	node.offset_right = x + node.custom_minimum_size.x
-	node.offset_bottom = -10.0
-	node.offset_top = -10.0 - node.custom_minimum_size.y
+## 桌布四边等距，锚在中心可让牌面下沿始终贴住屏幕水平中线。
+func _add_center_slot(wrap: Control, slot: Control, offset: Vector2) -> void:
+	wrap.add_child(slot)
+	slot.set_anchors_preset(Control.PRESET_CENTER)
+	slot.size = CardPile.FACE_SIZE
+	slot.position = wrap.size / 2.0 + offset
 
 
-## 出牌展示区跟随桌面尺寸：水平居中、贴顶。
+## 只给可直接打出或合法响应的选牌亮灯。可拿去弃置、送人不等于能打出。
+func _can_play_selection(state: Dictionary) -> bool:
+	if spectating or _net_down or _is_paused() or _hand_pick_need > 0 or _skill_aim != "":
+		return false
+	if _response_kind() != "":
+		return _response_pick >= 0 and _pending_waits_for_me(engine.pending_action) and _response_card_ok(_response_pick)
+	if selected_card_id < 0 or not _is_my_play_turn(state) or _has_blocking_pending(state):
+		return false
+	var card := _find_card(selected_card_id)
+	return not card.is_empty() and _can_play_now(card, engine.players[player_id], engine.foes_of(player_id))
+
+
+func _update_play_zone(state: Dictionary) -> void:
+	var style := _zone_active if _can_play_selection(state) else _zone_idle
+	if _play_zone.get_theme_stylebox("panel") != style:
+		_play_zone.add_theme_stylebox_override("panel", style)
+
+
+## 待结算牌和短提示留在牌堆右边，不遮住牌面、判定条和出牌区。
 func _sync_fx_area() -> void:
 	if _fx == null or _surface == null:
 		return
-	## 先把座位环量出来：展示区的高度是从环内部剩下的那点空间里算的。
 	_layout_seat_badges()
-	var tl := _fx_local(_surface.global_position)
-	var br := _fx_local(_surface.global_position + _surface.size)
-	var width := clampf((br.x - tl.x) * 0.42, 220.0, 320.0)
-	## 出牌展示区挪到桌布正中：上沿那一圈现在归座位牌用。
-	## 对家两张牌挂在环上 0.866 个短半轴的位置（它们最靠近中央），真人牌位在正下方
-	## 占满一个短半轴，两头各让出半张牌高，中间这段才是展示区能占的地盘。
-	var room := (_seat_ry * 1.866 - _seat_bh) if _seat_ry > 0.0 else 150.0
-	var height := clampf(room, 64.0, 150.0)
-	_fx.place_plaques((tl.x + br.x) / 2.0, (tl.y + br.y) / 2.0 - height * 0.5, width, height)
+	var center: Vector2 = _fx_dir._table_center()
+	var width := _pending_width()
+	_fx.place_plaques(center.x + CardPile.FACE_SIZE.x + 24 + width / 2, center.y - 75, width)
+	if engine != null:
+		_sync_pending_cards(engine.get_game_state(player_id))
 	## 窗口一改尺寸，浮层和手牌区的相对位置就偏了，跟着重摆一次。
 	_place_card_float()
 
@@ -1457,6 +1479,7 @@ func _refresh() -> void:
 	_update_log(state)
 	_record_replay_step(state)
 	_update_response_panel(state)
+	_update_play_zone(state)
 	## 放在最后：座位行这时已经重建完，框才量得准。
 	_paint_target_marks(state)
 	_update_pause_overlay()
@@ -1570,15 +1593,18 @@ func _top_discard_card(state: Dictionary) -> Dictionary:
 	return {}
 
 
-## 把引擎的未结算牌同步到桌面中央特效层；结算完的牌由特效层演飞回弃牌堆。
+func _pending_width() -> float:
+	return clampf(_table_area.size.x * 0.15, float(CardView.W), 260.0)
+
+
+## 把引擎的未结算牌同步到牌堆右侧；结算完的牌由特效层演飞回弃牌堆。
 func _sync_pending_cards(state: Dictionary) -> void:
 	if _fx == null:
 		return
 	var records := _as_array(state.get("resolving_cards"))
 	var center: Vector2 = _fx_dir._table_center()
-	var width := 420.0
-	if _surface != null:
-		width = clampf(_surface.size.x * 0.46, 260.0, 560.0)
+	var width := _pending_width()
+	center.x += CardPile.FACE_SIZE.x + 24 + width / 2
 	var dst: Vector2 = center
 	if _discard_pile != null:
 		dst = _fx_dir._pile_center(_discard_pile)
@@ -1746,8 +1772,10 @@ func _update_seat_badges(state: Dictionary) -> void:
 			_table_area.add_child(badge)
 		badge.setup(info, _seat_relation(pid), _distance_text(state, pid))
 		badge.tooltip_text = _seat_tooltip(info, state)
-		_upsert_strip(_seat_equip, pid, "Equip_" + pid,
-				_equipped_cards(info), "装备", "装备")
+		## 本人装备已在左侧人物栏显示，其他座位保留装备条。
+		if pid != player_id:
+			_upsert_strip(_seat_equip, pid, "Equip_" + pid,
+					_equipped_cards(info), "装备", "装备")
 		_upsert_strip(_seat_judge, pid, "Judge_" + pid,
 				_as_array(info.get("judge_area", [])), "锦囊", "判定")
 
@@ -1759,7 +1787,7 @@ func _update_seat_badges(state: Dictionary) -> void:
 		_seat_badges.erase(key)
 	for strips in [_seat_equip, _seat_judge]:
 		for key2 in strips.keys():
-			if seen.has(key2):
+			if seen.has(key2) and not (key2 == player_id and strips == _seat_equip):
 				continue
 			(strips[key2] as Control).queue_free()
 			strips.erase(key2)
@@ -1921,8 +1949,6 @@ func _layout_seat_badges() -> void:
 	## 被推进来的那几家跟邻座挤成同一排，而下面收牌宽量的是理想间距，那种叠法量不到。
 	rx = minf(rx, (area.x - bw) * 0.5 - 2.0 - STRIP_ROOM)
 	ry = minf(ry, (area.y - bh) * 0.5 - 2.0 - STRIP_ROOM)
-	_seat_ry = ry
-	_seat_bh = bh
 
 	var others: Array[String] = []
 	for key in _seat_badges.keys():
@@ -2010,6 +2036,12 @@ func _layout_strips(table_center: Vector2, bw: float, bh: float) -> void:
 		var pid := str(key)
 		var badge := _seat_badges[key] as SeatBadge
 		if badge == null:
+			continue
+		if pid == player_id:
+			var judge := _seat_judge.get(pid) as MiniStrip
+			if judge != null:
+				judge.position = _deck_pile.position + Vector2(-PILE_GAP - judge.size.x,
+						(CardPile.FACE_SIZE.y - judge.size.y) / 2.0)
 			continue
 		var at := badge.position + Vector2(bw, bh) / 2.0
 		var d := at - table_center
@@ -2701,17 +2733,6 @@ func _layout_hand() -> void:
 		step = minf(step, maxf(fit, card_w * 0.62))
 	var row_w := step * float(n - 1) + card_w
 	var start := maxf(0.0, (avail - row_w) / 2.0)
-	## 左下角是牌堆/弃牌堆：牌一多、牌又变大后，整排会压到牌堆上。
-	## 居中排不下时把整排往右让出一块牌堆宽度，空间不够就再收一点间距。
-	var pile_reserve := 132.0
-	if start < pile_reserve and avail > pile_reserve + card_w:
-		start = pile_reserve
-		if start + row_w > avail and n > 1:
-			var fit2 := maxf((avail - start - card_w) / float(n - 1), card_w * 0.55)
-			step = minf(step, fit2)
-			row_w = step * float(n - 1) + card_w
-		if start + row_w > avail:
-			start = maxf(0.0, (avail - row_w) / 2.0)
 	var mid := float(n - 1) * 0.5
 	## 扇面角度：外牌最多 ±16°；牌越多扇面越开，单张时是平的。
 	var max_tilt := deg_to_rad(clampf(3.4 * float(n - 1), 0.0, 16.0))
