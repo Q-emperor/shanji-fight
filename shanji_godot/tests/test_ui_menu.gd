@@ -344,35 +344,35 @@ func _check_codex_pages(menu: Node) -> void:
 	hub.call("force_hover", -1)
 	hub.call("_process", 1.0)
 
-	## 角色图鉴：头像格子，点开全息立绘详情
+	## 角色图鉴：左列表 + 右详情（与选将详情同款的分栏）
 	(cards[0] as Node).emit_signal("chosen")
 	await process_frame
 	_eq("点角色图鉴进角色页", String(menu.get("_page_kind")), "heroes")
 	page = menu.get("_page") as Control
-	var grid := page.find_child("CodexGrid", true, false) if page != null else null
-	if grid == null:
-		_fails.append("角色图鉴页没有头像网格 CodexGrid")
+	var hero_list := page.find_child("CodexHeroList", true, false) if page != null else null
+	var hero_detail_panel := page.find_child("CodexHeroDetailPanel", true, false) if page != null else null
+	if hero_list == null:
+		_fails.append("角色图鉴页没有左侧列表 CodexHeroList")
 	else:
-		_eq("角色图鉴头像数=全部武将", grid.get_child_count(), HeroData.hero_names().size())
-		var first_btn := grid.get_child(0) as Button
-		_eq("头像格是按钮", first_btn != null, true)
+		_eq("角色图鉴列表行数=全部武将", hero_list.get_child_count(), HeroData.hero_names().size())
+		_eq("角色图鉴有右侧详情面板", hero_detail_panel != null, true)
+		var first_btn := hero_list.get_child(0) as Button
+		_eq("列表行是按钮", first_btn != null, true)
 		if first_btn != null:
-			_eq("头像格有头像控件",
+			_eq("列表行有头像控件",
 					first_btn.find_children("*", "HeroPortrait", true, false).size() >= 1, true)
-			_eq("头像格有名称文字",
+			_eq("列表行有名称文字",
 					first_btn.find_children("*", "Label", true, false).size() >= 1, true)
-			first_btn.pressed.emit()
-			await process_frame
-			var detail := menu.get("_detail_overlay") as Node
-			if detail == null:
-				_fails.append("点头像没弹出武将详情")
-			else:
-				_eq("图鉴详情不允许直接选将", bool(detail.get("allow_pick")), false)
-				var holo := detail.get("_card") as Node
-				_eq("详情里是全息卡", holo != null and String(holo.get_script().resource_path).ends_with("holo_card.gd"), true)
-				_eq("详情卡角色匹配", String(holo.get("hero_name")) == String(first_btn.get_meta("hero", "")), true)
-				detail.call("close")
+			_eq("列表第一行默认选中", String(menu.get("_codex_hero_name_lbl").text) == String(first_btn.get_meta("hero", "")), true)
+			var second_btn := hero_list.get_child(1) as Button if hero_list.get_child_count() > 1 else null
+			if second_btn != null:
+				second_btn.pressed.emit()
 				await process_frame
+				var holo := menu.get("_codex_hero_card") as Node
+				_eq("点列表行不弹浮层", menu.get("_detail_overlay"), null)
+				_eq("右侧全息卡切到所选武将", String(holo.get("hero_name")) == String(second_btn.get_meta("hero", "")), true)
+				_eq("右侧详情名称同步", String(menu.get("_codex_hero_name_lbl").text) == String(second_btn.get_meta("hero", "")), true)
+				_eq("右侧有技能说明", (menu.get("_codex_hero_skills_box") as Node).get_child_count() >= 1, true)
 	## ESC 从角色图鉴回图鉴入口，再 ESC 回大厅
 	menu.call("_on_page_back")
 	await process_frame
@@ -381,7 +381,7 @@ func _check_codex_pages(menu: Node) -> void:
 	await process_frame
 	_eq("图鉴入口返回大厅", String(menu.get("_page_kind")), "")
 
-	## 牌意一览
+	## 牌意一览第一层：基本牌/锦囊牌/装备牌三张牌
 	menu.call("_open_codex_hub")
 	await process_frame
 	page = menu.get("_page") as Control
@@ -389,21 +389,60 @@ func _check_codex_pages(menu: Node) -> void:
 	cards = hub.call("cards")
 	(cards[1] as Node).emit_signal("chosen")
 	await process_frame
-	_eq("点牌意一览进牌意页", String(menu.get("_page_kind")), "cards")
-	var codex := (menu.get("_page") as Control).find_child("PageCardCodex", true, false)
-	_eq("牌意页嵌的是 CardCodex", codex != null, true)
-	if codex != null:
-		_eq("牌意面板设为嵌入态", codex.embedded, true)
+	_eq("点牌意一览进牌类入口", String(menu.get("_page_kind")), "card_types")
+	page = menu.get("_page") as Control
+	var type_hub := page.find_child("CardTypeHub", true, false) as Node
+	if type_hub == null:
+		_fails.append("牌类入口没有 CardTypeHub")
+	else:
+		var type_cards: Array = type_hub.call("cards")
+		_eq("牌类入口三张牌", type_cards.size(), 3)
+		var type_titles: Array = []
+		for c in type_cards:
+			type_titles.append(String((c as Node).get("title")))
+		_eq("牌类入口分为基本牌/锦囊牌/装备牌", type_titles, ["基本牌", "锦囊牌", "装备牌"])
+		_eq("牌类入口沿用类型配色", [String(type_cards[0].get("card_type")), String(type_cards[1].get("card_type")),
+				String(type_cards[2].get("card_type"))], ["基本", "锦囊", "装备"])
+		_eq("牌类入口角标为基/锦/装", [String(type_cards[0].get("badge_text")), String(type_cards[1].get("badge_text")),
+				String(type_cards[2].get("badge_text"))], ["基", "锦", "装"])
 		await process_frame
-		_eq("牌意一览展示牌的图片", codex.find_children("*", "CardView", true, false).size() >= 1, true)
-		_eq("牌意页不再有看明白了按钮", _find_button_with_text(codex, "看明白了"), null)
-		var scroll := codex.find_child("CardScroll", true, false) as ScrollContainer
-		_eq("牌意滚动区存在", scroll != null, true)
-		if scroll != null:
-			_eq("牌意滚动区向下撑满", scroll.size_flags_vertical == Control.SIZE_EXPAND_FILL, true)
+		await process_frame
+		_eq("牌类入口也是扇形排布", (type_cards[0] as Control).rotation < -0.05 and (type_cards[2] as Control).rotation > 0.05, true)
+		(type_cards[0] as Node).emit_signal("chosen")
+		await process_frame
+		_eq("点基本牌进牌义内页", String(menu.get("_page_kind")), "cards")
+		page = menu.get("_page") as Control
+		var card_list := page.find_child("CardCodexList", true, false) if page != null else null
+		var card_preview := page.find_child("CodexCardPreview", true, false) if page != null else null
+		var card_detail_panel := page.find_child("CardCodexDetailPanel", true, false) if page != null else null
+		if card_list == null:
+			_fails.append("牌义内页没有左侧列表 CardCodexList")
+		else:
+			_eq("基本牌列表非空", card_list.get_child_count() >= 1, true)
+			_eq("牌义内页右侧有详情面板", card_detail_panel != null, true)
+			_eq("牌义内页有牌面预览", card_preview != null and String(card_preview.get_script().resource_path).ends_with("card_view.gd"), true)
+			_eq("牌义内页不再有看明白了按钮", _find_button_with_text(page, "看明白了"), null)
+			var first_row := card_list.get_child(0) as Button
+			if first_row != null:
+				var rows: Dictionary = menu.get("_codex_card_rows")
+				var selected_name := String(first_row.get_meta("card", ""))
+				_eq("默认选中第一张牌", String(menu.get("_codex_card_preview").get("card").get("name", "")) == selected_name, true)
+				for row_key in rows.keys():
+					if String(row_key) != selected_name:
+						(rows[row_key] as Button).pressed.emit()
+						await process_frame
+						_eq("点牌义列表行切换右侧预览",
+								String(menu.get("_codex_card_preview").get("card").get("name", "")) == String(row_key), true)
+						_eq("点牌义列表行切换标题",
+								String(menu.get("_codex_card_title_lbl").text) == CardData.titled(String(row_key)), true)
+						_eq("右侧规则说明非空", String(menu.get("_codex_card_desc_lbl").text) != "", true)
+						break
+		menu.call("_on_page_back")
+		await process_frame
+		_eq("牌义内页返回牌类入口", String(menu.get("_page_kind")), "card_types")
 	menu.call("_on_page_back")
 	await process_frame
-	_eq("牌意页返回图鉴入口", String(menu.get("_page_kind")), "codex")
+	_eq("牌类入口返回图鉴入口", String(menu.get("_page_kind")), "codex")
 	menu.call("_on_page_back")
 
 	## 事件

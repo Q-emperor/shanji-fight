@@ -1,9 +1,9 @@
 extends Control
 class_name CodexFlashCard
 
-## 图鉴入口的一张闪光牌：牌面沿用对局手牌的画法（纸面渐变 + 类型色边框 +
-## 右上角角标 + 左上/右下装饰），中心是线框图标，牌下方写名称；
-## 外圈蓝白辉光呼吸，牌面有一道斜向扫光。
+## 图鉴入口的一张牌：牌面沿用对局手牌的画法（纸面渐变 + 类型色边框 +
+## 右上角角标 + 左上/右下装饰），中心是线框图标，牌下方写名称。
+## 牌面不再做外圈辉光/扫光等闪光特效，保持干净的纸面。
 ## 扇形排布与悬停抬起/放大由父节点 CodexHub 统一驱动（整张 Control 的
 ## position / rotation / scale），这里只负责牌面绘制与点击信号。
 
@@ -26,7 +26,6 @@ var card_type := "基本"
 var badge_text := ""
 
 var _hovered := false
-var _t := 0.0
 var _press := 0.0
 var _icon: LobbyIcon
 
@@ -66,7 +65,7 @@ func _ready() -> void:
 	_icon.size = Vector2(ICON_SIZE, ICON_SIZE)
 	_icon.setup(icon_kind, (th["accent"] as Color).darkened(0.05))
 	add_child(_icon)
-	set_process(true)
+	set_process(false)
 
 
 func _icon_origin() -> Vector2:
@@ -74,7 +73,7 @@ func _icon_origin() -> Vector2:
 			(CARD_H - ICON_SIZE) * 0.5)
 
 
-## 父节点（扇形排布）用它通知悬停状态，驱动辉光强度与扫光亮片。
+## 父节点（扇形排布）用它通知悬停状态，驱动悬停描边。
 func set_hovered(value: bool) -> void:
 	if _hovered != value:
 		_hovered = value
@@ -86,13 +85,16 @@ func _handle_gui_input(event: InputEvent) -> void:
 			and event.button_index == MOUSE_BUTTON_LEFT:
 		Sfx.play("keypress")
 		_press = 1.0
+		set_process(true)
 		chosen.emit()
 		accept_event()
 
 
 func _process(delta: float) -> void:
-	_t += delta
 	_press = maxf(0.0, _press - delta * 5.0)
+	if _press <= 0.0:
+		_press = 0.0
+		set_process(false)
 	queue_redraw()
 
 
@@ -104,13 +106,6 @@ func _draw() -> void:
 	var paper_bottom: Color = paper["bottom"]
 	var border: Color = paper["border"]
 	var accent: Color = paper["accent"]
-	var glow := GameTheme.FX_GLOW
-	var breath := 0.55 + 0.45 * sin(_t * 2.1)
-
-	## 外圈蓝白辉光：呼吸 + 悬停增强
-	var glow_a := (0.38 + 0.22 * breath) * (1.25 if _hovered else 1.0)
-	GameTheme.stroke_round_rect(self, rect.grow(5.0), RADIUS + 5.0, Color(glow, 0.30 * glow_a), 2.5)
-	GameTheme.stroke_round_rect(self, rect.grow(9.0), RADIUS + 9.0, Color(glow, 0.14 * glow_a), 3.0)
 
 	## 纸面：竖向渐变逐行铺（与手牌一致）
 	GameTheme.fill_round_rect(self, rect, RADIUS, paper_bottom)
@@ -135,29 +130,12 @@ func _draw() -> void:
 	draw_string(font, badge.position + Vector2((24.0 - bw) * 0.5, 17.0), badge_str,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.96))
 
-	## 中心柔光圆
-	var center := origin + Vector2(CARD_W * 0.5, CARD_H * 0.5)
-	draw_circle(center, 66.0, Color(glow, 0.08 + 0.05 * breath))
-
-	## 斜向扫光：一条淡白斜带从左到右循环扫过，遇到悬停更亮
-	var sweep := fposmod(_t * 0.55, 1.0)
-	var band_x := lerpf(-CARD_W * 0.6, CARD_W * 1.6, sweep)
-	var half := 28.0
-	var cols := PackedColorArray([
-		Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.16 if _hovered else 0.10),
-		Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.0)])
-	draw_polygon(PackedVector2Array([
-		origin + Vector2(band_x - half, 0), origin + Vector2(band_x, 0),
-		origin + Vector2(band_x - half + 76.0, CARD_H),
-		origin + Vector2(band_x - half * 2.0 + 76.0, CARD_H)]),
-		cols)
-
 	## 类型色边框 + 内白描线（手牌同款）
 	GameTheme.stroke_round_rect(self, rect.grow(-1.5), RADIUS - 1.5, border, 2.2)
 	GameTheme.stroke_round_rect(self, rect.grow(-5.0), RADIUS - 4.5, Color(1, 1, 1, 0.42), 1.0)
 	if _hovered:
 		GameTheme.stroke_round_rect(self, rect.grow(1.5), RADIUS + 1.5,
-				Color(glow.lightened(0.3), 0.85), 2.0)
+				Color((accent as Color).lightened(0.35), 0.9), 2.0)
 	if _press > 0.01:
 		GameTheme.fill_round_rect(self, rect, RADIUS, Color(1, 1, 1, 0.12 * _press))
 

@@ -46,6 +46,13 @@ const MODE_ALIASES := {"2v2": "team_open", "2": "team_open", "team": "team_open"
 
 const HERO_ORDER := {"神": 0, "星": 1, "友": 2, "蜀": 3, "魏": 4, "吴": 5}
 
+## 牌意一览第一层的三个入口（复用 CodexHub 的三牌扇面）。
+const CARD_KIND_INFO := {
+	"basic": {"title": "基本牌", "en": "BASIC", "icon": "basic", "badge": "基", "type": "基本"},
+	"stratagem": {"title": "锦囊牌", "en": "STRATAGEM", "icon": "stratagem", "badge": "锦", "type": "锦囊"},
+	"equipment": {"title": "装备牌", "en": "EQUIPMENT", "icon": "equipment", "badge": "装", "type": "装备"},
+}
+
 ## 参考界面的配色
 const TEXT := Color("#e9eef5")
 const TEXT_DIM := Color("#8a99a9")
@@ -107,6 +114,18 @@ var _single_mode_desc: Label
 var _codex_buttons: Dictionary = {}
 var _codex_detail: VBoxContainer
 var _profile_box: VBoxContainer
+var _codex_hero_card: HoloCard
+var _codex_hero_name_lbl: Label
+var _codex_hero_meta_lbl: Label
+var _codex_hero_quote_lbl: Label
+var _codex_hero_skills_box: VBoxContainer
+var _codex_card_entries: Dictionary = {}
+var _codex_card_rows: Dictionary = {}
+var _codex_card_group := ""
+var _codex_card_preview: CardView
+var _codex_card_title_lbl: Label
+var _codex_card_meta_lbl: Label
+var _codex_card_desc_lbl: Label
 
 var _gallery: Array = []
 
@@ -522,15 +541,11 @@ func _menu_row(kind: String, title: String, en: String, on_press: Callable, node
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.custom_minimum_size = Vector2(0, 88)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	## 菜单项只保留悬停/按下时的放大反馈，不再铺一层白色底板。
 	var empty := StyleBoxEmpty.new()
-	var hover := StyleBoxFlat.new()
-	hover.bg_color = Color(1, 1, 1, 0.045)
-	hover.content_margin_left = 0
-	var pressed := StyleBoxFlat.new()
-	pressed.bg_color = Color(1, 1, 1, 0.09)
 	btn.add_theme_stylebox_override("normal", empty)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("hover", empty)
+	btn.add_theme_stylebox_override("pressed", empty)
 	GameTheme.attach_click_fx(btn)
 	btn.pressed.connect(func():
 		Sfx.play("keypress")
@@ -752,6 +767,18 @@ func _clear_page() -> void:
 	_codex_buttons.clear()
 	_codex_detail = null
 	_profile_box = null
+	_codex_hero_card = null
+	_codex_hero_name_lbl = null
+	_codex_hero_meta_lbl = null
+	_codex_hero_quote_lbl = null
+	_codex_hero_skills_box = null
+	_codex_card_entries.clear()
+	_codex_card_rows.clear()
+	_codex_card_group = ""
+	_codex_card_preview = null
+	_codex_card_title_lbl = null
+	_codex_card_meta_lbl = null
+	_codex_card_desc_lbl = null
 	_bot_dropdown = null
 	_page_kind = ""
 	_page_back = Callable()
@@ -995,7 +1022,7 @@ func _refresh_mode_boxes() -> void:
 		_single_mode_desc.text = _mode_hint_text()
 
 
-## 图鉴入口页：三张闪光牌（角色图鉴 / 牌意一览 / 事件）。
+## 图鉴入口页：三张牌面（角色图鉴 / 牌意一览 / 事件），牌面不做闪光特效。
 func _open_codex_hub() -> void:
 	var body := _make_page("codex", "图鉴", "CODEX", "大厅", _close_page)
 	var hub := CodexHub.new()
@@ -1009,77 +1036,489 @@ func _on_codex_chosen(kind: String) -> void:
 		"heroes":
 			_open_heroes_page(true)
 		"cards":
-			_open_cards_page()
+			_open_card_type_hub()
 		"events":
 			_open_events_page(true)
 
 
-## 角色图鉴：一格格正方形头像（头部附近裁切），点开看全息立绘 + 详细信息。
+## 图鉴 / 牌义分栏的通用外框：左列列表 + 右列详情。
+func _codex_split_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = "CodexSplitRow"
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 18)
+	return row
+
+
+func _codex_list_scroll(list_name: String) -> Array:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(400, 0)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_left", 10)
+	margin.add_theme_constant_override("margin_right", 10)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 8)
+	scroll.add_child(margin)
+	var list := VBoxContainer.new()
+	list.name = list_name
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 10)
+	margin.add_child(list)
+	return [scroll, list]
+
+
+func _codex_panel() -> StyleBoxFlat:
+	var box := _flat_box(Color(0.035, 0.06, 0.095, 0.86),
+			Color(0.62, 0.74, 0.84, 0.22), 1, 6)
+	box.content_margin_left = 16
+	box.content_margin_right = 16
+	box.content_margin_top = 14
+	box.content_margin_bottom = 14
+	return box
+
+
+## 列表行样式：普通 / 悬停 / 选中，与选将横条一致。
+func _codex_row_style(btn: Button, accent: Color, chosen: bool) -> void:
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = GameTheme.CARD_BG
+	normal.border_color = Color(0.32, 0.32, 0.44)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(6)
+	normal.content_margin_left = 0
+	normal.content_margin_right = 0
+	normal.content_margin_top = 0
+	normal.content_margin_bottom = 0
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = GameTheme.PANEL
+	hover.border_color = accent.lightened(0.25)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = GameTheme.PANEL
+	pressed.border_color = GameTheme.GOLD
+	pressed.set_border_width_all(2)
+	var active := normal.duplicate() as StyleBoxFlat
+	active.bg_color = GameTheme.PANEL
+	active.border_color = GameTheme.GOLD
+	active.set_border_width_all(2)
+	btn.add_theme_stylebox_override("normal", active if chosen else normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var nm := btn.get_meta("name_label", null) as Label
+	if nm != null:
+		nm.add_theme_color_override("font_color",
+				GameTheme.GOLD if chosen else accent.lightened(0.42))
+
+
+func _codex_row_art(hero_name: String, px: float) -> Control:
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(px, px)
+	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var art := HeroPortrait.try_make(hero_name, px, px, PlayerAvatar.HERO_FOCUS)
+	if art != null:
+		holder.add_child(art)
+	else:
+		var empty := ColorRect.new()
+		empty.color = Color(0.18, 0.16, 0.14)
+		empty.set_anchors_preset(Control.PRESET_FULL_RECT)
+		empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(empty)
+	return holder
+
+
+## 角色图鉴：左侧长方形列表，右侧全息立绘 + 详细信息（与选将详情同款）。
 func _open_heroes_page(from_hub := true) -> void:
 	var body := _make_page("heroes", "角色图鉴", "PERSONNEL",
 			"图鉴" if from_hub else "大厅",
 			_open_codex_hub if from_hub else _close_page)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(scroll)
-	var grid := GridContainer.new()
-	grid.name = "CodexGrid"
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.columns = 8
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 14)
-	scroll.add_child(grid)
+	var row := _codex_split_row()
+	body.add_child(row)
+
+	var parts := _codex_list_scroll("CodexHeroList")
+	var scroll: ScrollContainer = parts[0]
+	var list: VBoxContainer = parts[1]
+	row.add_child(scroll)
 	for hero in _gallery:
-		var tile := _codex_hero_tile(String(hero))
-		grid.add_child(tile)
-		_codex_buttons[String(hero)] = tile
+		var hero_name := String(hero)
+		var btn := _codex_hero_row(hero_name)
+		list.add_child(btn)
+		_codex_buttons[hero_name] = btn
+
+	var panel := PanelContainer.new()
+	panel.name = "CodexHeroDetailPanel"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", _codex_panel())
+	row.add_child(panel)
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 16)
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(hbox)
+
+	_codex_hero_card = HoloCard.new()
+	_codex_hero_card.name = "CodexHeroHolo"
+	_codex_hero_card.custom_minimum_size = Vector2(330, 0)
+	_codex_hero_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_codex_hero_card.fixed_card_h = 400.0
+	hbox.add_child(_codex_hero_card)
+
+	var info := VBoxContainer.new()
+	info.name = "CodexHeroInfo"
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 6)
+	hbox.add_child(info)
+
+	_codex_hero_name_lbl = GameTheme.label("", 30, GameTheme.GOLD)
+	_codex_hero_name_lbl.name = "CodexHeroName"
+	_codex_hero_name_lbl.clip_text = true
+	_codex_hero_name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	info.add_child(_codex_hero_name_lbl)
+	_codex_hero_meta_lbl = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_codex_hero_meta_lbl.name = "CodexHeroMeta"
+	info.add_child(_codex_hero_meta_lbl)
+	_codex_hero_quote_lbl = GameTheme.label("", 14, Color(0.80, 0.86, 0.92, 0.9))
+	_codex_hero_quote_lbl.name = "CodexHeroQuote"
+	_codex_hero_quote_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_child(_codex_hero_quote_lbl)
+
+	var skills_scroll := ScrollContainer.new()
+	skills_scroll.name = "CodexHeroSkillsScroll"
+	skills_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	skills_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	skills_scroll.custom_minimum_size = Vector2(0, 260)
+	skills_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	info.add_child(skills_scroll)
+	_codex_hero_skills_box = VBoxContainer.new()
+	_codex_hero_skills_box.name = "CodexHeroSkills"
+	_codex_hero_skills_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_codex_hero_skills_box.add_theme_constant_override("separation", 10)
+	skills_scroll.add_child(_codex_hero_skills_box)
+
+	var default_hero := String(_gallery[0]) if not _gallery.is_empty() else ""
+	if default_hero != "":
+		_select_codex_hero(default_hero)
 
 
-func _codex_hero_tile(hero_name: String) -> Button:
+func _codex_hero_row(hero_name: String) -> Button:
 	var data := HeroData.get_hero(hero_name)
 	var kingdom := String(data.get("kingdom", ""))
 	var kcol: Color = GameTheme.KINGDOM_COLOR.get(kingdom, GameTheme.TEXT_DIM)
 	var btn := GameTheme.make_button("", GameTheme.CARD_BG, GameTheme.FONT_SIZE_BODY, 6)
-	btn.name = "CodexHeroTile"
+	btn.name = "CodexHeroRow"
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(132, 182)
-	btn.tooltip_text = "%s · %s" % [kingdom, hero_name]
+	btn.custom_minimum_size = Vector2(0, 92)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.focus_mode = Control.FOCUS_NONE
 	btn.set_meta("hero", hero_name)
-	GameTheme.attach_click_fx(btn)
-	btn.pressed.connect(func():
-		Sfx.play("keypress")
-		_open_hero_detail(hero_name))
+	btn.set_meta("accent", kcol)
+	btn.pressed.connect(func(): _select_codex_hero(hero_name))
+
+	var row := HBoxContainer.new()
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 10.0
+	row.offset_right = -14.0
+	row.offset_top = 8.0
+	row.offset_bottom = -8.0
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(row)
+	row.add_child(_codex_row_art(hero_name, 70.0))
+
 	var col := VBoxContainer.new()
-	col.set_anchors_preset(Control.PRESET_FULL_RECT)
-	col.offset_left = 8.0
-	col.offset_right = 8.0
-	col.offset_top = 8.0
-	col.offset_bottom = 6.0
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_theme_constant_override("separation", 4)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	btn.add_child(col)
-	var art := HeroPortrait.try_make(hero_name, 116.0, 116.0, PlayerAvatar.HERO_FOCUS)
-	if art != null:
-		art.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		col.add_child(art)
-	var nm := GameTheme.label(hero_name, 15, kcol.lightened(0.42))
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(col)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(top)
+	var nm := GameTheme.label(hero_name, 19, kcol.lightened(0.42))
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm.clip_text = true
 	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(nm)
+	top.add_child(nm)
+	btn.set_meta("name_label", nm)
 	var hp_txt := _hp_text(data)
 	var done_txt := "" if HeroData.is_implemented(hero_name) else " · 未完成"
 	var meta := GameTheme.label("%s · 体力 %s%s" % [kingdom, hp_txt, done_txt],
-			11, GameTheme.TEXT_DIM)
-	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	meta.clip_text = true
-	meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			12, GameTheme.TEXT_DIM)
+	meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(meta)
+	top.add_child(meta)
+	_codex_row_style(btn, kcol, false)
 	return btn
+
+
+func _select_codex_hero(hero_name: String) -> void:
+	if not _codex_buttons.has(hero_name):
+		return
+	for key in _codex_buttons.keys():
+		var btn := _codex_buttons[key] as Button
+		if btn == null:
+			continue
+		var accent: Color = btn.get_meta("accent", GameTheme.TEXT_DIM)
+		_codex_row_style(btn, accent, String(key) == hero_name)
+	var data := HeroData.get_hero(hero_name)
+	var kingdom := String(data.get("kingdom", ""))
+	var hp_txt := _hp_text(data)
+	var done_txt := "" if HeroData.is_implemented(hero_name) else " · 未完成（暂不可上场）"
+	if _codex_hero_card != null:
+		_codex_hero_card.set_hero(hero_name)
+		_codex_hero_card.hero_name = hero_name
+	if _codex_hero_name_lbl != null:
+		_codex_hero_name_lbl.text = hero_name
+	if _codex_hero_meta_lbl != null:
+		_codex_hero_meta_lbl.text = "%s · 体力 %s%s" % [kingdom, hp_txt, done_txt]
+	if _codex_hero_quote_lbl != null:
+		var quote := String(data.get("title", ""))
+		_codex_hero_quote_lbl.text = "「%s」" % quote if quote != "" else ""
+		_codex_hero_quote_lbl.visible = quote != ""
+	if _codex_hero_skills_box != null:
+		for child in _codex_hero_skills_box.get_children():
+			_codex_hero_skills_box.remove_child(child)
+			child.queue_free()
+		var skills: Array = data.get("skills", [])
+		if skills.is_empty():
+			_codex_hero_skills_box.add_child(GameTheme.label(
+					"暂无技能说明。", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM))
+		for sk in skills:
+			var sd: Dictionary = sk
+			var kind_txt := "被动" if bool(sd.get("is_passive", false)) else "主动"
+			var sk_name := GameTheme.label("【%s】%s" % [String(sd.get("name", "")), kind_txt],
+					17, Color(0.56, 0.83, 0.91))
+			_codex_hero_skills_box.add_child(sk_name)
+			var sk_desc := GameTheme.label(String(sd.get("description", "")), 14, GameTheme.TEXT)
+			sk_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_codex_hero_skills_box.add_child(sk_desc)
+
+
+## 牌意一览第一层：基本牌 / 锦囊牌 / 装备牌，三张牌复用图鉴入口的牌面。
+func _open_card_type_hub() -> void:
+	var body := _make_page("card_types", "牌意一览", "CARD GUIDE", "图鉴", _open_codex_hub)
+	var hub := CodexHub.new()
+	hub.name = "CardTypeHub"
+	var entries: Array = []
+	for kind in ["basic", "stratagem", "equipment"]:
+		var info: Dictionary = CARD_KIND_INFO[kind]
+		entries.append({
+			"kind": kind,
+			"title": String(info["title"]),
+			"en": String(info["en"]),
+			"icon": String(info["icon"]),
+			"type": String(info["type"]),
+			"badge": String(info["badge"]),
+			"node": "CodexCard%s" % String(kind).capitalize(),
+		})
+	hub.entries_override = entries
+	body.add_child(hub)
+	hub.chosen.connect(_on_card_type_chosen)
+
+
+func _on_card_type_chosen(kind: String) -> void:
+	_open_card_list_page(kind)
+
+
+## 牌义内页：左侧该类型卡牌列表，右侧牌面预览 + 规则说明。
+func _open_card_list_page(kind: String) -> void:
+	var info: Dictionary = CARD_KIND_INFO.get(kind, CARD_KIND_INFO["basic"])
+	var title := String(info["title"])
+	var en := String(info["en"])
+	var body := _make_page("cards", title, en, "牌意一览", _open_card_type_hub)
+	_codex_card_group = title
+	_codex_card_entries.clear()
+	_codex_card_rows.clear()
+	_codex_card_preview = null
+	_codex_card_title_lbl = null
+	_codex_card_meta_lbl = null
+	_codex_card_desc_lbl = null
+
+	var row := _codex_split_row()
+	body.add_child(row)
+	var parts := _codex_list_scroll("CardCodexList")
+	var scroll: ScrollContainer = parts[0]
+	var list: VBoxContainer = parts[1]
+	row.add_child(scroll)
+	var entries := _codex_card_entries_for(title)
+	for entry in entries:
+		var card_name := String(entry["name"])
+		var btn := _codex_card_row(entry)
+		list.add_child(btn)
+		_codex_card_entries[card_name] = entry
+		_codex_card_rows[card_name] = btn
+
+	var panel := PanelContainer.new()
+	panel.name = "CardCodexDetailPanel"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", _codex_panel())
+	row.add_child(panel)
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 16)
+	panel.add_child(hbox)
+
+	var wrap := Control.new()
+	wrap.name = "CardPreviewWrap"
+	wrap.custom_minimum_size = Vector2(240, 320)
+	wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(wrap)
+	_codex_card_preview = CardView.new()
+	_codex_card_preview.name = "CodexCardPreview"
+	_codex_card_preview.focus_mode = Control.FOCUS_NONE
+	_codex_card_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_codex_card_preview.tooltip_text = ""
+	## CardView 绕中心缩放；补偿 pivot 偏移，让放大后的牌面从 wrap 左上 16,14 开始。
+	_codex_card_preview.position = Vector2(74.5, 96.5)
+	_codex_card_preview.scale = Vector2(2.3, 2.3)
+	wrap.add_child(_codex_card_preview)
+
+	var detail := VBoxContainer.new()
+	detail.name = "CodexCardInfo"
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail.add_theme_constant_override("separation", 8)
+	hbox.add_child(detail)
+	_codex_card_title_lbl = GameTheme.label("", 26, GameTheme.GOLD)
+	_codex_card_title_lbl.name = "CodexCardTitle"
+	_codex_card_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.add_child(_codex_card_title_lbl)
+	_codex_card_meta_lbl = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_codex_card_meta_lbl.name = "CodexCardMeta"
+	detail.add_child(_codex_card_meta_lbl)
+	_codex_card_desc_lbl = GameTheme.label("", 16, GameTheme.TEXT)
+	_codex_card_desc_lbl.name = "CodexCardDesc"
+	_codex_card_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.add_child(_codex_card_desc_lbl)
+
+	if not entries.is_empty():
+		_select_codex_card(String(entries[0]["name"]))
+	elif _codex_card_title_lbl != null:
+		_codex_card_title_lbl.text = "该类别暂无卡牌"
+
+
+func _codex_card_entries_for(group: String) -> Array:
+	var seen := {}
+	var out: Array = []
+	for card in CardData.create_deck():
+		var ctype := String(CardData.TYPE_CN.get(int(card.get("card_type", -1)), ""))
+		if ctype != group:
+			continue
+		var card_name := String(card.get("name", ""))
+		if seen.has(card_name):
+			seen[card_name]["count"] = int(seen[card_name]["count"]) + 1
+			continue
+		var entry := {"name": card_name, "count": 1, "sample": card}
+		seen[card_name] = entry
+		out.append(entry)
+	return out
+
+
+func _card_group_type(group: String) -> String:
+	for k in CARD_KIND_INFO:
+		if String(CARD_KIND_INFO[k]["title"]) == group:
+			return String(CARD_KIND_INFO[k]["type"])
+	return "基本"
+
+
+func _codex_card_row(entry: Dictionary) -> Button:
+	var card_name := String(entry["name"])
+	var group := _codex_card_group
+	var th: Dictionary = GameTheme.TYPE_THEME.get(_card_group_type(group), GameTheme.FALLBACK_THEME)
+	var accent: Color = th.get("accent", GameTheme.TEXT)
+	var btn := GameTheme.make_button("", GameTheme.CARD_BG, GameTheme.FONT_SIZE_BODY, 6)
+	btn.name = "CodexCardRow"
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(0, 92)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.set_meta("card", card_name)
+	btn.set_meta("accent", accent)
+	btn.pressed.connect(func(): _select_codex_card(card_name))
+
+	var row := HBoxContainer.new()
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 10.0
+	row.offset_right = -14.0
+	row.offset_top = 8.0
+	row.offset_bottom = -8.0
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(row)
+	var pv_wrap := Control.new()
+	pv_wrap.custom_minimum_size = Vector2(52, 72)
+	pv_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pv_wrap.clip_contents = true
+	pv_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(pv_wrap)
+	var pv := CardView.new()
+	pv.name = "CardRowPreview"
+	pv.focus_mode = Control.FOCUS_NONE
+	pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pv.tooltip_text = ""
+	pv.setup(entry["sample"], false, true)
+	## 绕中心缩放到 0.55，补偿 pivot 偏移使视觉牌面从 wrap 左上 1,1 开始。
+	pv.position = Vector2(-19.25, -27.58)
+	pv.scale = Vector2(0.55, 0.55)
+	pv_wrap.add_child(pv)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 4)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(col)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(top)
+	var nm := GameTheme.label(CardData.titled(card_name), 17, accent.lightened(0.42))
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.clip_text = true
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(nm)
+	btn.set_meta("name_label", nm)
+	var cnt := GameTheme.label("×%d" % int(entry["count"]), 12, GameTheme.TEXT_DIM)
+	cnt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(cnt)
+	_codex_row_style(btn, accent, false)
+	return btn
+
+
+func _select_codex_card(card_name: String) -> void:
+	if not _codex_card_entries.has(card_name):
+		return
+	for key in _codex_card_rows.keys():
+		var row := _codex_card_rows[key] as Button
+		if row == null:
+			continue
+		var accent: Color = row.get_meta("accent", GameTheme.TEXT)
+		_codex_row_style(row, accent, String(key) == card_name)
+	var entry: Dictionary = _codex_card_entries[card_name]
+	var sample: Dictionary = entry["sample"]
+	var th: Dictionary = GameTheme.TYPE_THEME.get(_card_group_type(_codex_card_group),
+			GameTheme.FALLBACK_THEME)
+	var badge := String(th.get("badge", ""))
+	var meta_txt := "共 %d 张 · 牌面右上角标「%s」" % [int(entry["count"]), badge]
+	var rng := int(sample.get("attack_range", 0))
+	if rng > 0:
+		meta_txt += " · 攻击范围 %d" % rng
+	if _codex_card_preview != null:
+		_codex_card_preview.setup(sample, false, true)
+		_codex_card_preview.tooltip_text = ""
+	if _codex_card_title_lbl != null:
+		_codex_card_title_lbl.text = CardData.titled(card_name)
+	if _codex_card_meta_lbl != null:
+		_codex_card_meta_lbl.text = meta_txt
+	if _codex_card_desc_lbl != null:
+		_codex_card_desc_lbl.text = CardData.desc_of(card_name)
 
 
 ## 打开武将详情浮层（全息立绘 + 技能）。同一时间只留一层。
@@ -1715,8 +2154,15 @@ func _maybe_shot() -> void:
 			_open_codex_hub()
 		"heroes":
 			_open_heroes_page(true)
+			if args.has("--hero"):
+				_select_codex_hero(_str_arg(args, "--hero", "刘备"))
+		"card_types":
+			_open_card_type_hub()
 		"cards":
-			_open_cards_page()
+			if args.has("--kind"):
+				_open_card_list_page(_str_arg(args, "--kind", "basic"))
+			else:
+				_open_card_type_hub()
 		"events":
 			_open_events_page(true)
 		"history":

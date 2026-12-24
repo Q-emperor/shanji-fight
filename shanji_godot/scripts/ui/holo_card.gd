@@ -17,6 +17,9 @@ const IDLE_PITCH := 0.12
 const BOB_PIXELS := 4.0
 
 var hero_name := ""
+## 固定牌高（像素）；0=按控件宽高比例自适应（立绘欣赏/详情浮层），
+## >0 时把牌限制在这个高度内并水平居中（内嵌图鉴页用）。
+var fixed_card_h := 0.0
 
 var _rect: ColorRect
 var _mat: ShaderMaterial
@@ -98,7 +101,10 @@ func _layout() -> void:
 		return
 	var max_h := size.y * 0.80
 	var max_w := size.x * 0.46
-	_card_h_px = minf(max_h, max_w / CARD_ASPECT)
+	if fixed_card_h > 0.0:
+		_card_h_px = minf(minf(size.y * 0.88, fixed_card_h), size.x * 0.88 / CARD_ASPECT)
+	else:
+		_card_h_px = minf(max_h, max_w / CARD_ASPECT)
 	_card_w_px = _card_h_px * CARD_ASPECT
 	if _mat != null:
 		_mat.set_shader_parameter("u_view_aspect", size.x / size.y)

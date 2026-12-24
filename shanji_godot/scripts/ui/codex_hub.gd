@@ -1,12 +1,15 @@
 extends Control
 class_name CodexHub
 
-## 图鉴入口：三张闪光的牌（造型参考手牌），牌面中心是图标，牌下方写名称。
+## 图鉴入口：三张手牌造型的牌，牌面中心是图标，牌下方写名称。
 ## 排布参考杀戮尖塔手牌扇形教程：中间高两边低、外牌外倾，
 ## 悬停的牌抬起放大回正，其他牌向两边散开并略微下沉。
-## 点哪张进入对应子页：角色图鉴 / 牌意一览 / 事件。
+## 默认是 图鉴第一层（角色图鉴 / 牌意一览 / 事件）；
+## 传入 entries_override 可复用为牌类第一层（基本牌 / 锦囊牌 / 装备牌）。
 
 signal chosen(kind: String)
+
+var entries_override: Array = []
 
 ## 教程参数（card_fan_demo: hand.gd / card_ui.gd）
 const ROT_MAX := 0.2             ## 最大旋转角度（弧度，约 11.5°）
@@ -43,14 +46,16 @@ func _ready() -> void:
 
 
 func _build() -> void:
-	var entries := [
-		{"kind": "heroes", "title": "角色图鉴", "en": "PERSONNEL", "icon": "codex",
-			"type": "基本", "badge": "鉴", "node": "CodexCardHeroes"},
-		{"kind": "cards", "title": "牌意一览", "en": "CARD GUIDE", "icon": "cards",
-			"type": "锦囊", "badge": "牌", "node": "CodexCardCards"},
-		{"kind": "events", "title": "事件", "en": "FIELD GUIDE", "icon": "events",
-			"type": "装备", "badge": "事", "node": "CodexCardEvents"},
-	]
+	var entries := entries_override
+	if entries.is_empty():
+		entries = [
+			{"kind": "heroes", "title": "角色图鉴", "en": "PERSONNEL", "icon": "codex",
+				"type": "基本", "badge": "鉴", "node": "CodexCardHeroes"},
+			{"kind": "cards", "title": "牌意一览", "en": "CARD GUIDE", "icon": "cards",
+				"type": "锦囊", "badge": "牌", "node": "CodexCardCards"},
+			{"kind": "events", "title": "事件", "en": "FIELD GUIDE", "icon": "events",
+				"type": "装备", "badge": "事", "node": "CodexCardEvents"},
+		]
 	for e in entries:
 		var card := CodexFlashCard.new()
 		card.name = String(e["node"])

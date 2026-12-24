@@ -112,6 +112,28 @@ func _draw() -> void:
 			draw_rect(Rect2(_p(0.14, 0.18), Vector2(size.x * 0.72, size.y * 0.64)), color, false, w)
 			draw_polyline([_p(0.20, 0.70), _p(0.40, 0.46), _p(0.54, 0.60), _p(0.66, 0.48), _p(0.80, 0.70)], color, w)
 			draw_arc(_p(0.66, 0.32), size.x * 0.06, 0, TAU, 16, color, w)
+		"basic":
+			## 单张牌，中间一个菱形牌意：基本牌
+			draw_rect(Rect2(_p(0.28, 0.12), Vector2(size.x * 0.44, size.y * 0.76)), color, false, w)
+			draw_polyline([
+				_p(0.5, 0.34), _p(0.62, 0.5), _p(0.5, 0.66), _p(0.38, 0.5), _p(0.5, 0.34)
+			], color, w)
+		"stratagem":
+			## 叠放的三张牌与牌面横线：锦囊牌
+			draw_rect(Rect2(_p(0.34, 0.10), Vector2(size.x * 0.44, size.y * 0.62)), color, false, w)
+			draw_rect(Rect2(_p(0.24, 0.18), Vector2(size.x * 0.44, size.y * 0.62)), color, false, w)
+			draw_rect(Rect2(_p(0.14, 0.26), Vector2(size.x * 0.44, size.y * 0.62)), color, false, w)
+			draw_line(_p(0.24, 0.44), _p(0.48, 0.44), color, w)
+			draw_line(_p(0.24, 0.56), _p(0.48, 0.56), color, w)
+			draw_line(_p(0.24, 0.68), _p(0.40, 0.68), color, w)
+		"equipment":
+			## 交叉的剑与盾：装备牌
+			draw_line(_p(0.28, 0.76), _p(0.72, 0.24), color, w)
+			draw_line(_p(0.26, 0.50), _p(0.48, 0.72), color, w)
+			draw_polyline([
+				_p(0.44, 0.46), _p(0.56, 0.34), _p(0.72, 0.34), _p(0.72, 0.52),
+				_p(0.62, 0.70), _p(0.44, 0.78), _p(0.36, 0.60)
+			], color, w)
 		"arrow":
 			draw_polyline([_p(0.36, 0.20), _p(0.66, 0.50), _p(0.36, 0.80)], color, w)
 		_:
