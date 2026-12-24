@@ -1,6 +1,4 @@
-## 桌面特效导演（从 game_table.gd 抽出，行为不变）。
-## 只通过 `t` 读写桌面成员；这一簇里唯一进规则的地方是照着引擎日志派生特效，
-## 所以拆出去以后单机/联机都不受影响。
+## 单机和联机共用的桌面特效。读取已确认的出牌记录和日志，不推进规则。
 extends RefCounted
 class_name TableFx
 
@@ -33,9 +31,7 @@ func _init(table) -> void:
 	t = table
 	_compile_regexes()
 
-## 玩家名不含空格，所以用 \S+ 锁定主语，避免把整句当成名字。
-## 联机时日志来自 Python 服务器，措辞和本引擎差一个「了」字、阵亡行还带 💀 前缀，
-## 所以这些式子都得把「了」写成可选，否则联机桌面演不出飞牌、摸牌和阵亡。
+
 ## 初次进入或中途观战先对齐序号，避免把历史出牌重播一遍。
 func sync_plays(plays: Array) -> void:
 	_active_actors.clear()
@@ -59,12 +55,12 @@ func sync_plays(plays: Array) -> void:
 		Sfx.play("card")
 
 
-## 主动牌已有独立时间轴，原待结算区仅保留响应牌及旧服务器发来的牌。
 func is_active_card(rec: Dictionary) -> bool:
 	var cid := int(rec.get("card", {}).get("card_id", -1))
 	return _animated_cards.get(cid) == rec.get("player_id", "")
 
 
+## 主动牌已有独立时间轴，原待结算区仅保留响应牌及旧服务器发来的牌。
 func pending_without_plays(records: Array) -> Array:
 	var remaining: Array = []
 	var held := {}

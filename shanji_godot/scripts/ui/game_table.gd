@@ -2884,6 +2884,9 @@ func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents:
 			and my.lin_origin_ids.has(int(card.get("card_id", -1))):
 		return ""
 	var tag_now := GameEngine.card_tag(card)
+	# 与引擎的优先级一致，武圣、龙胆按实际打出的肘检查出牌条件。
+	if engine.attack_convert_skill(my, card, tag_now) != "":
+		tag_now = "attack"
 	## 神模式把牌变出来的「肘/桃」也要按肘/桃的手感判断能不能出：
 	## 梅花无懈在技能里是肘，不能因为原牌是无懈就整张灰掉。
 	var conv := _shen_convert(card)
@@ -2905,9 +2908,9 @@ func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents:
 		"dodge", "nullification":
 			return "只能在别人的牌结算时打出"
 		"peach", "yoxi":
-			return "" if my.hp < my.max_hp else "体力已满，用不上【大台北】"
+			return "" if my.hp < my.max_hp else "体力已满，用不上【%s】" % str(card.get("name", ""))
 		"duel", "dice", "void":
-			return "" if not opponents.is_empty() else "没有能当【垫脚】目标的角色"
+			return "" if not opponents.is_empty() else "没有能当【%s】目标的角色" % str(card.get("name", ""))
 		"discard":
 			return "" if not _lose_targets(opponents).is_empty() else "没有人身上有牌可拆"
 		"steal":
@@ -3574,8 +3577,7 @@ func _on_card_blocked(card_id: int) -> void:
 	_show_toast("现在打不出【%s】：%s" % [String(card.get("name", "")), reason])
 
 
-## 延时锦囊与群体锦囊不需要选目标，但引擎仍要求一次点击确认，
-## 仅对实际能点击出牌区的牌提示。
+## 自用、装备和群体牌可从出牌区确认，指定其他角色的牌不提示。
 func _hint_self_cast(card: Dictionary) -> void:
 	if not _zone_card(card):
 		return
@@ -3631,7 +3633,7 @@ func _on_player_row_clicked(event: InputEvent, pid: String) -> void:
 		if pid == player_id or engine.trick_convert_tag(engine.get_player(player_id), card, tag) == "":
 			_show_toast("请点击出牌区确认出牌", true)
 			return
-	if _shen_as == "attack":
+	if _shen_as == "attack" or engine.attack_convert_skill(engine.get_player(player_id), card, tag) != "":
 		_play_selected([pid])
 		return
 	## 2V2：队友不能成为牌的目标。
