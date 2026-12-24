@@ -414,7 +414,7 @@ func _build_layout() -> void:
 	hand.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	hand.offset_left = 8
 	hand.offset_right = -8
-	hand.offset_top = -268
+	hand.offset_top = -285
 	hand.offset_bottom = -2
 	main.add_child(hand)
 
@@ -476,7 +476,7 @@ func _build_layout() -> void:
 func _init_log_handle() -> void:
 	if _log_handle == null:
 		return
-	_log_handle.position = Vector2(size.x - 112.0, size.y - 316.0)
+	_log_handle.position = Vector2(size.x - 112.0, size.y - 332.0)
 	_log_handle.size = Vector2(92, 30)
 	## 日志默认摊开：玩家一坐下就能看到开局记录，想收再点把手。
 	_log_handle.text = "收起"
@@ -2191,8 +2191,9 @@ func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) 
 	orbs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hp_row.add_child(orbs)
 	var hp_lbl := GameTheme.label(_hp_text(hp, max_hp, is_alive, bool(info.get("is_dying", false))),
-			GameTheme.FONT_SIZE_SMALL, _hp_color(hp, is_alive, bool(info.get("is_dying", false))))
+			GameTheme.FONT_SIZE_SMALL + 1, _hp_color(hp, is_alive, bool(info.get("is_dying", false))))
 	hp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_style_hp_label(hp_lbl)
 	hp_row.add_child(hp_lbl)
 	fresh.add_child(hp_row)
 
@@ -2228,8 +2229,14 @@ func _hp_text(hp: int, max_hp: int, alive: bool, dying: bool) -> String:
 
 func _hp_color(hp: int, alive: bool, dying: bool) -> Color:
 	if not alive or dying or hp <= 1:
-		return GameTheme.SUIT_RED
-	return GameTheme.TEXT_DIM
+		return Color("#ff6674")
+	return Color("#f2f4ff")
+
+
+## 血条数字压在座位牌的彩色底上，亮色 + 深轮廓描边才读得清。
+func _style_hp_label(lbl: Label) -> void:
+	lbl.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.04, 0.92))
+	lbl.add_theme_constant_override("outline_size", 4)
 
 
 func _row_line(text: String, color: Color) -> Label:
@@ -2479,8 +2486,9 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 	orbs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hp_row.add_child(orbs)
 	var hp_lbl := GameTheme.label(_hp_text(my_hp, my_max, alive, dying),
-			GameTheme.FONT_SIZE_SMALL, _hp_color(my_hp, alive, dying))
+			GameTheme.FONT_SIZE_SMALL + 1, _hp_color(my_hp, alive, dying))
 	hp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_style_hp_label(hp_lbl)
 	hp_row.add_child(hp_lbl)
 
 	var skin_row := HBoxContainer.new()

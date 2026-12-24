@@ -1510,6 +1510,7 @@ func _field(caption: String, ctrl: Control) -> HBoxContainer:
 func _make_bot_option() -> OptionButton:
 	var opt := OptionButton.new()
 	opt.custom_minimum_size = Vector2(0, 36)
+	GameTheme.attach_click_fx(opt)
 	opt.item_selected.connect(func(i: int): _bot_count = int(opt.get_item_id(i)))
 	_bot_dropdown = opt
 	_sync_bot_option()
@@ -1519,6 +1520,7 @@ func _make_bot_option() -> OptionButton:
 func _make_difficulty_option() -> OptionButton:
 	var opt := OptionButton.new()
 	opt.custom_minimum_size = Vector2(0, 36)
+	GameTheme.attach_click_fx(opt)
 	var names := ["简单", "普通", "困难"]
 	var keys := ["easy", "normal", "hard"]
 	for i in names.size():

@@ -73,6 +73,7 @@ func _init() -> void:
 	await _check_store(settings, music, sfx)
 	_check_palette(settings)
 	_check_font()
+	await _check_button_hover_fx()
 	await _check_panel(settings, music, sfx)
 	await _check_keyboard_sfx(sfx)
 	_check_music(music)
@@ -82,6 +83,31 @@ func _init() -> void:
 	await process_frame
 	_restore(settings)
 	_report()
+
+
+## 按钮悬停反馈：亮一下（modulate 短暂偏蓝白）、放大并上浮、带一圈波纹子节点；
+## 移开后缩回原样、落回原位。只动视觉属性，不改布局。
+func _check_button_hover_fx() -> void:
+	var theme_script: GDScript = load("res://scripts/ui/theme.gd")
+	var btn: Button = theme_script.call("make_button", "悬停", Color("#4a7c59"))
+	btn.position = Vector2(40, 40)
+	_host.add_child(btn)
+	await process_frame
+	await process_frame
+	var y0 := btn.position.y
+	btn.mouse_entered.emit()
+	await create_timer(0.18).timeout
+	_true("悬停时按钮放大", btn.scale.x > 1.01)
+	_true("悬停时按钮上浮", btn.position.y < y0 - 1.0)
+	_true("悬停时出现波纹子节点", btn.get_child_count() > 0)
+	_true("悬停时按钮亮一下", btn.modulate != Color.WHITE)
+	btn.mouse_exited.emit()
+	await create_timer(0.32).timeout
+	_true("移开后按钮缩回", absf(btn.scale.x - 1.0) < 0.01)
+	_true("移开后按钮落回原位", absf(btn.position.y - y0) < 0.5)
+	_true("移开后波纹自动清理", btn.get_child_count() == 0)
+	btn.queue_free()
+	await process_frame
 
 
 func _report() -> void:
