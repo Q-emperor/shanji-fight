@@ -839,25 +839,48 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("大厅进入技能预设页", String(menu.get("_page_kind")), "rl_skills")
 	var skills_page := menu.get("_page") as Control
 	_eq("技能预设页有职业页签", skills_page != null and skills_page.find_child("RlSkillsClass_triangle", true, false) != null, true)
-	_eq("技能页上方有出战槽", skills_page != null and skills_page.find_child("RlSkillsEquippedSkills", true, false) != null, true)
-	var equipped_box := skills_page.find_child("RlSkillsEquippedSkills", true, false) as HBoxContainer if skills_page != null else null
-	_eq("出战战技槽数量为 2", equipped_box != null and equipped_box.get_child_count() == 2, true)
+	_eq("技能预设页是三栏卡牌布局", skills_page != null
+			and skills_page.find_child("RlSkillsLibraryPanel", true, false) != null
+			and skills_page.find_child("RlSkillsPresetsPanel", true, false) != null
+			and skills_page.find_child("RlSkillsDetailPanel", true, false) != null, true)
+	var presets_box := skills_page.find_child("RlSkillsPresets", true, false) if skills_page != null else null
+	_eq("技能预设页有三套预设", presets_box != null and presets_box.get_child_count() == 3, true)
+	_eq("技能预设页有卡牌详情预览", skills_page != null and skills_page.find_child("RlSkillDetailCard", true, false) != null, true)
+	_eq("技能预设页有筛选页签", skills_page != null and skills_page.find_child("RlSkillsTab_all", true, false) != null
+			and skills_page.find_child("RlSkillsTab_skill", true, false) != null
+			and skills_page.find_child("RlSkillsTab_passive", true, false) != null, true)
+	var all_tab := skills_page.find_child("RlSkillsTab_all", true, false) as Button if skills_page != null else null
+	if all_tab != null:
+		all_tab.pressed.emit()
+	_eq("全部页签同时列出战技与秘法", skills_page != null
+			and skills_page.find_child("RlSkillOption_bladestorm", true, false) != null
+			and skills_page.find_child("RlPassiveOption_keen_edge", true, false) != null, true)
 	var passive_tab := skills_page.find_child("RlSkillsTab_passive", true, false) as Button if skills_page != null else null
-	_eq("技能页有下方技能页签", passive_tab != null, true)
 	if passive_tab != null:
 		passive_tab.pressed.emit()
-	_eq("切到秘法页签显示秘法选项", skills_page != null and skills_page.find_child("RlPassiveOption_keen_edge", true, false) != null, true)
-	var skill_tab := skills_page.find_child("RlSkillsTab_skill", true, false) as Button if skills_page != null else null
-	if skill_tab != null:
-		skill_tab.pressed.emit()
-	var skill_opt := skills_page.find_child("RlSkillOption_bladestorm", true, false) as Button if skills_page != null else null
-	_eq("技能预设页列出战技", skill_opt != null, true)
-	if skill_opt != null:
-		skill_opt.toggled.emit(true)
+	_eq("切到秘法页签显示秘法选项", skills_page != null
+			and skills_page.find_child("RlPassiveOption_keen_edge", true, false) != null
+			and skills_page.find_child("RlSkillOption_bladestorm", true, false) == null, true)
+	var passive_opt := skills_page.find_child("RlPassiveOption_keen_edge", true, false) as Button if skills_page != null else null
+	if passive_opt != null:
+		passive_opt.pressed.emit()
+	_eq("点技能卡后在右侧显示详情", skills_page != null
+			and (skills_page.find_child("RlSkillDetailTitle", true, false) as Label).text.find("锋刃") >= 0, true)
+	var equip_toggle := skills_page.find_child("RlSkillEquipToggle", true, false) as Button if skills_page != null else null
+	if equip_toggle != null:
+		equip_toggle.pressed.emit()
+	var preset2_btn := skills_page.find_child("RlPresetSetActive_1", true, false) as Button if skills_page != null else null
+	_eq("预设行有设为出战按钮", preset2_btn != null, true)
+	if preset2_btn != null:
+		preset2_btn.pressed.emit()
 	var save_btn := skills_page.find_child("RlSkillsSave", true, false) as Button if skills_page != null else null
 	if save_btn != null:
 		save_btn.pressed.emit()
-	_eq("技能预设写进仓库存档", rl_store.load_skill_presets().has("triangle"), true)
+	var saved_presets: Dictionary = rl_store.load_skill_presets()
+	_eq("技能预设写进仓库存档", saved_presets.has("triangle"), true)
+	var tri_preset: Dictionary = saved_presets.get("triangle", {})
+	_eq("技能预设存档有三套预设", (tri_preset.get("slots", []) as Array).size() == 3, true)
+	_eq("技能预设可设为出战", int(tri_preset.get("active_slot", -1)) == 1, true)
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page2 := menu.get("_page") as Control
 	var stash_entry := lobby_page2.find_child("RogueMenu_stash", true, false) as Button if lobby_page2 != null else null

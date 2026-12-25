@@ -935,10 +935,20 @@ func _on_plan_start_pressed() -> void:
 	if _plan_class_id == "":
 		return
 	var presets: Dictionary = store.load_skill_presets()
-	presets[_plan_class_id] = {
-		"skills": _plan_skills.duplicate(),
-		"passives": _plan_passives.duplicate(),
-	}
+	var cur: Dictionary = (presets.get(_plan_class_id, {}) as Dictionary).duplicate(true)
+	var slots: Array = (cur.get("slots", []) as Array).duplicate(true)
+	while slots.size() < STORE.PRESET_SLOT_COUNT:
+		slots.append({
+			"skills": D.default_skills_for(_plan_class_id),
+			"passives": D.default_passives_for(_plan_class_id),
+		})
+	var active := clampi(int(cur.get("active_slot", 0)), 0, slots.size() - 1)
+	slots[active] = {"skills": _plan_skills.duplicate(), "passives": _plan_passives.duplicate()}
+	cur["slots"] = slots
+	cur["active_slot"] = active
+	cur["skills"] = _plan_skills.duplicate()
+	cur["passives"] = _plan_passives.duplicate()
+	presets[_plan_class_id] = cur
 	store.save_skill_presets(presets)
 	_plan_overlay.visible = false
 	_start_class(_plan_class_id)

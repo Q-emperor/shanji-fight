@@ -139,6 +139,31 @@ func _clean_loadout(loadout, valid_uids: Dictionary = {}) -> Dictionary:
 	return out
 
 
+const PRESET_SLOT_COUNT := 3
+
+
+func _clean_preset_slot(src: Dictionary, cid: String, valid_skills: Array, valid_passives: Array) -> Dictionary:
+	var skills: Array = []
+	var sk_raw = src.get("skills", null)
+	if sk_raw is Array:
+		for sid in sk_raw:
+			var s := String(sid)
+			if valid_skills.has(s) and not skills.has(s) and skills.size() < DATA.MAX_ACTIVE_SKILLS:
+				skills.append(s)
+	if skills.is_empty():
+		skills = DATA.default_skills_for(cid)
+	var passives: Array = []
+	var ps_raw = src.get("passives", null)
+	if ps_raw is Array:
+		for pid in ps_raw:
+			var pid_s := String(pid)
+			if valid_passives.has(pid_s) and not passives.has(pid_s) and passives.size() < DATA.MAX_PASSIVES:
+				passives.append(pid_s)
+	else:
+		passives = DATA.default_passives_for(cid)
+	return {"skills": skills, "passives": passives}
+
+
 func _clean_presets(presets) -> Dictionary:
 	var out: Dictionary = {}
 	if not (presets is Dictionary):
@@ -155,25 +180,33 @@ func _clean_presets(presets) -> Dictionary:
 		var valid_passives: Array = []
 		for ps in DATA.passives_of(cid):
 			valid_passives.append(String(ps.get("id", "")))
-		var skills: Array = []
-		var sk_raw = src.get("skills", [])
-		if sk_raw is Array:
-			for sid in sk_raw:
-				var s := String(sid)
-				if valid_skills.has(s) and not skills.has(s) and skills.size() < DATA.MAX_ACTIVE_SKILLS:
-					skills.append(s)
-		if skills.is_empty():
-			skills = DATA.default_skills_for(cid)
-		var passives: Array = []
-		var ps_raw = src.get("passives", [])
-		if ps_raw is Array:
-			for pid in ps_raw:
-				var pid_s := String(pid)
-				if valid_passives.has(pid_s) and not passives.has(pid_s) and passives.size() < DATA.MAX_PASSIVES:
-					passives.append(pid_s)
+		var slots: Array = []
+		var slots_raw = src.get("slots", null)
+		if slots_raw is Array:
+			for i in PRESET_SLOT_COUNT:
+				if i < (slots_raw as Array).size() and (slots_raw as Array)[i] is Dictionary:
+					slots.append(_clean_preset_slot((slots_raw as Array)[i] as Dictionary, cid, valid_skills, valid_passives))
+				else:
+					slots.append({
+						"skills": DATA.default_skills_for(cid),
+						"passives": DATA.default_passives_for(cid),
+					})
 		else:
-			passives = DATA.default_passives_for(cid)
-		out[cid] = {"skills": skills, "passives": passives}
+			# 旧存档只有单套：作为预设 1，另外两个预设填默认方案。
+			slots.append(_clean_preset_slot(src, cid, valid_skills, valid_passives))
+			while slots.size() < PRESET_SLOT_COUNT:
+				slots.append({
+					"skills": DATA.default_skills_for(cid),
+					"passives": DATA.default_passives_for(cid),
+				})
+		var active := clampi(int(src.get("active_slot", 0)), 0, PRESET_SLOT_COUNT - 1)
+		var active_slot: Dictionary = slots[active]
+		out[cid] = {
+			"skills": (active_slot.get("skills", []) as Array).duplicate(),
+			"passives": (active_slot.get("passives", []) as Array).duplicate(),
+			"slots": slots,
+			"active_slot": active,
+		}
 	return out
 
 

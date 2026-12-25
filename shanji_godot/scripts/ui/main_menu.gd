@@ -13,6 +13,7 @@ const MENU_VIDEO := preload("res://assets/campus_clouds.ogv")
 const REPLAY_VIEWER := preload("res://scripts/ui/replay_viewer.gd")
 const ROGUELIKE_PLAY := preload("res://scripts/ui/roguelike_play.gd")
 const ROGUELIKE_LOBBY := preload("res://scripts/ui/roguelike_lobby.gd")
+const RL_SKILL_CARD := preload("res://scripts/ui/roguelike_skill_card.gd")
 const RL_DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 const RL_STORE := preload("res://scripts/roguelike/roguelike_store.gd")
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
@@ -149,6 +150,21 @@ var _rl_skills_equip_passive_title: Label
 var _rl_skills_list: VBoxContainer
 var _rl_skills_tab_skill_btn: Button
 var _rl_skills_tab_passive_btn: Button
+var _rl_skills_tab_btns: Dictionary = {}
+var _rl_skills_presets: Dictionary = {}
+var _rl_skills_slot := 0
+var _rl_skills_active_slot := 0
+var _rl_skills_selected_id := ""
+var _rl_skills_selected_type := "skill"
+var _rl_skills_library_grid: GridContainer
+var _rl_skills_presets_box: VBoxContainer
+var _rl_skills_detail_card
+var _rl_skills_detail_title: Label
+var _rl_skills_detail_meta: Label
+var _rl_skills_detail_desc: Label
+var _rl_skills_detail_hint: Label
+var _rl_skills_equip_btn: Button
+var _rl_skills_dirty := false
 var _rl_upgrade_cid := ""
 var _rl_upgrade_uid := ""
 var _rl_upgrade_note := ""
@@ -1149,20 +1165,105 @@ func _rl_unequip_stash(cid: String, slot: String) -> void:
 	_open_roguelike_stash_page(cid)
 
 
+func _rl_clear_children(box: Node) -> void:
+	if box == null:
+		return
+	for child in box.get_children():
+		box.remove_child(child)
+		child.queue_free()
+
+
+func _rl_skills_class_color(cid: String) -> Color:
+	return Color(String(RL_DATA.class_by_id(cid).get("color", "8fd3e8")))
+
+
+func _rl_skills_default_slot(cid: String) -> Dictionary:
+	return {
+		"skills": RL_DATA.default_skills_for(cid),
+		"passives": RL_DATA.default_passives_for(cid),
+	}
+
+
+func _rl_skills_preset_entry(cid: String) -> Dictionary:
+	if not _rl_skills_presets.has(cid) or not (_rl_skills_presets[cid] is Dictionary):
+		_rl_skills_presets[cid] = {
+			"skills": RL_DATA.default_skills_for(cid),
+			"passives": RL_DATA.default_passives_for(cid),
+			"slots": [],
+			"active_slot": 0,
+		}
+	var entry: Dictionary = _rl_skills_presets[cid]
+	var slots = entry.get("slots", null)
+	if not (slots is Array):
+		slots = []
+		entry["slots"] = slots
+	while (slots as Array).size() < RL_STORE.PRESET_SLOT_COUNT:
+		(slots as Array).append(_rl_skills_default_slot(cid))
+	for i in (slots as Array).size():
+		if not ((slots as Array)[i] is Dictionary):
+			(slots as Array)[i] = _rl_skills_default_slot(cid)
+	entry["active_slot"] = clampi(int(entry.get("active_slot", 0)), 0, RL_STORE.PRESET_SLOT_COUNT - 1)
+	return entry
+
+
+func _rl_skills_sync_slot_memory() -> void:
+	var entry := _rl_skills_preset_entry(_rl_skills_class)
+	var slots: Array = entry.get("slots", [])
+	if _rl_skills_slot >= 0 and _rl_skills_slot < slots.size():
+		slots[_rl_skills_slot] = {
+			"skills": _rl_skills_skills.duplicate(),
+			"passives": _rl_skills_passives.duplicate(),
+		}
+	var active_idx := clampi(int(entry.get("active_slot", 0)), 0, slots.size() - 1)
+	if active_idx >= 0 and active_idx < slots.size():
+		var active_slot: Dictionary = slots[active_idx]
+		entry["skills"] = (active_slot.get("skills", []) as Array).duplicate()
+		entry["passives"] = (active_slot.get("passives", []) as Array).duplicate()
+
+
+func _rl_skills_load_slot(slot_idx: int) -> void:
+	var entry := _rl_skills_preset_entry(_rl_skills_class)
+	var slots: Array = entry.get("slots", [])
+	var idx := clampi(slot_idx, 0, slots.size() - 1)
+	_rl_skills_slot = idx
+	var slot_data: Dictionary = slots[idx]
+	_rl_skills_skills = (slot_data.get("skills", RL_DATA.default_skills_for(_rl_skills_class)) as Array).duplicate()
+	_rl_skills_passives = (slot_data.get("passives", RL_DATA.default_passives_for(_rl_skills_class)) as Array).duplicate()
+	if _rl_skills_skills.is_empty():
+		_rl_skills_skills = RL_DATA.default_skills_for(_rl_skills_class)
+	_rl_skills_dirty = false
+
+
 func _open_roguelike_skills_page(cid: String = "") -> void:
 	if cid == "":
 		cid = _rl_page_class
 	if RL_DATA.class_by_id(cid).is_empty():
 		cid = "triangle"
 	_rl_page_class = cid
-	var store = _rl_store()
-	var presets: Dictionary = store.load_skill_presets()
-	var cur: Dictionary = presets.get(cid, {})
 	_rl_skills_class = cid
-	_rl_skills_skills = (cur.get("skills", RL_DATA.default_skills_for(cid)) as Array).duplicate()
-	_rl_skills_passives = (cur.get("passives", RL_DATA.default_passives_for(cid)) as Array).duplicate()
-	if _rl_skills_skills.is_empty():
-		_rl_skills_skills = RL_DATA.default_skills_for(cid)
+	var store = _rl_store()
+	_rl_skills_presets = store.load_skill_presets()
+	if not _rl_skills_presets.has(cid):
+		var slots: Array = []
+		for i in RL_STORE.PRESET_SLOT_COUNT:
+			slots.append(_rl_skills_default_slot(cid))
+		_rl_skills_presets[cid] = {
+			"skills": RL_DATA.default_skills_for(cid),
+			"passives": RL_DATA.default_passives_for(cid),
+			"slots": slots,
+			"active_slot": 0,
+		}
+	var entry := _rl_skills_preset_entry(cid)
+	_rl_skills_active_slot = clampi(int(entry.get("active_slot", 0)), 0, RL_STORE.PRESET_SLOT_COUNT - 1)
+	_rl_skills_slot = _rl_skills_active_slot
+	_rl_skills_load_slot(_rl_skills_slot)
+	_rl_skills_tab = "all"
+	_rl_skills_tab_btns.clear()
+	_rl_skill_btns.clear()
+	_rl_passive_btns.clear()
+	_rl_skills_selected_type = "skill"
+	_rl_skills_selected_id = String(_rl_skills_skills[0]) if not _rl_skills_skills.is_empty() else ""
+
 	var body := _make_page("rl_skills", "技能预设", "SKILL PRESETS", "大厅", _open_roguelike_lobby_page)
 	body.add_child(_rl_class_tabs("RlSkillsClass", cid, _open_roguelike_skills_page))
 	if _rl_page_note != "":
@@ -1170,307 +1271,493 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 		note.name = "RlPageNote"
 		body.add_child(note)
 		_rl_page_note = ""
-	body.add_child(GameTheme.label("为 %s 选择 1~%d 个战技与 0~%d 个秘法。上方为当前出战方案，点击已出战技能可卸下。" % [
-			RL_DATA.class_name_of(cid), RL_DATA.MAX_ACTIVE_SKILLS, RL_DATA.MAX_PASSIVES], 13, TEXT_DIM))
-	var top := PanelContainer.new()
-	top.add_theme_stylebox_override("panel", _flat_box(Color(0.06, 0.10, 0.14, 0.92), Color(0.45, 0.55, 0.62, 0.45), 1, 6))
-	body.add_child(top)
-	var top_margin := MarginContainer.new()
-	top_margin.add_theme_constant_override("margin_left", 16)
-	top_margin.add_theme_constant_override("margin_right", 16)
-	top_margin.add_theme_constant_override("margin_top", 10)
-	top_margin.add_theme_constant_override("margin_bottom", 10)
-	top.add_child(top_margin)
-	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 28)
-	top_margin.add_child(top_row)
-	var skill_col := VBoxContainer.new()
-	skill_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	skill_col.add_theme_constant_override("separation", 6)
-	top_row.add_child(skill_col)
-	_rl_skills_equip_skill_title = _section_title("出战中 · 战技")
-	skill_col.add_child(_rl_skills_equip_skill_title)
-	_rl_skills_equip_skill_box = HBoxContainer.new()
-	_rl_skills_equip_skill_box.name = "RlSkillsEquippedSkills"
-	_rl_skills_equip_skill_box.add_theme_constant_override("separation", 14)
-	skill_col.add_child(_rl_skills_equip_skill_box)
-	var passive_col := VBoxContainer.new()
-	passive_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	passive_col.add_theme_constant_override("separation", 6)
-	top_row.add_child(passive_col)
-	_rl_skills_equip_passive_title = _section_title("出战中 · 秘法")
-	passive_col.add_child(_rl_skills_equip_passive_title)
-	_rl_skills_equip_passive_box = HBoxContainer.new()
-	_rl_skills_equip_passive_box.name = "RlSkillsEquippedPassives"
-	_rl_skills_equip_passive_box.add_theme_constant_override("separation", 14)
-	passive_col.add_child(_rl_skills_equip_passive_box)
+	var intro := GameTheme.label("左侧点技能卡看详情；右侧装入或卸下到正在编辑的预设。中间三套预设可分别编辑、设定出战。", 12, TEXT_DIM)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(intro)
 
-	var list_head := HBoxContainer.new()
-	list_head.add_theme_constant_override("separation", 8)
-	body.add_child(list_head)
-	var list_title := GameTheme.label("已解锁技能", 17, GOLD)
-	list_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_head.add_child(list_title)
-	_rl_skills_tab_skill_btn = GameTheme.make_button("战技", Color("#31465e"), 13, 14)
-	_rl_skills_tab_skill_btn.name = "RlSkillsTab_skill"
-	_rl_skills_tab_skill_btn.toggle_mode = true
-	_rl_skills_tab_skill_btn.pressed.connect(func(): _rl_show_skills_tab("skill"))
-	list_head.add_child(_rl_skills_tab_skill_btn)
-	_rl_skills_tab_passive_btn = GameTheme.make_button("秘法", Color("#2f3f4f"), 13, 14)
-	_rl_skills_tab_passive_btn.name = "RlSkillsTab_passive"
-	_rl_skills_tab_passive_btn.toggle_mode = true
-	_rl_skills_tab_passive_btn.pressed.connect(func(): _rl_show_skills_tab("passive"))
-	list_head.add_child(_rl_skills_tab_passive_btn)
+	var split := HBoxContainer.new()
+	split.add_theme_constant_override("separation", 12)
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(split)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(scroll)
-	_rl_skills_list = VBoxContainer.new()
-	_rl_skills_list.name = "RlSkillsList"
-	_rl_skills_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rl_skills_list.add_theme_constant_override("separation", 8)
-	scroll.add_child(_rl_skills_list)
-	_rl_rebuild_skills_list()
+	# ---------- 左：已解锁技能卡牌库 ----------
+	var left_panel := PanelContainer.new()
+	left_panel.name = "RlSkillsLibraryPanel"
+	left_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.94), Color(0.42, 0.52, 0.60, 0.42), 1, 6))
+	left_panel.custom_minimum_size = Vector2(360, 0)
+	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_panel.size_flags_stretch_ratio = 1.12
+	split.add_child(left_panel)
+	var lmargin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		lmargin.add_theme_constant_override("margin_" + side, 10)
+	left_panel.add_child(lmargin)
+	var lcol := VBoxContainer.new()
+	lcol.add_theme_constant_override("separation", 8)
+	lmargin.add_child(lcol)
+	var filters := HBoxContainer.new()
+	filters.add_theme_constant_override("separation", 6)
+	lcol.add_child(filters)
+	for pair in [["all", "全部"], ["skill", "战技"], ["passive", "秘法"]]:
+		var key := String(pair[0])
+		var fbtn := _ghost_button(String(pair[1]), func(): _rl_show_skills_tab(key), 12)
+		fbtn.name = "RlSkillsTab_" + key
+		fbtn.toggle_mode = true
+		fbtn.focus_mode = Control.FOCUS_NONE
+		fbtn.custom_minimum_size = Vector2(0, 30)
+		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		filters.add_child(fbtn)
+		_rl_skills_tab_btns[key] = fbtn
+	_rl_skills_tab_skill_btn = _rl_skills_tab_btns.get("skill", null) as Button
+	_rl_skills_tab_passive_btn = _rl_skills_tab_btns.get("passive", null) as Button
+	var lib_head := HBoxContainer.new()
+	lcol.add_child(lib_head)
+	var lib_title := GameTheme.label("已解锁技能", 13, CYAN)
+	lib_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lib_head.add_child(lib_title)
+	var lib_count := GameTheme.label("战技 3 · 秘法 4", 11, Color(0.72, 0.80, 0.88, 0.65))
+	lib_head.add_child(lib_count)
+	var lscroll := ScrollContainer.new()
+	lscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	lcol.add_child(lscroll)
+	_rl_skills_library_grid = GridContainer.new()
+	_rl_skills_library_grid.name = "RlSkillsLibrary"
+	_rl_skills_library_grid.columns = 3
+	_rl_skills_library_grid.add_theme_constant_override("h_separation", 8)
+	_rl_skills_library_grid.add_theme_constant_override("v_separation", 8)
+	_rl_skills_library_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lscroll.add_child(_rl_skills_library_grid)
 
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 12)
-	body.add_child(actions)
-	_rl_skills_status = GameTheme.label("", 13, CYAN)
+	# ---------- 中：三套预设方案 ----------
+	var center_panel := PanelContainer.new()
+	center_panel.name = "RlSkillsPresetsPanel"
+	center_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.94), Color(0.42, 0.52, 0.60, 0.42), 1, 6))
+	center_panel.custom_minimum_size = Vector2(400, 0)
+	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_panel.size_flags_stretch_ratio = 1.26
+	split.add_child(center_panel)
+	var cmargin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		cmargin.add_theme_constant_override("margin_" + side, 10)
+	center_panel.add_child(cmargin)
+	var ccol := VBoxContainer.new()
+	ccol.add_theme_constant_override("separation", 7)
+	cmargin.add_child(ccol)
+	var c_head := HBoxContainer.new()
+	ccol.add_child(c_head)
+	var c_title := GameTheme.label("预设方案", 13, CYAN)
+	c_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c_head.add_child(c_title)
+	c_head.add_child(GameTheme.label("点击预设切换编辑", 11, Color(0.72, 0.80, 0.88, 0.65)))
+	_rl_skills_presets_box = VBoxContainer.new()
+	_rl_skills_presets_box.name = "RlSkillsPresets"
+	_rl_skills_presets_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_rl_skills_presets_box.add_theme_constant_override("separation", 7)
+	ccol.add_child(_rl_skills_presets_box)
+
+	# ---------- 右：技能详情与保存 ----------
+	var right_panel := PanelContainer.new()
+	right_panel.name = "RlSkillsDetailPanel"
+	right_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.94), Color(0.42, 0.52, 0.60, 0.42), 1, 6))
+	right_panel.custom_minimum_size = Vector2(310, 0)
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_stretch_ratio = 0.94
+	split.add_child(right_panel)
+	var rmargin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		rmargin.add_theme_constant_override("margin_" + side, 10)
+	right_panel.add_child(rmargin)
+	var rcol := VBoxContainer.new()
+	rcol.add_theme_constant_override("separation", 5)
+	rmargin.add_child(rcol)
+	var r_title := GameTheme.label("技能详情", 14, GOLD)
+	r_title.name = "RlSkillsDetailHead"
+	rcol.add_child(r_title)
+	_rl_skills_detail_card = RL_SKILL_CARD.new()
+	_rl_skills_detail_card.name = "RlSkillDetailCard"
+	_rl_skills_detail_card.custom_minimum_size = Vector2(136, 174)
+	_rl_skills_detail_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_rl_skills_detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rl_skills_detail_card.focus_mode = Control.FOCUS_NONE
+	rcol.add_child(_rl_skills_detail_card)
+	_rl_skills_detail_title = Label.new()
+	_rl_skills_detail_title.name = "RlSkillDetailTitle"
+	_rl_skills_detail_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rl_skills_detail_title.clip_text = true
+	_rl_skills_detail_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_rl_skills_detail_title.add_theme_font_size_override("font_size", 22)
+	_rl_skills_detail_title.add_theme_color_override("font_color", Color("#f0ead9"))
+	rcol.add_child(_rl_skills_detail_title)
+	_rl_skills_detail_meta = GameTheme.label("", 11, CYAN)
+	_rl_skills_detail_meta.name = "RlSkillDetailMeta"
+	_rl_skills_detail_meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rl_skills_detail_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rcol.add_child(_rl_skills_detail_meta)
+	_rl_skills_detail_desc = GameTheme.label("", 13, TEXT)
+	_rl_skills_detail_desc.name = "RlSkillDetailDesc"
+	_rl_skills_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rl_skills_detail_desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_rl_skills_detail_desc.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	rcol.add_child(_rl_skills_detail_desc)
+	_rl_skills_detail_hint = GameTheme.label("", 11, Color(0.72, 0.80, 0.88, 0.7))
+	_rl_skills_detail_hint.name = "RlSkillDetailHint"
+	_rl_skills_detail_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rcol.add_child(_rl_skills_detail_hint)
+	_rl_skills_equip_btn = GameTheme.make_button("装入预设", Color("#31465e"), 14, 18)
+	_rl_skills_equip_btn.name = "RlSkillEquipToggle"
+	_rl_skills_equip_btn.pressed.connect(_rl_toggle_selected_skill)
+	rcol.add_child(_rl_skills_equip_btn)
+	_rl_skills_status = GameTheme.label("", 11, CYAN)
 	_rl_skills_status.name = "RlSkillsStatus"
-	_rl_skills_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_child(_rl_skills_status)
-	var reset_btn := _ghost_button("恢复默认", _rl_reset_skills_default, 14)
+	_rl_skills_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rcol.add_child(_rl_skills_status)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	rcol.add_child(actions)
+	var reset_btn := _ghost_button("恢复默认", _rl_reset_skills_default, 12)
 	reset_btn.name = "RlSkillsReset"
+	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_btn.custom_minimum_size = Vector2(0, 32)
 	actions.add_child(reset_btn)
-	var save_btn := GameTheme.make_button("保存预设", Color("#3d6b52"), 15, 24)
+	var save_btn := GameTheme.make_button("保存预设", Color("#3d6b52"), 14, 16)
 	save_btn.name = "RlSkillsSave"
+	save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_btn.custom_minimum_size = Vector2(0, 32)
 	save_btn.pressed.connect(_rl_save_skills_preset)
 	actions.add_child(save_btn)
-	_rl_refresh_skills_buttons()
 
-
-func _rl_clear_children(node: Node) -> void:
-	for ch in node.get_children():
-		node.remove_child(ch)
-		ch.queue_free()
+	_rl_rebuild_skills_library()
+	_rl_refresh_skills_view()
 
 
 func _rl_show_skills_tab(tab: String) -> void:
 	if _rl_skills_tab == tab:
-		_rl_refresh_skills_buttons()
+		_rl_refresh_skills_view()
 		return
 	_rl_skills_tab = tab
-	_rl_rebuild_skills_list()
-	_rl_refresh_skills_buttons()
+	_rl_rebuild_skills_library()
+	_rl_refresh_skills_view()
 
 
-func _rl_rebuild_skills_list() -> void:
-	if _rl_skills_list == null or not is_instance_valid(_rl_skills_list):
+func _rl_rebuild_skills_library() -> void:
+	if _rl_skills_library_grid == null or not is_instance_valid(_rl_skills_library_grid):
 		return
 	_rl_skill_btns.clear()
 	_rl_passive_btns.clear()
-	_rl_clear_children(_rl_skills_list)
-	if _rl_skills_tab == "passive":
-		for ps in RL_DATA.passives_of(_rl_skills_class):
-			var pid := String(ps.get("id", ""))
-			var pb := GameTheme.make_button("", Color("#2f3f4f"), 13, 10)
-			pb.name = "RlPassiveOption_" + pid
-			pb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			pb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			pb.custom_minimum_size = Vector2(0, 74)
-			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			pb.toggle_mode = true
-			pb.button_pressed = _rl_skills_passives.has(pid)
-			pb.text = "%s\n%s" % [String(ps.get("name", pid)), String(ps.get("desc", ""))]
-			pb.toggled.connect(_rl_on_passive_toggled.bind(pid))
-			_rl_skills_list.add_child(pb)
-			_rl_passive_btns[pid] = pb
-	else:
-		for sk in RL_DATA.skills_of(_rl_skills_class):
+	_rl_clear_children(_rl_skills_library_grid)
+	var cid := _rl_skills_class
+	var class_color := _rl_skills_class_color(cid)
+	if _rl_skills_tab == "all" or _rl_skills_tab == "skill":
+		for sk in RL_DATA.skills_of(cid):
 			var sid := String(sk.get("id", ""))
-			var sb := GameTheme.make_button("", Color("#31465e"), 13, 10)
-			sb.name = "RlSkillOption_" + sid
-			sb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			sb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			sb.custom_minimum_size = Vector2(0, 84)
-			sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			sb.toggle_mode = true
-			sb.button_pressed = _rl_skills_skills.has(sid)
-			sb.text = "%s（冷却 %.1f 秒）\n%s" % [String(sk.get("name", sid)), float(sk.get("cd", 5.0)), String(sk.get("desc", ""))]
-			sb.toggled.connect(_rl_on_skill_toggled.bind(sid))
-			_rl_skills_list.add_child(sb)
-			_rl_skill_btns[sid] = sb
+			var card = RL_SKILL_CARD.new()
+			card.name = "RlSkillOption_" + sid
+			card.custom_minimum_size = Vector2(112, 134)
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card.setup(sk, "skill", class_color, false)
+			card.pressed.connect(_rl_select_skill.bind(sid, "skill"))
+			_rl_skills_library_grid.add_child(card)
+			_rl_skill_btns[sid] = card
+	if _rl_skills_tab == "all" or _rl_skills_tab == "passive":
+		for ps in RL_DATA.passives_of(cid):
+			var pid := String(ps.get("id", ""))
+			var card = RL_SKILL_CARD.new()
+			card.name = "RlPassiveOption_" + pid
+			card.custom_minimum_size = Vector2(112, 134)
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card.setup(ps, "passive", class_color, false)
+			card.pressed.connect(_rl_select_skill.bind(pid, "passive"))
+			_rl_skills_library_grid.add_child(card)
+			_rl_passive_btns[pid] = card
 
 
-func _rl_equipped_orb(caption_text: String, caption: String, accent: Color, tooltip: String, on_press: Callable, active: bool) -> VBoxContainer:
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 3)
-	var orb := Button.new()
-	orb.custom_minimum_size = Vector2(62, 62)
-	orb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	orb.focus_mode = Control.FOCUS_NONE
-	orb.text = caption_text
-	orb.tooltip_text = tooltip
-	orb.add_theme_font_size_override("font_size", 22)
-	var base := Color(0.09, 0.14, 0.20, 0.95) if active else Color(0.05, 0.075, 0.10, 0.75)
-	for state in ["normal", "hover", "pressed", "disabled"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = base.lightened(0.06) if state == "hover" else base
-		sb.border_color = accent if active else Color(0.35, 0.42, 0.50, 0.45)
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(31)
-		orb.add_theme_stylebox_override(state, sb)
-	orb.add_theme_color_override("font_color", Color("#f2e8c8") if active else Color(0.45, 0.52, 0.60, 0.8))
-	orb.add_theme_color_override("font_hover_color", Color.WHITE)
-	orb.disabled = not active
-	if active:
-		orb.pressed.connect(on_press)
-	col.add_child(orb)
-	var nm := Label.new()
-	nm.text = caption
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nm.clip_text = true
-	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	nm.custom_minimum_size = Vector2(92, 0)
-	nm.add_theme_font_size_override("font_size", 12)
-	nm.add_theme_color_override("font_color", Color("#b9c6d4") if active else Color(0.45, 0.52, 0.60, 0.8))
-	col.add_child(nm)
-	return col
+func _rl_empty_skill_slot() -> Control:
+	var p := PanelContainer.new()
+	p.name = "RlEmptySkillSlot"
+	p.custom_minimum_size = Vector2(62, 84)
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", _flat_box(Color(0.05, 0.075, 0.10, 0.55), Color(0.5, 0.58, 0.66, 0.34), 1, 6))
+	var lbl := GameTheme.label("+", 20, Color(0.55, 0.62, 0.70, 0.55))
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	p.add_child(lbl)
+	return p
 
 
-func _rl_rebuild_equipped_orbs() -> void:
-	if _rl_skills_equip_skill_box == null or not is_instance_valid(_rl_skills_equip_skill_box):
+func _rl_mini_skill_card(card_id: String, card_type: String, cid: String) -> Control:
+	var data: Dictionary = RL_DATA.skill_by_id(cid, card_id) if card_type == "skill" else RL_DATA.passive_by_id(cid, card_id)
+	if data.is_empty():
+		return _rl_empty_skill_slot()
+	var card = RL_SKILL_CARD.new()
+	card.name = "RlMiniCard_" + card_id
+	card.custom_minimum_size = Vector2(62, 84)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.setup(data, card_type, _rl_skills_class_color(cid), true)
+	card.set_card_state(false, true)
+	return card
+
+
+func _rl_rebuild_skills_presets_box() -> void:
+	if _rl_skills_presets_box == null or not is_instance_valid(_rl_skills_presets_box):
 		return
-	_rl_clear_children(_rl_skills_equip_skill_box)
-	_rl_clear_children(_rl_skills_equip_passive_box)
-	if _rl_skills_equip_skill_title != null:
-		_rl_skills_equip_skill_title.text = "出战中 · 战技（%d / %d）" % [_rl_skills_skills.size(), RL_DATA.MAX_ACTIVE_SKILLS]
-	if _rl_skills_equip_passive_title != null:
-		_rl_skills_equip_passive_title.text = "出战中 · 秘法（%d / %d）" % [_rl_skills_passives.size(), RL_DATA.MAX_PASSIVES]
-	for i in RL_DATA.MAX_ACTIVE_SKILLS:
-		if i < _rl_skills_skills.size():
-			var sid := String(_rl_skills_skills[i])
-			var sk: Dictionary = RL_DATA.skill_by_id(_rl_skills_class, sid)
-			var nm := String(sk.get("name", sid))
-			var tip := "%s（冷却 %.1f 秒）\n%s\n点击卸下" % [nm, float(sk.get("cd", 5.0)), String(sk.get("desc", ""))]
-			_rl_skills_equip_skill_box.add_child(_rl_equipped_orb(
-				nm.substr(0, 1), nm, Color(String(sk.get("color", "4da3ff"))), tip,
-				_rl_on_equipped_skill_pressed.bind(sid), true))
+	_rl_clear_children(_rl_skills_presets_box)
+	var cid := _rl_skills_class
+	var entry := _rl_skills_preset_entry(cid)
+	var slots: Array = entry.get("slots", [])
+	for i in RL_STORE.PRESET_SLOT_COUNT:
+		var slot_data: Dictionary = slots[i] if i < slots.size() and slots[i] is Dictionary else _rl_skills_default_slot(cid)
+		var is_editing := i == _rl_skills_slot
+		var is_active := i == _rl_skills_active_slot
+		var row := PanelContainer.new()
+		row.name = "RlPreset_%d" % i
+		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var row_bg := Color(0.08, 0.125, 0.17, 0.96) if is_editing else Color(0.045, 0.07, 0.10, 0.86)
+		var row_border := GOLD if is_editing else (Color(0.55, 0.68, 0.80, 0.55) if is_active else Color(0.34, 0.43, 0.52, 0.42))
+		row.add_theme_stylebox_override("panel", _flat_box(row_bg, row_border, 2 if is_editing else 1, 6))
+		row.gui_input.connect(_rl_on_preset_row_input.bind(i))
+		_rl_skills_presets_box.add_child(row)
+		var margin := MarginContainer.new()
+		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for side in ["left", "right", "top", "bottom"]:
+			margin.add_theme_constant_override("margin_" + side, 8)
+		row.add_child(margin)
+		var col := VBoxContainer.new()
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_theme_constant_override("separation", 3)
+		margin.add_child(col)
+		var head := HBoxContainer.new()
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(head)
+		var title := GameTheme.label("预设 %d" % (i + 1), 16, GOLD if is_editing else TEXT)
+		title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(title)
+		if is_editing:
+			var edit_tag := GameTheme.label("编辑中", 11, CYAN)
+			edit_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			head.add_child(edit_tag)
+		if is_active:
+			var active_tag := GameTheme.label("出战中", 11, Color("#9de6b8"))
+			active_tag.name = "RlPresetActive_%d" % i
+			active_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			head.add_child(active_tag)
+		var grow := Control.new()
+		grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(grow)
+		var counts := GameTheme.label("战技 %d/%d · 秘法 %d/%d" % [
+			(slot_data.get("skills", []) as Array).size(), RL_DATA.MAX_ACTIVE_SKILLS,
+			(slot_data.get("passives", []) as Array).size(), RL_DATA.MAX_PASSIVES], 10, Color(0.72, 0.80, 0.88, 0.65))
+		counts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(counts)
+		if not is_active:
+			var set_btn := _ghost_button("设为出战", func(): _rl_on_preset_set_active(i), 10)
+			set_btn.name = "RlPresetSetActive_%d" % i
+			set_btn.custom_minimum_size = Vector2(72, 24)
+			set_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			head.add_child(set_btn)
+		var cards := HBoxContainer.new()
+		cards.alignment = BoxContainer.ALIGNMENT_CENTER
+		cards.add_theme_constant_override("separation", 6)
+		cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		cards.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(cards)
+		var sk_ids: Array = slot_data.get("skills", [])
+		for j in RL_DATA.MAX_ACTIVE_SKILLS:
+			if j < sk_ids.size():
+				cards.add_child(_rl_mini_skill_card(String(sk_ids[j]), "skill", cid))
+			else:
+				cards.add_child(_rl_empty_skill_slot())
+		var ps_ids: Array = slot_data.get("passives", [])
+		for j in RL_DATA.MAX_PASSIVES:
+			if j < ps_ids.size():
+				cards.add_child(_rl_mini_skill_card(String(ps_ids[j]), "passive", cid))
+			else:
+				cards.add_child(_rl_empty_skill_slot())
+
+
+func _rl_on_preset_row_input(event: InputEvent, slot_idx: int) -> void:
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_rl_select_skills_slot(slot_idx)
+
+
+func _rl_select_skills_slot(slot_idx: int) -> void:
+	var entry := _rl_skills_preset_entry(_rl_skills_class)
+	var slots: Array = entry.get("slots", [])
+	var idx := clampi(slot_idx, 0, slots.size() - 1)
+	if idx == _rl_skills_slot:
+		_rl_refresh_skills_view()
+		return
+	_rl_skills_sync_slot_memory()
+	_rl_skills_load_slot(idx)
+	_rl_refresh_skills_view()
+
+
+func _rl_on_preset_set_active(slot_idx: int) -> void:
+	_rl_skills_sync_slot_memory()
+	var entry := _rl_skills_preset_entry(_rl_skills_class)
+	entry["active_slot"] = clampi(slot_idx, 0, RL_STORE.PRESET_SLOT_COUNT - 1)
+	_rl_skills_active_slot = int(entry["active_slot"])
+	_rl_skills_sync_slot_memory()
+	var store = _rl_store()
+	if store.save_skill_presets(_rl_skills_presets):
+		_rl_skills_status.text = "预设 %d 已设为出战" % (_rl_skills_active_slot + 1)
+	else:
+		_rl_skills_status.text = "保存失败：仓库写入不可用"
+	_rl_refresh_skills_view()
+	_rl_skills_status.text = "预设 %d 已设为出战" % (_rl_skills_active_slot + 1)
+
+
+func _rl_select_skill(id: String, skill_type: String = "skill") -> void:
+	_rl_skills_selected_id = id
+	_rl_skills_selected_type = skill_type
+	_rl_refresh_skills_view()
+
+
+func _rl_selected_skill_data() -> Dictionary:
+	if _rl_skills_selected_type == "passive":
+		return RL_DATA.passive_by_id(_rl_skills_class, _rl_skills_selected_id)
+	return RL_DATA.skill_by_id(_rl_skills_class, _rl_skills_selected_id)
+
+
+func _rl_toggle_selected_skill() -> void:
+	var data := _rl_selected_skill_data()
+	if data.is_empty():
+		return
+	var sk_name := String(data.get("name", _rl_skills_selected_id))
+	if _rl_skills_selected_type == "passive":
+		if _rl_skills_passives.has(_rl_skills_selected_id):
+			_rl_skills_passives.erase(_rl_skills_selected_id)
 		else:
-			_rl_skills_equip_skill_box.add_child(_rl_equipped_orb(
-				"＋", "空槽", Color(0.6, 0.66, 0.72), "空槽", Callable(), false))
-	for i in RL_DATA.MAX_PASSIVES:
-		if i < _rl_skills_passives.size():
-			var pid := String(_rl_skills_passives[i])
-			var ps: Dictionary = RL_DATA.passive_by_id(_rl_skills_class, pid)
-			var pnm := String(ps.get("name", pid))
-			var ptip := "%s\n%s\n点击卸下" % [pnm, String(ps.get("desc", ""))]
-			_rl_skills_equip_passive_box.add_child(_rl_equipped_orb(
-				pnm.substr(0, 1), pnm, Color(String(ps.get("color", "7fd0a4"))), ptip,
-				_rl_on_equipped_passive_pressed.bind(pid), true))
+			if _rl_skills_passives.size() >= RL_DATA.MAX_PASSIVES:
+				if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
+					_rl_skills_status.text = "秘法最多装入 %d 个" % RL_DATA.MAX_PASSIVES
+				return
+			_rl_skills_passives.append(_rl_skills_selected_id)
+	else:
+		if _rl_skills_skills.has(_rl_skills_selected_id):
+			if _rl_skills_skills.size() <= 1:
+				if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
+					_rl_skills_status.text = "至少保留 1 个战技"
+				return
+			_rl_skills_skills.erase(_rl_skills_selected_id)
 		else:
-			_rl_skills_equip_passive_box.add_child(_rl_equipped_orb(
-				"＋", "空槽", Color(0.6, 0.66, 0.72), "空槽", Callable(), false))
-
-
-func _rl_on_equipped_skill_pressed(sid: String) -> void:
-	if not _rl_skills_skills.has(sid):
-		return
-	if _rl_skills_skills.size() <= 1:
-		if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-			_rl_skills_status.text = "至少保留 1 个战技"
-		return
-	_rl_skills_skills.erase(sid)
-	_rl_refresh_skills_buttons()
-
-
-func _rl_on_equipped_passive_pressed(pid: String) -> void:
-	if _rl_skills_passives.has(pid):
-		_rl_skills_passives.erase(pid)
-	_rl_refresh_skills_buttons()
-
-
-func _rl_refresh_skills_buttons() -> void:
-	if _rl_skills_tab_skill_btn != null and is_instance_valid(_rl_skills_tab_skill_btn):
-		_rl_skills_tab_skill_btn.button_pressed = _rl_skills_tab == "skill"
-		_rl_skills_tab_skill_btn.self_modulate = Color(1.0, 0.94, 0.74) if _rl_skills_tab == "skill" else Color(0.78, 0.85, 0.93)
-	if _rl_skills_tab_passive_btn != null and is_instance_valid(_rl_skills_tab_passive_btn):
-		_rl_skills_tab_passive_btn.button_pressed = _rl_skills_tab == "passive"
-		_rl_skills_tab_passive_btn.self_modulate = Color(1.0, 0.94, 0.74) if _rl_skills_tab == "passive" else Color(0.78, 0.85, 0.93)
-	for sid in _rl_skill_btns.keys():
-		var btn: Button = _rl_skill_btns[sid]
-		var on := _rl_skills_skills.has(sid)
-		btn.disabled = (not on) and _rl_skills_skills.size() >= RL_DATA.MAX_ACTIVE_SKILLS
-		btn.self_modulate = Color(1.0, 0.94, 0.74) if on else Color(0.78, 0.85, 0.93)
-		btn.button_pressed = on
-	for pid in _rl_passive_btns.keys():
-		var btn2: Button = _rl_passive_btns[pid]
-		var on2 := _rl_skills_passives.has(pid)
-		btn2.disabled = (not on2) and _rl_skills_passives.size() >= RL_DATA.MAX_PASSIVES
-		btn2.self_modulate = Color(0.82, 1.0, 0.94) if on2 else Color(0.78, 0.85, 0.93)
-		btn2.button_pressed = on2
-	_rl_rebuild_equipped_orbs()
+			if _rl_skills_skills.size() >= RL_DATA.MAX_ACTIVE_SKILLS:
+				if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
+					_rl_skills_status.text = "战技最多装入 %d 个" % RL_DATA.MAX_ACTIVE_SKILLS
+				return
+			_rl_skills_skills.append(_rl_skills_selected_id)
+	_rl_skills_dirty = true
+	_rl_skills_sync_slot_memory()
+	_rl_refresh_skills_view()
 	if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-		_rl_skills_status.text = "已选战技 %d / %d · 秘法 %d / %d" % [
-			_rl_skills_skills.size(), RL_DATA.MAX_ACTIVE_SKILLS,
-			_rl_skills_passives.size(), RL_DATA.MAX_PASSIVES]
+		_rl_skills_status.text = "%s 已%s预设 %d（未保存）" % [
+			sk_name, "装入" if (_rl_skills_skills.has(_rl_skills_selected_id) if _rl_skills_selected_type == "skill" else _rl_skills_passives.has(_rl_skills_selected_id)) else "卸下",
+			_rl_skills_slot + 1]
 
 
-func _rl_on_skill_toggled(pressed: bool, sid: String) -> void:
-	if pressed:
-		if _rl_skills_skills.size() >= RL_DATA.MAX_ACTIVE_SKILLS:
-			if _rl_skill_btns.has(sid):
-				(_rl_skill_btns[sid] as Button).set_pressed_no_signal(false)
-			if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-				_rl_skills_status.text = "战技最多选择 %d 个" % RL_DATA.MAX_ACTIVE_SKILLS
-			return
-		if not _rl_skills_skills.has(sid):
-			_rl_skills_skills.append(sid)
-	elif _rl_skills_skills.has(sid):
-		if _rl_skills_skills.size() <= 1:
-			if _rl_skill_btns.has(sid):
-				(_rl_skill_btns[sid] as Button).set_pressed_no_signal(true)
-			if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-				_rl_skills_status.text = "至少保留 1 个战技"
-			return
-		_rl_skills_skills.erase(sid)
-	_rl_refresh_skills_buttons()
+func _rl_refresh_skills_view() -> void:
+	for key in _rl_skills_tab_btns.keys():
+		var tab_btn := _rl_skills_tab_btns[key] as Button
+		if tab_btn == null or not is_instance_valid(tab_btn):
+			continue
+		tab_btn.button_pressed = String(key) == _rl_skills_tab
+		tab_btn.self_modulate = Color(1.0, 0.94, 0.74) if String(key) == _rl_skills_tab else Color(0.78, 0.85, 0.93)
+	for sid in _rl_skill_btns.keys():
+		var card = _rl_skill_btns[sid]
+		if card != null and is_instance_valid(card):
+			card.set_card_state(_rl_skills_selected_type == "skill" and String(sid) == _rl_skills_selected_id, _rl_skills_skills.has(String(sid)))
+	for pid in _rl_passive_btns.keys():
+		var pcard = _rl_passive_btns[pid]
+		if pcard != null and is_instance_valid(pcard):
+			pcard.set_card_state(_rl_skills_selected_type == "passive" and String(pid) == _rl_skills_selected_id, _rl_skills_passives.has(String(pid)))
+	_rl_rebuild_skills_presets_box()
+	_rl_refresh_skill_detail()
+	_rl_refresh_skills_status()
 
 
-func _rl_on_passive_toggled(pressed: bool, pid: String) -> void:
-	if pressed:
-		if _rl_skills_passives.size() >= RL_DATA.MAX_PASSIVES:
-			if _rl_passive_btns.has(pid):
-				(_rl_passive_btns[pid] as Button).set_pressed_no_signal(false)
-			if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-				_rl_skills_status.text = "秘法最多选择 %d 个" % RL_DATA.MAX_PASSIVES
-			return
-		if not _rl_skills_passives.has(pid):
-			_rl_skills_passives.append(pid)
-	elif _rl_skills_passives.has(pid):
-		_rl_skills_passives.erase(pid)
-	_rl_refresh_skills_buttons()
+func _rl_refresh_skill_detail() -> void:
+	if _rl_skills_detail_card == null or not is_instance_valid(_rl_skills_detail_card):
+		return
+	var data := _rl_selected_skill_data()
+	if data.is_empty():
+		var first_skill: Dictionary = RL_DATA.skill_by_id(_rl_skills_class, String(_rl_skills_skills[0])) if not _rl_skills_skills.is_empty() else {}
+		if not first_skill.is_empty():
+			_rl_skills_selected_type = "skill"
+			_rl_skills_selected_id = String(first_skill.get("id", ""))
+			data = first_skill
+	if data.is_empty():
+		return
+	var eq := _rl_skills_skills.has(_rl_skills_selected_id) if _rl_skills_selected_type == "skill" else _rl_skills_passives.has(_rl_skills_selected_id)
+	_rl_skills_detail_card.setup(data, _rl_skills_selected_type, _rl_skills_class_color(_rl_skills_class), false)
+	_rl_skills_detail_card.show_name = false
+	_rl_skills_detail_card.set_card_state(true, eq)
+	_rl_skills_detail_title.text = String(data.get("name", _rl_skills_selected_id))
+	if _rl_skills_selected_type == "skill":
+		var radius := int(round(float(data.get("radius", 0.0))))
+		var targets := int(data.get("max_targets", 0))
+		var target_txt := "全部敌人" if targets <= 0 else "最多 %d 人" % targets
+		var meta := "战技 · 冷却 %.1f 秒\n范围 %d 码 · %s" % [float(data.get("cd", 0.0)), radius, target_txt]
+		var eff: Dictionary = data.get("effect", {})
+		if not eff.is_empty():
+			var st := String(eff.get("status", ""))
+			var st_name := String(((RL_DATA.STATUSES.get(st, {}) as Dictionary).get("name", st)))
+			meta += "\n尝试%s · 基础概率 %d%% · 持续 %.1f 秒" % [st_name, int(round(float(eff.get("chance", 0.0)) * 100.0)), float(eff.get("duration", 0.0))]
+		_rl_skills_detail_meta.text = meta
+	else:
+		_rl_skills_detail_meta.text = "秘法 · 被动效果"
+	_rl_skills_detail_desc.text = String(data.get("desc", ""))
+	_rl_skills_detail_hint.text = "当前编辑：预设 %d%s" % [_rl_skills_slot + 1, "（未保存）" if _rl_skills_dirty else ""]
+	if _rl_skills_equip_btn != null and is_instance_valid(_rl_skills_equip_btn):
+		_rl_skills_equip_btn.text = "从预设卸下" if eq else "装入预设"
+		_rl_skills_equip_btn.add_theme_color_override("font_color", Color("#ffd6d6") if eq else Color("#eaeaea"))
+
+
+func _rl_refresh_skills_status() -> void:
+	if _rl_skills_status == null or not is_instance_valid(_rl_skills_status):
+		return
+	if _rl_skills_dirty and _rl_skills_status.text.ends_with("未保存）"):
+		return
+	_rl_skills_status.text = "编辑预设 %d/%d%s · 战技 %d/%d · 秘法 %d/%d" % [
+		_rl_skills_slot + 1, RL_STORE.PRESET_SLOT_COUNT,
+		"（未保存）" if _rl_skills_dirty else "",
+		_rl_skills_skills.size(), RL_DATA.MAX_ACTIVE_SKILLS,
+		_rl_skills_passives.size(), RL_DATA.MAX_PASSIVES]
 
 
 func _rl_reset_skills_default() -> void:
 	_rl_skills_skills = RL_DATA.default_skills_for(_rl_skills_class)
 	_rl_skills_passives = RL_DATA.default_passives_for(_rl_skills_class)
-	_rl_refresh_skills_buttons()
+	_rl_skills_dirty = true
+	_rl_skills_sync_slot_memory()
+	_rl_refresh_skills_view()
 	if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-		_rl_skills_status.text = "已恢复 %s 的默认方案（尚未保存）" % RL_DATA.class_name_of(_rl_skills_class)
+		_rl_skills_status.text = "预设 %d 已恢复默认（尚未保存）" % (_rl_skills_slot + 1)
 
 
 func _rl_save_skills_preset() -> void:
+	_rl_skills_sync_slot_memory()
 	var store = _rl_store()
-	var presets: Dictionary = store.load_skill_presets()
-	presets[_rl_skills_class] = {
-		"skills": _rl_skills_skills.duplicate(),
-		"passives": _rl_skills_passives.duplicate(),
-	}
-	store.save_skill_presets(presets)
-	_rl_page_note = "已保存 %s 的技能预设" % RL_DATA.class_name_of(_rl_skills_class)
-	_open_roguelike_skills_page(_rl_skills_class)
+	if store.save_skill_presets(_rl_skills_presets):
+		_rl_skills_dirty = false
+		_rl_page_note = "已保存 %s 的预设 %d" % [RL_DATA.class_name_of(_rl_skills_class), _rl_skills_slot + 1]
+		if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
+			_rl_skills_status.text = "已保存预设 %d（战技 %d/%d · 秘法 %d/%d）" % [
+				_rl_skills_slot + 1, _rl_skills_skills.size(), RL_DATA.MAX_ACTIVE_SKILLS,
+				_rl_skills_passives.size(), RL_DATA.MAX_PASSIVES]
+		_rl_refresh_skill_detail_hint()
+	else:
+		if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
+			_rl_skills_status.text = "保存失败：仓库写入不可用"
+
+
+func _rl_refresh_skill_detail_hint() -> void:
+	if _rl_skills_detail_hint != null and is_instance_valid(_rl_skills_detail_hint):
+		_rl_skills_detail_hint.text = "当前编辑：预设 %d%s" % [_rl_skills_slot + 1, "（未保存）" if _rl_skills_dirty else ""]
 
 
 func _rl_upgrade_find(items: Array, uid: String) -> Dictionary:
@@ -3009,7 +3296,13 @@ func _maybe_shot() -> void:
 			if rl_view == "stash":
 				_open_roguelike_stash_page(_str_arg(args, "--rl-class", "triangle"))
 			elif rl_view == "skills":
-				_open_roguelike_skills_page(_str_arg(args, "--rl-class", "triangle"))
+				var sk_cid := _str_arg(args, "--rl-class", "triangle")
+				_open_roguelike_skills_page(sk_cid)
+				if args.has("--rl-slot"):
+					_rl_select_skills_slot(int(_str_arg(args, "--rl-slot", "0")))
+				if args.has("--rl-skill"):
+					var sk_type := "passive" if args.has("--rl-passive") else "skill"
+					_rl_select_skill(_str_arg(args, "--rl-skill", ""), sk_type)
 			elif rl_view == "upgrade":
 				_open_roguelike_upgrade_page()
 			elif args.has("--rl-lobby-hover") and is_instance_valid(_page):
