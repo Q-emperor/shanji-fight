@@ -5,6 +5,7 @@ extends SceneTree
 
 const MENU_SCENE := "res://scenes/ui/main_menu.tscn"
 const SETTINGS_SCRIPT := "res://scripts/ui/settings.gd"
+const RL_STORE := preload("res://scripts/roguelike/roguelike_store.gd")
 
 var _fails: Array[String] = []
 
@@ -815,12 +816,61 @@ func _check_grand_modes(menu: Node) -> void:
 			var b2 := node as Button
 			if b2.text == "":
 				card_btns2.append(b2)
+	var rl_store = RL_STORE.new()
+	rl_store.base_path = "user://roguelike_test_menu_store.json"
+	rl_store.fallback_path = "user://roguelike_test_menu_store_fallback.json"
+	rl_store.clear()
+	menu.set("_rl_store_ref", rl_store)
 	if card_btns2.size() >= 2:
 		(card_btns2[1] as Button).pressed.emit()
-	_eq("点山鸡往事·残卷进入肉鸽雏形", String(menu.get("_page_kind")), "roguelike")
+	_eq("点山鸡往事·残卷进入肉鸽大厅", String(menu.get("_page_kind")), "roguelike_lobby")
+	var lobby_page := menu.get("_page") as Control
+	_eq("肉鸽大厅已挂出 RoguelikeLobby",
+			lobby_page != null and lobby_page.find_child("RoguelikeLobby", true, false) != null, true)
+	var skills_entry := lobby_page.find_child("RogueMenu_skills", true, false) as Button if lobby_page != null else null
+	_eq("肉鸽大厅有技能预设入口", skills_entry != null, true)
+	if skills_entry != null:
+		skills_entry.pressed.emit()
+	_eq("大厅进入技能预设页", String(menu.get("_page_kind")), "rl_skills")
+	var skills_page := menu.get("_page") as Control
+	_eq("技能预设页有职业页签", skills_page != null and skills_page.find_child("RlSkillsClass_triangle", true, false) != null, true)
+	var skill_opt := skills_page.find_child("RlSkillOption_bladestorm", true, false) as Button if skills_page != null else null
+	_eq("技能预设页列出战技", skill_opt != null, true)
+	if skill_opt != null:
+		skill_opt.toggled.emit(true)
+	var save_btn := skills_page.find_child("RlSkillsSave", true, false) as Button if skills_page != null else null
+	if save_btn != null:
+		save_btn.pressed.emit()
+	_eq("技能预设写进仓库存档", rl_store.load_skill_presets().has("triangle"), true)
+	menu.call("_open_roguelike_lobby_page")
+	var lobby_page2 := menu.get("_page") as Control
+	var stash_entry := lobby_page2.find_child("RogueMenu_stash", true, false) as Button if lobby_page2 != null else null
+	if stash_entry != null:
+		stash_entry.pressed.emit()
+	_eq("大厅进入仓库页", String(menu.get("_page_kind")), "rl_stash")
+	var stash_page := menu.get("_page") as Control
+	_eq("仓库页有职业页签", stash_page != null and stash_page.find_child("StashClass_triangle", true, false) != null, true)
+	menu.call("_open_roguelike_lobby_page")
+	var lobby_page3 := menu.get("_page") as Control
+	var upgrade_entry := lobby_page3.find_child("RogueMenu_upgrade", true, false) as Button if lobby_page3 != null else null
+	if upgrade_entry != null:
+		upgrade_entry.pressed.emit()
+	_eq("大厅进入强化页", String(menu.get("_page_kind")), "rl_upgrade")
+	menu.call("_open_roguelike_lobby_page")
+	var lobby_page4 := menu.get("_page") as Control
+	var start_btn := lobby_page4.find_child("RogueLobbyStart", true, false) as Button if lobby_page4 != null else null
+	_eq("肉鸽大厅有开始/继续按钮", start_btn != null, true)
+	if start_btn != null:
+		start_btn.pressed.emit()
+	_eq("大厅开始进入对局页", String(menu.get("_page_kind")), "roguelike")
 	var rl_page := menu.get("_page") as Control
-	_eq("肉鸽雏形页已挂出 RoguelikePlay",
+	_eq("肉鸽页已挂出 RoguelikePlay",
 			rl_page != null and rl_page.find_child("RoguelikePlay", true, false) != null, true)
+	menu.set("_rl_store_ref", null)
+	for p in ["user://roguelike_test_menu_store.json", "user://roguelike_test_menu_store_fallback.json"]:
+		var abs_path := ProjectSettings.globalize_path(p)
+		if FileAccess.file_exists(abs_path):
+			DirAccess.remove_absolute(abs_path)
 	menu.call("_open_grand_page")
 	_eq("大模式页不改变具体玩法", String(menu.get("_mode")), "identity")
 	menu.call("_close_page")

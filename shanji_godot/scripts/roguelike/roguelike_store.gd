@@ -3,10 +3,12 @@ class_name RoguelikeStore
 
 ## 肉鸽仓库持久化。
 ## 局内装备放背包（RoguelikeSim.backpack），离开/通关后带出到仓库；
+## 大厅的出阵装备与技能预设也保存在同一份存档里。
 ## user:// 写不了时自动退回 exe 同目录的「山鸡杀仓库.json」。
 
 const DEFAULT_PATH := "user://roguelike_store.json"
 const FALLBACK_FILE := "山鸡杀仓库.json"
+const DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 
 var base_path := DEFAULT_PATH
 var fallback_path := ""
@@ -41,6 +43,20 @@ func _ensure_parent_dir(path: String) -> bool:
 	if dir == "" or DirAccess.dir_exists_absolute(dir):
 		return true
 	return DirAccess.make_dir_recursive_absolute(dir) == OK
+
+
+func _read_dict(path: String) -> Dictionary:
+	var abs := _abs_path(path)
+	if not FileAccess.file_exists(abs):
+		return {}
+	var f := FileAccess.open(abs, FileAccess.READ)
+	if f == null:
+		return {}
+	var raw = JSON.parse_string(f.get_as_text())
+	f.close()
+	if raw is Dictionary:
+		return raw
+	return {}
 
 
 func _read_file(path: String) -> Array:
@@ -85,17 +101,8 @@ func load_items() -> Array:
 
 
 func _read_shards_file(path: String) -> int:
-	var abs := _abs_path(path)
-	if not FileAccess.file_exists(abs):
-		return 0
-	var f := FileAccess.open(abs, FileAccess.READ)
-	if f == null:
-		return 0
-	var raw = JSON.parse_string(f.get_as_text())
-	f.close()
-	if raw is Dictionary:
-		return maxi(0, int((raw as Dictionary).get("relic_shards", 0)))
-	return 0
+	var raw := _read_dict(path)
+	return maxi(0, int(raw.get("relic_shards", 0)))
 
 
 func load_relic_shards() -> int:
@@ -105,15 +112,129 @@ func load_relic_shards() -> int:
 	return best
 
 
-func _save_raw(items: Array, shards: int) -> bool:
+func _clean_loadout(loadout, valid_uids: Dictionary = {}) -> Dictionary:
+	var out: Dictionary = {}
+	if not (loadout is Dictionary):
+		return out
+	var seen: Dictionary = {}
+	for cid_raw in (loadout as Dictionary).keys():
+		var cid := String(cid_raw)
+		var slots_raw = (loadout as Dictionary)[cid_raw]
+		if not (slots_raw is Dictionary):
+			continue
+		var slots_out: Dictionary = {}
+		for slot_raw in (slots_raw as Dictionary).keys():
+			var slot := String(slot_raw)
+			var uid := String((slots_raw as Dictionary)[slot_raw])
+			if not DATA.EQUIP_SLOTS.has(slot) or uid == "":
+				continue
+			if seen.has(uid):
+				continue
+			if not valid_uids.is_empty() and not valid_uids.has(uid):
+				continue
+			seen[uid] = true
+			slots_out[slot] = uid
+		if not slots_out.is_empty():
+			out[cid] = slots_out
+	return out
+
+
+func _clean_presets(presets) -> Dictionary:
+	var out: Dictionary = {}
+	if not (presets is Dictionary):
+		return out
+	for cls in DATA.CLASSES:
+		var cid := String(cls.get("id", ""))
+		var raw = (presets as Dictionary).get(cid, null)
+		if not (raw is Dictionary):
+			continue
+		var src: Dictionary = raw
+		var valid_skills: Array = []
+		for sk in DATA.skills_of(cid):
+			valid_skills.append(String(sk.get("id", "")))
+		var valid_passives: Array = []
+		for ps in DATA.passives_of(cid):
+			valid_passives.append(String(ps.get("id", "")))
+		var skills: Array = []
+		var sk_raw = src.get("skills", [])
+		if sk_raw is Array:
+			for sid in sk_raw:
+				var s := String(sid)
+				if valid_skills.has(s) and not skills.has(s) and skills.size() < DATA.MAX_ACTIVE_SKILLS:
+					skills.append(s)
+		if skills.is_empty():
+			skills = DATA.default_skills_for(cid)
+		var passives: Array = []
+		var ps_raw = src.get("passives", [])
+		if ps_raw is Array:
+			for pid in ps_raw:
+				var pid_s := String(pid)
+				if valid_passives.has(pid_s) and not passives.has(pid_s) and passives.size() < DATA.MAX_PASSIVES:
+					passives.append(pid_s)
+		else:
+			passives = DATA.default_passives_for(cid)
+		out[cid] = {"skills": skills, "passives": passives}
+	return out
+
+
+## 出阵装备（按职业）：{ class_id: { slot: uid } }；跨路径按先到先得合并。
+func load_loadout() -> Dictionary:
+	var merged: Dictionary = {}
+	for p in _search_paths():
+		var raw := _read_dict(String(p))
+		var lo = raw.get("loadout", {})
+		if not (lo is Dictionary):
+			continue
+		for cid_raw in (lo as Dictionary).keys():
+			var cid := String(cid_raw)
+			if not merged.has(cid):
+				merged[cid] = {}
+			var slots_raw = (lo as Dictionary)[cid_raw]
+			if not (slots_raw is Dictionary):
+				continue
+			for slot_raw in (slots_raw as Dictionary).keys():
+				var slot := String(slot_raw)
+				if not (merged[cid] as Dictionary).has(slot):
+					var uid := String((slots_raw as Dictionary)[slot_raw])
+					if uid != "" and DATA.EQUIP_SLOTS.has(slot):
+						(merged[cid] as Dictionary)[slot] = uid
+	return _clean_loadout(merged)
+
+
+func load_skill_presets() -> Dictionary:
+	var merged: Dictionary = {}
+	for p in _search_paths():
+		var raw := _read_dict(String(p))
+		var presets = raw.get("skill_presets", {})
+		if not (presets is Dictionary):
+			continue
+		for cid_raw in (presets as Dictionary).keys():
+			var cid := String(cid_raw)
+			if merged.has(cid):
+				continue
+			if (presets as Dictionary)[cid_raw] is Dictionary:
+				merged[cid] = ((presets as Dictionary)[cid_raw] as Dictionary).duplicate(true)
+	return _clean_presets(merged)
+
+
+func _save_state(items: Array, shards: int, loadout, presets) -> bool:
 	var clean: Array = []
+	var valid_uids: Dictionary = {}
 	for it in items:
 		if it is Dictionary and not (it as Dictionary).is_empty():
 			var copy: Dictionary = (it as Dictionary).duplicate(true)
 			if String(copy.get("uid", "")) == "":
 				copy["uid"] = new_uid()
+			valid_uids[String(copy.get("uid", ""))] = true
 			clean.append(copy)
-	var text := JSON.stringify({"version": 2, "items": clean, "relic_shards": maxi(0, shards)}, "  ")
+	var payload := {
+		"version": 3,
+		"items": clean,
+		"relic_shards": maxi(0, shards),
+		"loadout": _clean_loadout(loadout, valid_uids),
+		"skill_presets": _clean_presets(presets),
+	}
+	var text := JSON.stringify(payload, "  ")
 	for p in _search_paths():
 		var path := String(p)
 		if not _ensure_parent_dir(path):
@@ -128,14 +249,22 @@ func _save_raw(items: Array, shards: int) -> bool:
 
 
 func save_items(items: Array) -> bool:
-	return _save_raw(items, load_relic_shards())
+	return _save_state(items, load_relic_shards(), load_loadout(), load_skill_presets())
+
+
+func save_loadout(loadout: Dictionary) -> bool:
+	return _save_state(load_items(), load_relic_shards(), loadout, load_skill_presets())
+
+
+func save_skill_presets(presets: Dictionary) -> bool:
+	return _save_state(load_items(), load_relic_shards(), load_loadout(), presets)
 
 
 func add_relic_shards(amount: int) -> int:
 	if amount <= 0:
 		return load_relic_shards()
 	var total := load_relic_shards() + amount
-	_save_raw(load_items(), total)
+	_save_state(load_items(), total, load_loadout(), load_skill_presets())
 	return total
 
 
@@ -163,12 +292,57 @@ func remove_uid(uid: String) -> bool:
 		out.append(it)
 	if not removed:
 		return false
-	save_items(out)
+	var loadout := load_loadout()
+	for cid in loadout.keys():
+		var slots: Dictionary = loadout[cid]
+		for slot in slots.keys():
+			if String(slots[slot]) == uid:
+				slots.erase(slot)
+		if slots.is_empty():
+			loadout.erase(cid)
+	_save_state(out, load_relic_shards(), loadout, load_skill_presets())
 	return true
 
 
+## 取出一套按职业配置的出阵装备：把这些装备从仓库移走并清掉引用。
+func take_loadout(class_id: String) -> Array:
+	var all := load_items()
+	var by_uid: Dictionary = {}
+	for it in all:
+		by_uid[String((it as Dictionary).get("uid", ""))] = it
+	var loadout := load_loadout()
+	var chosen: Dictionary = loadout.get(class_id, {})
+	var out: Array = []
+	var taken: Dictionary = {}
+	for slot in DATA.EQUIP_SLOTS:
+		var uid := String(chosen.get(slot, ""))
+		if uid == "" or taken.has(uid) or not by_uid.has(uid):
+			continue
+		var item: Dictionary = by_uid[uid]
+		if not DATA.is_compatible(item, class_id) or String(item.get("slot", "")) != String(slot):
+			continue
+		out.append((item as Dictionary).duplicate(true))
+		taken[uid] = true
+	if out.is_empty():
+		return out
+	var remaining: Array = []
+	for it in all:
+		if taken.has(String((it as Dictionary).get("uid", ""))):
+			continue
+		remaining.append(it)
+	for cid in loadout.keys():
+		var slots: Dictionary = loadout[cid]
+		for slot in slots.keys():
+			if taken.has(String(slots[slot])):
+				slots.erase(slot)
+		if slots.is_empty():
+			loadout.erase(cid)
+	_save_state(remaining, load_relic_shards(), loadout, load_skill_presets())
+	return out
+
+
 func clear() -> bool:
-	return save_items([])
+	return _save_state([], load_relic_shards(), {}, load_skill_presets())
 
 
 func new_uid() -> String:

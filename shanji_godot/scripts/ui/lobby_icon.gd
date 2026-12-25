@@ -134,6 +134,23 @@ func _draw() -> void:
 				_p(0.44, 0.46), _p(0.56, 0.34), _p(0.72, 0.34), _p(0.72, 0.52),
 				_p(0.62, 0.70), _p(0.44, 0.78), _p(0.36, 0.60)
 			], color, w)
+		"chest":
+			## 宝箱：仓库
+			draw_rect(Rect2(_p(0.14, 0.36), Vector2(size.x * 0.72, size.y * 0.44)), color, false, w)
+			draw_polyline([_p(0.14, 0.36), _p(0.24, 0.20), _p(0.76, 0.20), _p(0.86, 0.36)], color, w)
+			draw_line(_p(0.14, 0.52), _p(0.86, 0.52), color, w)
+			draw_rect(Rect2(_p(0.44, 0.46), Vector2(size.x * 0.12, size.y * 0.14)), color, false, w)
+		"skill":
+			## 书上菱形：技能预设
+			draw_rect(Rect2(_p(0.18, 0.14), Vector2(size.x * 0.64, size.y * 0.72)), color, false, w)
+			draw_line(_p(0.5, 0.14), _p(0.5, 0.86), color, w)
+			draw_polyline([_p(0.5, 0.34), _p(0.62, 0.5), _p(0.5, 0.66), _p(0.38, 0.5), _p(0.5, 0.34)], color, w)
+		"upgrade":
+			## 向上的双箭头：强化
+			draw_line(_p(0.5, 0.84), _p(0.5, 0.26), color, w)
+			draw_polyline([_p(0.28, 0.46), _p(0.5, 0.22), _p(0.72, 0.46)], color, w)
+			draw_polyline([_p(0.30, 0.70), _p(0.5, 0.48), _p(0.70, 0.70)], color, w)
+			draw_line(_p(0.26, 0.84), _p(0.74, 0.84), color, w)
 		"arrow":
 			draw_polyline([_p(0.36, 0.20), _p(0.66, 0.50), _p(0.36, 0.80)], color, w)
 		_:

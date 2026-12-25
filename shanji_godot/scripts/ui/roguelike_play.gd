@@ -63,6 +63,7 @@ var _plan_class_id := ""
 var _plan_skills: Array = []
 var _plan_passives: Array = []
 var _stored_shards := 0
+var _saved_result_state := ""
 var _result_title: Label
 var _result_info: Label
 var _result_again: Button
@@ -655,13 +656,23 @@ func _on_class_pressed(index: int) -> void:
 	if index < 0 or index >= D.CLASSES.size():
 		return
 	var cls: Dictionary = D.CLASSES[index]
-	_open_plan_overlay(String(cls.get("id", "triangle")))
+	_start_class(String(cls.get("id", "triangle")))
 
 
 func _start_class(cid: String) -> void:
-	sim.start_run(cid)
-	if _plan_class_id == cid and not _plan_skills.is_empty():
-		sim.set_loadout(_plan_skills, _plan_passives)
+	var presets: Dictionary = store.load_skill_presets()
+	var preset: Dictionary = presets.get(cid, {})
+	var loadout: Array = store.take_loadout(cid)
+	var initial: Dictionary = {}
+	for item in loadout:
+		if not (item is Dictionary):
+			continue
+		var slot := String((item as Dictionary).get("slot", ""))
+		if slot != "" and D.EQUIP_SLOTS.has(slot):
+			initial[slot] = item
+	sim.start_run(cid, initial, preset)
+	_saved_result_state = ""
+	_warehouse_items = store.load_items()
 	_floaters.clear()
 	_flashes.clear()
 	_close_all_overlays()
@@ -683,6 +694,7 @@ func _close_all_overlays() -> void:
 
 func _on_restart_pressed() -> void:
 	sim.reset()
+	_saved_result_state = ""
 	_floaters.clear()
 	_flashes.clear()
 	_close_all_overlays()
@@ -792,6 +804,12 @@ func _on_plan_cancel_pressed() -> void:
 func _on_plan_start_pressed() -> void:
 	if _plan_class_id == "":
 		return
+	var presets: Dictionary = store.load_skill_presets()
+	presets[_plan_class_id] = {
+		"skills": _plan_skills.duplicate(),
+		"passives": _plan_passives.duplicate(),
+	}
+	store.save_skill_presets(presets)
 	_plan_overlay.visible = false
 	_start_class(_plan_class_id)
 
@@ -821,9 +839,6 @@ func _on_continue_pressed() -> void:
 func _on_leave_pressed() -> void:
 	if not sim.leave_run():
 		return
-	if not sim.extracted_items.is_empty():
-		_warehouse_items = store.add_items(sim.extracted_items)
-		_refresh_warehouse()
 	_leave_overlay.visible = false
 	_show_result_overlay()
 
@@ -1116,6 +1131,11 @@ func _show_result_overlay() -> void:
 	var st := String(sim.state)
 	var win := st == "victory"
 	var left := st == "extracted"
+	if (win or left) and _saved_result_state != st:
+		_saved_result_state = st
+		if not sim.extracted_items.is_empty():
+			_warehouse_items = store.add_items(sim.extracted_items)
+			_refresh_warehouse()
 	if win:
 		_result_title.text = "残卷通关"
 		_result_title.add_theme_color_override("font_color", GOLD)

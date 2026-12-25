@@ -425,6 +425,35 @@ func _test_store() -> void:
 	_eq("仓库删除后剩 2 件", st.load_items().size(), 2)
 	st.clear()
 	_eq("仓库清空", st.load_items().size(), 0)
+	# 出阵配置与技能预设跨局保存。
+	var saved: Array = st.add_items([
+		DATA.make_item("weapon", 1, rng, "triangle"),
+		DATA.make_item("armor", 2, rng, ""),
+		DATA.make_item("boots", 0, rng, ""),
+	])
+	var weapon_uid := ""
+	var armor_uid := ""
+	for it in saved:
+		if String((it as Dictionary).get("slot", "")) == "weapon":
+			weapon_uid = String((it as Dictionary).get("uid", ""))
+		elif String((it as Dictionary).get("slot", "")) == "armor":
+			armor_uid = String((it as Dictionary).get("uid", ""))
+	_eq("出阵配置写入", st.save_loadout({"triangle": {"weapon": weapon_uid, "armor": armor_uid}}), true)
+	_eq("技能预设写入", st.save_skill_presets({"triangle": {"skills": ["whirl", "bladestorm"], "passives": ["bloodlust", "keen_edge"]}}), true)
+	var loaded_loadout: Dictionary = st.load_loadout()
+	_eq("出阵配置读回职业", loaded_loadout.has("triangle"), true)
+	_eq("出阵配置读回 2 槽", (loaded_loadout.get("triangle", {}) as Dictionary).size(), 2)
+	var loaded_presets: Dictionary = st.load_skill_presets()
+	_eq("技能预设读回战技", loaded_presets.get("triangle", {}).get("skills", []), ["whirl", "bladestorm"])
+	_eq("技能预设读回秘法", loaded_presets.get("triangle", {}).get("passives", []), ["bloodlust", "keen_edge"])
+	var taken: Array = st.take_loadout("triangle")
+	_eq("出阵取回 2 件装备", taken.size(), 2)
+	_eq("出阵取回后仓库剩 1 件", st.load_items().size(), 1)
+	_eq("出阵取回后清掉该职业配置", st.load_loadout().has("triangle"), false)
+	_eq("出阵取回不清技能预设", st.load_skill_presets().has("triangle"), true)
+	st.clear()
+	_eq("清空仓库保留技能预设", st.load_skill_presets().has("triangle"), true)
+	st.save_skill_presets({})
 	for p in [path, "user://roguelike_test_store_fallback.json"]:
 		var ap := ProjectSettings.globalize_path(p)
 		if FileAccess.file_exists(ap):
@@ -442,19 +471,32 @@ func _test_ui() -> void:
 	await process_frame
 	_eq("界面默认显示选英雄浮层", bool(play.get("_class_overlay").visible), true)
 	_eq("四个职业按钮", (play.get("_class_buttons") as Array).size(), 4)
-	# 点职业先进入战技/秘法方案浮层。
+	# 局外仓库出阵的装备与技能预设跨局生效。
+	var rng_ui := RandomNumberGenerator.new()
+	rng_ui.seed = 77
+	var pre_weapon: Dictionary = DATA.make_item("weapon", 1, rng_ui, "triangle")
+	var added_ui: Array = play.store.add_items([pre_weapon])
+	var pre_uid := String((added_ui[0] as Dictionary).get("uid", ""))
+	play.store.save_loadout({"triangle": {"weapon": pre_uid}})
 	play.call("_on_class_pressed", 0)
 	await process_frame
-	_eq("选职业后显示方案浮层", bool(play.get("_plan_overlay").visible), true)
-	_eq("方案浮层列出 3 个战技", (play.get("_plan_skill_box") as Node).get_child_count(), 3)
-	_eq("方案浮层列出 4 个秘法", (play.get("_plan_passive_box") as Node).get_child_count(), 4)
-	play.call("_on_plan_cancel_pressed")
+	var sim = play.get("sim")
+	_eq("选职业后直接开局", String(sim.state), "playing")
+	_eq("开局带入出阵装备", String(sim.equipment.get("weapon", {}).get("uid", "")), pre_uid)
+	_eq("开局后出阵装备已从仓库取出", play.store.load_items().size(), 0)
+	_eq("开局读取默认技能预设", sim.active_skills.size(), 2)
+	_eq("开局读取默认秘法预设", sim.active_passives.size(), 2)
+	_eq("选职业后关闭选英雄浮层", bool(play.get("_class_overlay").visible), false)
+	# 技能预设保存后可被开局读取。
+	play.store.save_skill_presets({"diamond": {"skills": ["pierce"], "passives": ["precision_shot"]}})
+	play.call("_start_class", "diamond")
 	await process_frame
-	_eq("取消方案回到选英雄", bool(play.get("_class_overlay").visible), true)
+	_eq("开局应用已保存战技预设", sim.active_skills, ["pierce"])
+	_eq("开局应用已保存秘法预设", sim.active_passives, ["precision_shot"])
 
 	play.call("debug_start", "diamond", true, false)
 	await process_frame
-	var sim = play.get("sim")
+	sim = play.get("sim")
 	_eq("界面开始战斗", String(sim.state), "playing")
 	_eq("界面演示棋子已摆放", String(sim.pieces[0]), "soldier")
 	_eq("界面马棋子全局已摆放", String(sim.pieces[1]), "horse")

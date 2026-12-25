@@ -106,15 +106,47 @@ func _reset_run_state() -> void:
 	_hero_dot_accum = 0.0
 
 
-func start_run(cid: String) -> void:
+func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Dictionary = {}) -> void:
 	_reset_run_state()
 	hero_class = D.class_by_id(cid).duplicate(true)
 	class_id = String(hero_class.get("id", "triangle"))
 	active_skills = D.default_skills_for(class_id)
 	active_passives = D.default_passives_for(class_id)
+	if not skill_preset.is_empty():
+		var chosen_skills: Array = []
+		var raw_skills = skill_preset.get("skills", [])
+		if raw_skills is Array:
+			for sid in raw_skills:
+				if chosen_skills.size() >= D.MAX_ACTIVE_SKILLS:
+					break
+				var sid_s := String(sid)
+				if not chosen_skills.has(sid_s) and not D.skill_by_id(class_id, sid_s).is_empty():
+					chosen_skills.append(sid_s)
+		if not chosen_skills.is_empty():
+			active_skills = chosen_skills
+		if skill_preset.has("passives"):
+			var chosen_passives: Array = []
+			var raw_passives = skill_preset.get("passives", [])
+			if raw_passives is Array:
+				for pid in raw_passives:
+					if chosen_passives.size() >= D.MAX_PASSIVES:
+						break
+					var pid_s := String(pid)
+					if not chosen_passives.has(pid_s) and not D.passive_by_id(class_id, pid_s).is_empty():
+						chosen_passives.append(pid_s)
+			active_passives = chosen_passives
 	skill_cds = []
 	for i in active_skills.size():
 		skill_cds.append(0.0)
+	if not initial_equipment.is_empty():
+		for slot in D.EQUIP_SLOTS:
+			var item = initial_equipment.get(slot, null)
+			if not (item is Dictionary) or (item as Dictionary).is_empty():
+				continue
+			var copy: Dictionary = (item as Dictionary).duplicate(true)
+			if not D.is_compatible(copy, class_id) or String(copy.get("slot", "")) != String(slot):
+				continue
+			equipment[slot] = copy
 	state = "playing"
 	wave = 1
 	piece_tokens = D.START_PIECE_TOKENS
