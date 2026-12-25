@@ -142,7 +142,16 @@ func _clean_loadout(loadout, valid_uids: Dictionary = {}) -> Dictionary:
 const PRESET_SLOT_COUNT := 3
 
 
-func _clean_preset_slot(src: Dictionary, cid: String, valid_skills: Array, valid_passives: Array) -> Dictionary:
+func _clean_preset_name(raw, index: int) -> String:
+	var nm := str(raw).strip_edges()
+	if nm == "":
+		return "预设 %d" % (index + 1)
+	if nm.length() > 12:
+		nm = nm.substr(0, 12)
+	return nm
+
+
+func _clean_preset_slot(src: Dictionary, cid: String, valid_skills: Array, valid_passives: Array, index: int = 0) -> Dictionary:
 	var skills: Array = []
 	var sk_raw = src.get("skills", null)
 	if sk_raw is Array:
@@ -161,7 +170,7 @@ func _clean_preset_slot(src: Dictionary, cid: String, valid_skills: Array, valid
 				passives.append(pid_s)
 	else:
 		passives = DATA.default_passives_for(cid)
-	return {"skills": skills, "passives": passives}
+	return {"name": _clean_preset_name(src.get("name", ""), index), "skills": skills, "passives": passives}
 
 
 func _clean_presets(presets) -> Dictionary:
@@ -185,23 +194,27 @@ func _clean_presets(presets) -> Dictionary:
 		if slots_raw is Array:
 			for i in PRESET_SLOT_COUNT:
 				if i < (slots_raw as Array).size() and (slots_raw as Array)[i] is Dictionary:
-					slots.append(_clean_preset_slot((slots_raw as Array)[i] as Dictionary, cid, valid_skills, valid_passives))
+					slots.append(_clean_preset_slot((slots_raw as Array)[i] as Dictionary, cid, valid_skills, valid_passives, i))
 				else:
 					slots.append({
+						"name": "预设 %d" % (i + 1),
 						"skills": DATA.default_skills_for(cid),
 						"passives": DATA.default_passives_for(cid),
 					})
 		else:
 			# 旧存档只有单套：作为预设 1，另外两个预设填默认方案。
-			slots.append(_clean_preset_slot(src, cid, valid_skills, valid_passives))
+			slots.append(_clean_preset_slot(src, cid, valid_skills, valid_passives, 0))
 			while slots.size() < PRESET_SLOT_COUNT:
+				var si := slots.size()
 				slots.append({
+					"name": "预设 %d" % (si + 1),
 					"skills": DATA.default_skills_for(cid),
 					"passives": DATA.default_passives_for(cid),
 				})
 		var active := clampi(int(src.get("active_slot", 0)), 0, PRESET_SLOT_COUNT - 1)
 		var active_slot: Dictionary = slots[active]
 		out[cid] = {
+			"name": String(active_slot.get("name", "预设 %d" % (active + 1))),
 			"skills": (active_slot.get("skills", []) as Array).duplicate(),
 			"passives": (active_slot.get("passives", []) as Array).duplicate(),
 			"slots": slots,
@@ -250,7 +263,21 @@ func load_skill_presets() -> Dictionary:
 	return _clean_presets(merged)
 
 
-func _save_state(items: Array, shards: int, loadout, presets) -> bool:
+## 破局者等级：每累计打通 5 小层升 1 级；等级无上限，升级不回退。
+func load_break_progress() -> Dictionary:
+	var best_level := 1
+	var best_progress := 0
+	for p in _search_paths():
+		var raw := _read_dict(String(p))
+		var lv := maxi(1, int(raw.get("break_level", 1)))
+		var pr := clampi(int(raw.get("break_progress", 0)), 0, 4)
+		if lv > best_level or (lv == best_level and pr > best_progress):
+			best_level = lv
+			best_progress = pr
+	return {"level": best_level, "progress": best_progress}
+
+
+func _save_state(items: Array, shards: int, loadout, presets, break_level: int = -1, break_progress: int = -1) -> bool:
 	var clean: Array = []
 	var valid_uids: Dictionary = {}
 	for it in items:
@@ -260,12 +287,20 @@ func _save_state(items: Array, shards: int, loadout, presets) -> bool:
 				copy["uid"] = new_uid()
 			valid_uids[String(copy.get("uid", ""))] = true
 			clean.append(copy)
+	if break_level < 0 or break_progress < 0:
+		var brk := load_break_progress()
+		if break_level < 0:
+			break_level = int(brk.get("level", 1))
+		if break_progress < 0:
+			break_progress = int(brk.get("progress", 0))
 	var payload := {
-		"version": 3,
+		"version": 4,
 		"items": clean,
 		"relic_shards": maxi(0, shards),
 		"loadout": _clean_loadout(loadout, valid_uids),
 		"skill_presets": _clean_presets(presets),
+		"break_level": maxi(1, break_level),
+		"break_progress": clampi(break_progress, 0, 4),
 	}
 	var text := JSON.stringify(payload, "  ")
 	for p in _search_paths():
@@ -299,6 +334,28 @@ func add_relic_shards(amount: int) -> int:
 	var total := load_relic_shards() + amount
 	_save_state(load_items(), total, load_loadout(), load_skill_presets())
 	return total
+
+
+## 结算一局：带出的装备入仓，残片入账，并按打通层数推进破局者进度（每 5 小层升 1 级）。
+func record_run_result(items: Array, shard_gain: int, layers_cleared: int) -> Dictionary:
+	var all := load_items()
+	for it in items:
+		if not (it is Dictionary) or (it as Dictionary).is_empty():
+			continue
+		var copy: Dictionary = (it as Dictionary).duplicate(true)
+		if String(copy.get("uid", "")) == "":
+			copy["uid"] = new_uid()
+		all.append(copy)
+	var shards := load_relic_shards() + maxi(0, shard_gain)
+	var brk := load_break_progress()
+	var before_level := int(brk.get("level", 1))
+	var total := int(brk.get("progress", 0)) + maxi(0, layers_cleared)
+	var gained_levels := int(total / 5)
+	var after_level := before_level + gained_levels
+	var after_progress := total % 5
+	var ok := _save_state(all, shards, load_loadout(), load_skill_presets(), after_level, after_progress)
+	return {"ok": ok, "items": all, "shards": shards, "level": after_level, "progress": after_progress,
+		"before_level": before_level, "leveled_up": gained_levels}
 
 
 ## 强化一件仓库装备：消耗残卷碎片提升一级；返回 {ok, reason, item, cost, shards}。

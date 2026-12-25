@@ -8,7 +8,7 @@ signal start_requested
 signal open_stash
 signal open_skills
 signal open_upgrade
-signal back_requested
+signal quit_requested
 
 const D := preload("res://scripts/roguelike/roguelike_data.gd")
 const STORE := preload("res://scripts/roguelike/roguelike_store.gd")
@@ -130,12 +130,12 @@ func _build_left() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(hint)
 
-	var back := _ghost_button("返回大模式", func(): back_requested.emit())
-	back.name = "RogueLobbyBack"
-	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	back.custom_minimum_size = Vector2(120, 34)
+	var quit_btn := _ghost_button("退出游戏", func(): quit_requested.emit())
+	quit_btn.name = "RogueLobbyQuit"
+	quit_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	quit_btn.custom_minimum_size = Vector2(120, 34)
 	col.add_child(_spacer(10))
-	col.add_child(back)
+	col.add_child(quit_btn)
 
 
 func _menu_row(kind: String, item: Dictionary) -> Button:

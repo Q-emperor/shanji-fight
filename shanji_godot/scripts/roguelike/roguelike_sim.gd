@@ -15,6 +15,17 @@ var wave := 0
 var pieces: Array = []
 var piece_tokens := 0
 var free_refines := 0
+var reward_item_chosen := false
+var reward_relic_chosen := false
+var battle_log: Array = []
+var elapsed := 0.0
+var break_level := 1
+var break_progress := 0
+var run_layers_cleared := 0
+var run_shard_base := 0
+var run_shards_total := 0
+var rest_time := 0.0
+var last_run_result: Dictionary = {}
 ## 洗练预览：{source, key, old, new}；洗练先扣免费次数，再由玩家选择保留新词条或原词条。
 var refine_preview: Dictionary = {}
 var equipment: Dictionary = {}
@@ -76,6 +87,17 @@ func _reset_run_state() -> void:
 		pieces[i] = ""
 	piece_tokens = 0
 	free_refines = 0
+	reward_item_chosen = false
+	reward_relic_chosen = false
+	battle_log = []
+	elapsed = 0.0
+	break_level = 1
+	break_progress = 0
+	run_layers_cleared = 0
+	run_shard_base = 0
+	run_shards_total = 0
+	rest_time = 0.0
+	last_run_result = {}
 	refine_preview = {}
 	equipment = D.empty_equipment()
 	backpack = []
@@ -109,35 +131,41 @@ func _reset_run_state() -> void:
 	_hero_dot_accum = 0.0
 
 
-func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Dictionary = {}) -> void:
+func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Dictionary = {}, brk_level: int = 1, brk_progress: int = 0) -> void:
 	_reset_run_state()
 	hero_class = D.class_by_id(cid).duplicate(true)
 	class_id = String(hero_class.get("id", "triangle"))
-	active_skills = D.default_skills_for(class_id)
-	active_passives = D.default_passives_for(class_id)
+	break_level = maxi(1, brk_level)
+	break_progress = clampi(brk_progress, 0, 4)
+	var chosen_skills: Array = D.default_skills_for(class_id)
+	var chosen_passives: Array = D.default_passives_for(class_id)
 	if not skill_preset.is_empty():
-		var chosen_skills: Array = []
-		var raw_skills = skill_preset.get("skills", [])
+		var raw_skills = skill_preset.get("skills", null)
 		if raw_skills is Array:
+			var picked: Array = []
 			for sid in raw_skills:
-				if chosen_skills.size() >= D.MAX_ACTIVE_SKILLS:
+				if picked.size() >= D.MAX_ACTIVE_SKILLS:
 					break
 				var sid_s := String(sid)
-				if not chosen_skills.has(sid_s) and not D.skill_by_id(class_id, sid_s).is_empty():
-					chosen_skills.append(sid_s)
-		if not chosen_skills.is_empty():
-			active_skills = chosen_skills
+				var sk := D.skill_by_id(class_id, sid_s)
+				if picked.has(sid_s) or sk.is_empty() or bool(sk.get("base", false)):
+					continue
+				picked.append(sid_s)
+			if not picked.is_empty():
+				chosen_skills = picked
 		if skill_preset.has("passives"):
-			var chosen_passives: Array = []
+			var chosen: Array = []
 			var raw_passives = skill_preset.get("passives", [])
 			if raw_passives is Array:
 				for pid in raw_passives:
-					if chosen_passives.size() >= D.MAX_PASSIVES:
+					if chosen.size() >= D.MAX_PASSIVES:
 						break
 					var pid_s := String(pid)
-					if not chosen_passives.has(pid_s) and not D.passive_by_id(class_id, pid_s).is_empty():
-						chosen_passives.append(pid_s)
-			active_passives = chosen_passives
+					if not chosen.has(pid_s) and not D.passive_by_id(class_id, pid_s).is_empty():
+						chosen.append(pid_s)
+			chosen_passives = chosen
+	active_skills = D.base_skill_ids_for(class_id) + chosen_skills
+	active_passives = chosen_passives
 	skill_cds = []
 	for i in active_skills.size():
 		skill_cds.append(0.0)
@@ -212,9 +240,8 @@ func stats() -> Dictionary:
 		"damage_type": String(hero_class.get("damage_type", "physical")),
 		"crit_rate": clampf(float(hero_class.get("crit_rate", 0.0)) + float(flat.get("crit_rate", 0.0)) + float(mods.get("crit_rate_add", 0.0)), 0.0, 100.0),
 		"crit_dmg": maxf(100.0, float(hero_class.get("crit_dmg", 150.0)) + float(flat.get("crit_dmg", 0.0)) + float(mods.get("crit_dmg_add", 0.0))),
-		"block_rate": clampf(float(hero_class.get("block_rate", 0.0)) + float(flat.get("block_rate", 0.0)) + float(mods.get("block_rate_add", 0.0)), 0.0, 100.0),
-		"block_resist": clampf(float(hero_class.get("block_resist", 0.0)) + float(flat.get("block_resist", 0.0)) + float(mods.get("block_resist_add", 0.0)), 0.0, 100.0),
-		"accuracy": maxf(0.0, float(hero_class.get("accuracy", 0.0)) + float(flat.get("accuracy", 0.0)) + float(mods.get("accuracy_add", 0.0))),
+		"crit_res": clampf(float(hero_class.get("crit_res", 0.0)) + float(flat.get("crit_res", 0.0)) + float(mods.get("crit_res_add", 0.0)), 0.0, 100.0),
+		"block_value": maxf(0.0, float(hero_class.get("block_value", 0.0)) + float(flat.get("block_value", 0.0)) + float(mods.get("block_value_add", 0.0))),
 		"effect_hit": maxf(0.0, float(hero_class.get("effect_hit", 0.0)) + float(flat.get("effect_hit", 0.0)) + float(mods.get("effect_hit_add", 0.0))),
 		"effect_resist": maxf(0.0, float(hero_class.get("effect_resist", 0.0)) + float(flat.get("effect_resist", 0.0)) + float(mods.get("effect_resist_add", 0.0))),
 		"phys_mastery": float(hero_class.get("phys_mastery", 0.0)) + float(flat.get("phys_mastery", 0.0)) + float(mastery_add.get("phys_mastery", 0.0)),
@@ -227,8 +254,8 @@ func stats() -> Dictionary:
 func _collect_mods() -> Dictionary:
 	var mods := {
 		"atk_pct": 0.0, "def_pct": 0.0, "hp_pct": 0.0, "atkspd_pct": 0.0,
-		"crit_rate_add": 0.0, "crit_dmg_add": 0.0, "block_rate_add": 0.0, "block_resist_add": 0.0,
-		"block_add": 0.0, "accuracy_add": 0.0, "effect_hit_add": 0.0, "effect_resist_add": 0.0,
+		"crit_rate_add": 0.0, "crit_dmg_add": 0.0, "crit_res_add": 0.0, "block_value_add": 0.0,
+		"block_add": 0.0, "effect_hit_add": 0.0, "effect_resist_add": 0.0,
 		"regen_add": 0.0, "skill_haste": 0.0, "skill_dmg_pct": 0.0, "shield_gain_pct": 0.0,
 		"wave_shield": 0.0, "soldier_bonus_pct": 0.0, "horse_bonus_pct": 0.0,
 		"afflicted_dmg_pct": 0.0, "mastery_add": {},
@@ -254,6 +281,10 @@ func _add_effect_mod(mods: Dictionary, effect: Dictionary) -> void:
 		return
 	var typ := String(effect.get("type", ""))
 	var value := float(effect.get("value", 0.0))
+	if typ == "block_rate_add":
+		typ = "block_value_add"
+	if typ == "accuracy_add":
+		typ = "effect_hit_add"
 	if typ == "mastery_add":
 		var stat_name := String(effect.get("stat", ""))
 		if stat_name == "":
@@ -284,14 +315,15 @@ func active_skill_defs() -> Array:
 	return out
 
 
-## 战前方案：最多 2 个战技 + 2 个秘法；技能列表至少保留 1 个。
+## 战前方案：自由战技最多 2 个（另 2 个基础防御/治疗技固定），秘法最多 4 个；自由战技至少保留 1 个。
 func set_loadout(skill_ids: Array, passive_ids: Array) -> bool:
 	if state == "select" or hero_class.is_empty():
 		return false
 	var valid_skills: Array = []
 	for sid in skill_ids:
 		var skill_key := String(sid)
-		if D.skill_by_id(class_id, skill_key).is_empty() or valid_skills.has(skill_key):
+		var sk := D.skill_by_id(class_id, skill_key)
+		if sk.is_empty() or bool(sk.get("base", false)) or valid_skills.has(skill_key):
 			continue
 		valid_skills.append(skill_key)
 		if valid_skills.size() >= D.MAX_ACTIVE_SKILLS:
@@ -307,7 +339,7 @@ func set_loadout(skill_ids: Array, passive_ids: Array) -> bool:
 		if valid_passives.size() >= D.MAX_PASSIVES:
 			break
 	var old_max := float(max_hp)
-	active_skills = valid_skills
+	active_skills = D.base_skill_ids_for(class_id) + valid_skills
 	active_passives = valid_passives
 	_ensure_skill_cds(true)
 	skill_cd = 0.0
@@ -506,7 +538,7 @@ func refine_item(source: String, key) -> bool:
 
 
 func choose_reward(index: int) -> bool:
-	if state != "reward":
+	if state != "reward" or reward_item_chosen:
 		return false
 	if index < 0 or index >= reward_options.size():
 		return false
@@ -520,17 +552,17 @@ func choose_reward(index: int) -> bool:
 			equipment[slot] = item
 	_sync_hp(old_max)
 	last_reward_item = item
-	reward_options = []
-	relic_options = _roll_relic_options()
-	state = "relic_reward"
+	reward_item_chosen = true
 	_emit({"type": "pick", "slot": String(item.get("slot", "")), "name": String(item.get("name", ""))})
-	_emit({"type": "relic_reward"})
+	if reward_relic_chosen:
+		state = "leave_choice"
+		_emit({"type": "leave_choice"})
 	return true
 
 
-## 古遗物三选一：重复获得同一遗物时转为碎片（返回遗物 id；失败返回空串）。
+## 古遗物三选一：与装备同时出现，可先选任意一方；重复获得同一遗物时转为碎片（返回遗物 id；失败返回空串）。
 func choose_relic(index: int) -> String:
-	if state != "relic_reward":
+	if state != "reward" or reward_relic_chosen:
 		return ""
 	if index < 0 or index >= relic_options.size():
 		return ""
@@ -547,10 +579,12 @@ func choose_relic(index: int) -> String:
 		relics.append(rid)
 	last_relic_choice = {"id": rid, "name": String(relic.get("name", rid)), "duplicate": duplicate,
 		"shards": gained, "rarity": int(relic.get("rarity", 0))}
-	relic_options = []
-	state = "leave_choice"
+	reward_relic_chosen = true
 	_emit({"type": "relic", "id": rid, "name": String(relic.get("name", rid)),
 		"duplicate": duplicate, "shards": gained})
+	if reward_item_chosen:
+		state = "leave_choice"
+		_emit({"type": "leave_choice"})
 	return rid
 
 
@@ -562,22 +596,71 @@ func relic_count() -> int:
 	return relics.size()
 
 
+func reward_shown_count() -> int:
+	return 1 if reward_item_chosen else 0
+
+
+func shard_bonus_of_class() -> float:
+	return float(hero_class.get("shard_bonus", 1.0))
+
+
+func _compute_run_shards() -> void:
+	run_shard_base = int(round(float(run_layers_cleared) * float(break_level) * shard_bonus_of_class()))
+	run_shards_total = run_shard_base + relic_shards
+
+
+## 选择「继续」后进入中场休息（可跳过）；休息结束进入下一层。
 func continue_run() -> bool:
 	if state != "leave_choice":
 		return false
+	state = "rest"
+	rest_time = D.REST_DURATION
+	_emit({"type": "rest", "seconds": rest_time})
+	return true
+
+
+## 跳过中场休息。
+func skip_rest() -> bool:
+	if state != "rest":
+		return false
+	_finish_rest()
+	return true
+
+
+func _finish_rest() -> void:
+	if state != "rest":
+		return
+	rest_time = 0.0
 	wave += 1
 	state = "playing"
+	_emit({"type": "rest_done"})
 	_start_wave()
-	return true
 
 
 func leave_run() -> bool:
 	if state != "leave_choice":
 		return false
-	extracted_items = _clear_run_items()
-	state = "extracted"
-	_emit({"type": "extracted", "items": extracted_items.duplicate(true), "count": extracted_items.size()})
+	_finish_run("extracted")
 	return true
+
+
+func _finish_run(kind: String) -> void:
+	_compute_run_shards()
+	var items := _clear_run_items()
+	if kind == "victory":
+		extracted_items = items
+		state = "victory"
+		last_run_result = {"kind": "victory", "layers": run_layers_cleared, "shards": run_shards_total,
+			"base_shards": run_shard_base, "break_level": break_level, "class_bonus": shard_bonus_of_class()}
+		_emit({"type": "victory", "items": extracted_items.duplicate(true), "count": extracted_items.size(),
+			"shards": run_shards_total, "base_shards": run_shard_base, "layers": run_layers_cleared})
+	else:
+		extracted_items = items
+		state = "extracted"
+		last_run_result = {"kind": "extracted", "layers": run_layers_cleared, "shards": run_shards_total,
+			"base_shards": run_shard_base, "break_level": break_level, "class_bonus": shard_bonus_of_class()}
+		_emit({"type": "extracted", "items": extracted_items.duplicate(true), "count": extracted_items.size(),
+			"shards": run_shards_total, "base_shards": run_shard_base, "layers": run_layers_cleared})
 
 
 func _start_wave() -> void:
@@ -608,9 +691,9 @@ func _spawn_enemy(is_boss: bool) -> void:
 	var color_idx := int(rng.randi_range(0, D.ENEMY_COLORS.size() - 1))
 	var mastery := D.ENEMY_MASTERY_BASE + D.ENEMY_MASTERY_PER_WAVE * w
 	var dtype := "elemental" if shape_idx == 2 else "physical"
-	var block_rate := D.ENEMY_BOSS_BLOCK_RATE if is_boss else D.ENEMY_BLOCK_RATE
+	var block_value := D.ENEMY_BLOCK_VALUE_BOSS if is_boss else D.ENEMY_BLOCK_VALUE
 	var enemy := {
-		"id": _next_id, "x": D.ENEMY_SPAWN_X, "y": D.LANE_Y,
+		"id": _next_id, "name": "残卷首领" if is_boss else "残卷魔物", "x": D.ENEMY_SPAWN_X, "y": D.LANE_Y,
 		"hp": base_hp, "max_hp": base_hp, "atk": base_atk,
 		"speed": float(rng.randf_range(64.0, 84.0)),
 		"attack_interval": 1.6, "attack_range": D.ENEMY_ATTACK_RANGE,
@@ -619,8 +702,7 @@ func _spawn_enemy(is_boss: bool) -> void:
 		"shape": String(shapes[shape_idx]), "color": String(D.ENEMY_COLORS[color_idx]),
 		"size": 17.0, "boss": false,
 		"wave": wave, "engaged": "", "block_slot": -1,
-		"damage_type": dtype, "block_rate": block_rate, "block_resist": D.ENEMY_BLOCK_RESIST,
-		"accuracy": 0.0,
+		"damage_type": dtype, "block_value": block_value, "crit_rate": 6.0 + 1.0 * w,
 		"effect_hit": 8.0 + 2.5 * w + (10.0 if is_boss else 0.0),
 		"effect_resist": 8.0 + 2.0 * w + (8.0 if is_boss else 0.0),
 		"statuses": [], "dot_accum": 0.0,
@@ -642,9 +724,15 @@ func _spawn_enemy(is_boss: bool) -> void:
 
 
 func tick(dt: float) -> void:
+	if state == "rest":
+		rest_time = maxf(0.0, rest_time - dt)
+		if rest_time <= 0.0:
+			_finish_rest()
+		return
 	if state != "playing":
 		return
 	dt = clampf(dt, 0.0, 0.1)
+	elapsed += dt
 
 	# 出怪。
 	if _wave_spawned < _wave_total:
@@ -785,8 +873,18 @@ func tick(dt: float) -> void:
 				return
 			if float(skill_cds[i]) > 0.0:
 				continue
+			if i >= active_skills.size():
+				continue
 			var sk := D.skill_by_id(class_id, String(active_skills[i]))
 			if sk.is_empty():
+				continue
+			if bool(sk.get("self_cast", false)):
+				var need_heal := float(sk.get("heal_pct", 0.0)) > 0.0 and hp < max_hp - 0.01
+				var need_shield := float(sk.get("shield_pct", 0.0)) > 0.0 and shield < D.SHIELD_CAP - 0.01
+				if not need_heal and not need_shield:
+					continue
+				skill_cds[i] = float(sk.get("cd", 6.0)) / (1.0 + skill_haste / 100.0)
+				_cast_active_skill(sk, atk, [], skill_mult)
 				continue
 			var in_range: Array = _enemies_in_range(float(sk.get("radius", 120.0)))
 			if in_range.is_empty():
@@ -800,17 +898,20 @@ func tick(dt: float) -> void:
 		return
 	_cleanup_dead()
 
-	# 清完一波：普通波先三选一装备，再三选一古遗物，然后选择继续/离开；最后一波通关并带出装备。
+	# 清完一波：普通波同时展示三选一装备与三选一古遗物（各选一个），选完后继续/离开；最后一波通关并带出装备。
 	if _wave_spawned >= _wave_total and enemies.is_empty():
+		run_layers_cleared += 1
+		_emit({"type": "wave_clear", "wave": wave, "layers": run_layers_cleared})
 		if wave >= D.MAX_WAVE:
-			extracted_items = _clear_run_items()
-			state = "victory"
-			_emit({"type": "victory", "items": extracted_items.duplicate(true), "count": extracted_items.size()})
+			_finish_run("victory")
 		else:
 			state = "reward"
+			reward_item_chosen = false
+			reward_relic_chosen = false
 			piece_tokens += 1
 			free_refines += D.FREE_REFINES_PER_WAVE
 			reward_options = _roll_rewards()
+			relic_options = _roll_relic_options()
 			_emit({"type": "reward"})
 		return
 
@@ -841,15 +942,28 @@ func _cast_active_skill(skill: Dictionary, atk: float, targets: Array, skill_mul
 	var skill_name := String(skill.get("name", "技能"))
 	var color := String(hero_class.get("color", "f0c040"))
 	var radius := float(skill.get("radius", 120.0))
+	var style := "ring"
+	if String(hero_class.get("damage_type", "physical")) == "physical" and class_id in ["diamond"]:
+		style = "arrow"
+	elif bool(skill.get("self_cast", false)):
+		style = "self"
 	_emit({"type": "skill", "name": skill_name, "color": color, "radius": radius,
-		"x": D.HERO_X, "y": D.HERO_Y})
+		"style": style, "x": D.HERO_X, "y": D.HERO_Y})
 	var st := stats()
 	var raw_shield := float(skill.get("shield", 0.0))
+	var shield_pct := float(skill.get("shield_pct", 0.0))
+	if shield_pct > 0.0:
+		raw_shield += float(st.get("max_hp", 100.0)) * shield_pct
 	if raw_shield > 0.0:
 		var gain := raw_shield * (1.0 + float(st.get("shield_gain_pct", 0.0)) / 100.0)
 		var before := shield
 		shield = minf(D.SHIELD_CAP, shield + gain)
-		_emit({"type": "shield", "amount": shield - before})
+		_emit({"type": "shield", "amount": shield - before, "x": D.HERO_X, "y": D.HERO_Y})
+	var heal_pct := float(skill.get("heal_pct", 0.0))
+	if heal_pct > 0.0:
+		var before_hp := hp
+		hp = minf(float(st.get("max_hp", 100.0)), hp + float(st.get("max_hp", 100.0)) * heal_pct)
+		_emit({"type": "heal", "amount": hp - before_hp, "x": D.HERO_X, "y": D.HERO_Y})
 	var max_targets := int(skill.get("max_targets", 0))
 	var hit_targets: Array = targets if max_targets <= 0 else targets.slice(0, mini(max_targets, targets.size()))
 	var effect: Dictionary = skill.get("effect", {})
@@ -857,6 +971,8 @@ func _cast_active_skill(skill: Dictionary, atk: float, targets: Array, skill_mul
 	for e in hit_targets:
 		if float(e.get("hp", 0.0)) <= 0.0:
 			continue
+		_emit({"type": "skill_hit", "x": float(e.get("x", 0.0)), "y": float(e.get("y", D.LANE_Y)),
+			"color": color, "skill": skill_name, "style": style})
 		_damage_enemy(e, atk * mult, "skill")
 		if not effect.is_empty() and float(e.get("hp", 0.0)) > 0.0:
 			_try_apply_enemy_status(e, String(effect.get("status", "")),
@@ -995,11 +1111,12 @@ func _damage_enemy(enemy: Dictionary, amount: float, kind: String) -> void:
 	var dtype := String(st.get("damage_type", "physical"))
 	var mastery := float(st.get("phys_mastery" if dtype == "physical" else "elem_mastery", 0.0))
 	dmg *= _mastery_mult(mastery, _enemy_resist_of(enemy, dtype))
-	# 精准抵消敌方格挡率；敌人格挡时按格挡伤害抵抗减伤。
-	var block_chance := clampf(float(enemy.get("block_rate", D.ENEMY_BLOCK_RATE)) - float(st.get("accuracy", 0.0)) / 100.0, 0.0, 0.6)
+	# 格挡值同时决定格挡率与格挡减伤；已移除精准。
+	var enemy_bv := float(enemy.get("block_value", D.ENEMY_BLOCK_VALUE))
+	var block_chance := clampf(enemy_bv * 0.005, 0.0, 0.6)
 	var blocked := rng.randf() < block_chance
 	if blocked:
-		dmg *= 1.0 - clampf(float(enemy.get("block_resist", D.ENEMY_BLOCK_RESIST)) / 100.0, 0.0, 1.0)
+		dmg *= 1.0 - clampf(enemy_bv * 0.01, 0.0, 0.8)
 	if _has_status(enemy.get("statuses", []), "armor_break"):
 		dmg *= D.ARMOR_BREAK_TAKEN
 	if _has_status(enemy.get("statuses", []), "armor_break") or _has_status(enemy.get("statuses", []), "erosion"):
@@ -1009,7 +1126,8 @@ func _damage_enemy(enemy: Dictionary, amount: float, kind: String) -> void:
 	total_damage += dmg
 	_emit({"type": "hit", "kind": kind, "x": pos_x, "y": pos_y,
 		"amount": dmg, "target": String(enemy.get("shape", "circle")),
-		"skill": kind == "skill", "crit": critical, "blocked": blocked, "damage_type": dtype})
+		"skill": kind == "skill", "crit": critical, "blocked": blocked, "damage_type": dtype,
+		"enemy_boss": bool(enemy.get("boss", false))})
 
 
 func _damage_hero(raw: float, defense: float, attacker: Dictionary = {}) -> void:
@@ -1021,12 +1139,20 @@ func _damage_hero(raw: float, defense: float, attacker: Dictionary = {}) -> void
 		mult = _mastery_mult(_enemy_mastery_of(attacker, dtype), resist)
 	var dmg := raw * mult * (1.0 - defense / (defense + 100.0))
 	var blocked := false
-	# 敌方精准抵消英雄格挡率。
-	var enemy_accuracy := float(attacker.get("accuracy", 0.0)) if not attacker.is_empty() else 0.0
-	var block_chance := clampf(float(st.get("block_rate", 0.0)) - enemy_accuracy, 0.0, 100.0)
-	if rng.randf() * 100.0 < block_chance:
+	# 格挡值同时决定格挡率与格挡减伤。
+	var hero_bv := float(st.get("block_value", 0.0))
+	var block_chance := clampf(hero_bv * 0.005, 0.0, 0.6)
+	if rng.randf() < block_chance:
 		blocked = true
-		dmg *= 1.0 - clampf(float(st.get("block_resist", 0.0)) / 100.0, 0.0, 1.0)
+		dmg *= 1.0 - clampf(hero_bv * 0.01, 0.0, 0.8)
+	# 敌方暴击：暴击抵抗可降低概率。
+	var enemy_crit := false
+	if not attacker.is_empty():
+		var base_crit := float(attacker.get("crit_rate", 5.0)) + float(wave) * 1.0
+		var crit_chance := clampf((base_crit - float(st.get("crit_res", 0.0))) / 100.0, 0.0, 0.5)
+		if rng.randf() < crit_chance:
+			enemy_crit = true
+			dmg *= 1.5
 	var absorbed := 0.0
 	if shield > 0.0:
 		absorbed = minf(shield, dmg)
@@ -1035,7 +1161,7 @@ func _damage_hero(raw: float, defense: float, attacker: Dictionary = {}) -> void
 	if dmg > 0.0:
 		hp = maxf(0.0, hp - dmg)
 	_emit({"type": "hit", "kind": "enemy", "x": D.HERO_X, "y": D.HERO_Y - 34.0,
-		"amount": dmg + absorbed, "blocked": blocked, "absorbed": absorbed > 0.0})
+		"amount": dmg + absorbed, "blocked": blocked, "absorbed": absorbed > 0.0, "crit": enemy_crit})
 	if hp <= 0.0 and state == "playing":
 		_defeat()
 
@@ -1049,7 +1175,7 @@ func _damage_base(raw: float, attacker: Dictionary) -> void:
 		mult = _mastery_mult(_enemy_mastery_of(attacker, dtype), 0.0)
 	var dmg := maxf(1.0, raw * mult)
 	base_hp = maxf(0.0, base_hp - dmg)
-	_emit({"type": "hit", "kind": "base", "x": D.BASE_X, "y": D.LANE_Y - 38.0, "amount": dmg})
+	_emit({"type": "hit", "kind": "base", "x": D.BASE_X, "y": D.LANE_Y - 38.0, "amount": dmg, "crit": false})
 	if base_hp <= 0.0:
 		_defeat()
 
@@ -1058,6 +1184,7 @@ func _defeat() -> void:
 	if state != "playing":
 		return
 	lost_items = _clear_run_items()
+	last_run_result = {"kind": "defeat", "layers": run_layers_cleared, "shards": 0}
 	state = "defeat"
 	_emit({"type": "defeat", "lost": lost_items.duplicate(true), "count": lost_items.size()})
 
@@ -1112,3 +1239,52 @@ func take_events() -> Array:
 
 func _emit(ev: Dictionary) -> void:
 	events.append(ev)
+	var t := String(ev.get("type", ""))
+	var line := ""
+	match t:
+		"wave_start":
+			line = "第 %d 层开始，敌人 ×%d" % [int(ev.get("wave", 1)), int(ev.get("total", 0))]
+		"wave_clear":
+			line = "第 %d 层清理完成" % int(ev.get("wave", 1))
+		"skill":
+			line = "施放【%s】" % String(ev.get("name", ""))
+		"skill_hit":
+			line = "【%s】命中" % String(ev.get("skill", ""))
+		"hit":
+			if String(ev.get("kind", "")) == "enemy" or String(ev.get("kind", "")) == "base":
+				line = "受到 %.1f 伤害%s%s" % [float(ev.get("amount", 0.0)),
+					"（暴击）" if bool(ev.get("crit", false)) else "",
+					"（格挡）" if bool(ev.get("blocked", false)) else ""]
+		"heal":
+			line = "回复 %.1f 生命" % float(ev.get("amount", 0.0))
+		"shield":
+			line = "获得 %.1f 护盾" % float(ev.get("amount", 0.0))
+		"pick":
+			line = "获得装备【%s】" % String(ev.get("name", ""))
+		"relic":
+			if bool(ev.get("duplicate", false)):
+				line = "重复古遗物【%s】转化为 %d 残片" % [String(ev.get("name", "")), int(ev.get("shards", 0))]
+			else:
+				line = "获得古遗物【%s】" % String(ev.get("name", ""))
+		"rest":
+			line = "进入中场休息"
+		"rest_done":
+			line = "继续挑战下一层"
+		"victory":
+			line = "通关！带出装备，获得残片 %d" % int(ev.get("shards", 0))
+		"extracted":
+			line = "离开残卷，获得残片 %d" % int(ev.get("shards", 0))
+		"defeat":
+			line = "挑战失败，本局装备丢失，无残片"
+		"death":
+			line = "击败敌人"
+		"enemy_skill":
+			line = "敌人施放技能"
+		"refine":
+			line = "洗练了【%s】" % String(ev.get("name", ""))
+		"reward":
+			line = "选择一件装备与一枚古遗物"
+	if line != "":
+		battle_log.append({"t": elapsed, "text": line})
+		while battle_log.size() > 80:
+			battle_log.pop_front()

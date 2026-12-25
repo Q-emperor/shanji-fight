@@ -673,7 +673,7 @@ func _check_keyboard_sfx(menu: Node) -> void:
 	var keypress: Variant = (sfx.get("_streams") as Dictionary).get("keypress")
 	menu.call("_close_page")
 	var cases := [
-		[KEY_ENTER, "grand"], [KEY_1, "codex"],
+		[KEY_ENTER, "platform"], [KEY_1, "codex"],
 		[KEY_2, "history"], [KEY_3, "profile"],
 	]
 	for c in cases:
@@ -772,51 +772,38 @@ func _check_settings(menu: Node) -> void:
 	await process_frame
 
 
-## 大模式独立页：纸上谈兵 + 山鸡往事·残卷（肉鸽雏形）可点，第三模式筹备占位。
+## 大模式并行：大厅顶部切换纸上谈兵 / 山鸡往事·残卷，默认纸上谈兵，两个模式各有独立主页。
 func _check_grand_modes(menu: Node) -> void:
-	menu.call("_open_grand_page")
-	var page := menu.get("_page") as Control
-	_eq("大模式独立页已打开", String(menu.get("_page_kind")), "grand")
-	var texts: Array[String] = []
-	if page != null:
-		for node in page.find_children("*", "Label", true, false):
-			if (node as Label).is_visible_in_tree():
-				texts.append((node as Label).text)
-	var paper_count := 0
-	var prep_count := 0
-	var lost_scroll_count := 0
-	for node in page.find_children("*", "Label", true, false) as Array:
-		var lbl := node as Label
-		if not lbl.is_visible_in_tree():
-			continue
-		if lbl.get_theme_font_size("font_size") == 24:
-			if lbl.text == "纸上谈兵":
-				paper_count += 1
-			elif lbl.text == "山鸡往事·残卷":
-				lost_scroll_count += 1
-			elif lbl.text == "筹备中":
-				prep_count += 1
-	_eq("大模式：纸上谈兵有且只有一张", paper_count, 1)
-	_eq("大模式：第二模式是山鸡往事·残卷", lost_scroll_count, 1)
-	_eq("大模式：只剩一个筹备占位", prep_count, 1)
-	var card_btns: Array = []
-	if page != null:
-		for node in page.find_children("*", "Button", true, false):
-			var b := node as Button
-			if b.text == "":
-				card_btns.append(b)
-	_eq("大模式：两张现役模式都能点", card_btns.size(), 2)
-	if card_btns.size() >= 1:
-		(card_btns[0] as Button).pressed.emit()
-	_eq("点纸上谈兵进入单机/联机层", String(menu.get("_page_kind")), "platform")
-	menu.call("_open_grand_page")
-	var card_btns2: Array = []
-	var page2 := menu.get("_page") as Control
-	if page2 != null:
-		for node in page2.find_children("*", "Button", true, false):
-			var b2 := node as Button
-			if b2.text == "":
-				card_btns2.append(b2)
+	_eq("默认大模式是纸上谈兵", String(menu.get("_grand_mode")), "paper")
+	var tab_paper := menu.find_child("ModeTabPaper", true, false) as Button
+	var tab_rogue := menu.find_child("ModeTabRogue", true, false) as Button
+	_eq("大厅有纸上谈兵切换页签", tab_paper != null, true)
+	_eq("大厅有山鸡往事切换页签", tab_rogue != null, true)
+	_eq("纸上谈兵页签在首页可见", tab_paper != null and tab_paper.is_visible_in_tree(), true)
+	var enter_btn := menu.find_child("EnterBattleButton", true, false) as Button
+	_eq("大厅有进入对战按钮", enter_btn != null, true)
+	if enter_btn != null:
+		enter_btn.pressed.emit()
+	_eq("纸上谈兵进入对战直达单机/联机层", String(menu.get("_page_kind")), "platform")
+	menu.call("_close_page")
+	_eq("返回后是纸上谈兵首页", String(menu.get("_page_kind")), "")
+	if tab_rogue != null:
+		tab_rogue.pressed.emit()
+	_eq("顶部切换到山鸡往事进入肉鸽大厅", String(menu.get("_page_kind")), "roguelike_lobby")
+	_eq("切过去后大模式标记更新", String(menu.get("_grand_mode")), "grand_2")
+	var lobby_page0 := menu.get("_page") as Control
+	_eq("肉鸽大厅已挂出 RoguelikeLobby",
+			lobby_page0 != null and lobby_page0.find_child("RoguelikeLobby", true, false) != null, true)
+	_eq("肉鸽大厅里也能看到模式切换", tab_paper != null and tab_paper.is_visible_in_tree(), true)
+	if tab_paper != null:
+		tab_paper.pressed.emit()
+	_eq("切回纸上谈兵回到独立主页", String(menu.get("_page_kind")), "")
+	_eq("切回后大模式标记更新", String(menu.get("_grand_mode")), "paper")
+	if tab_rogue != null:
+		tab_rogue.pressed.emit()
+	_eq("重新进入肉鸽大厅", String(menu.get("_page_kind")), "roguelike_lobby")
+	tab_rogue = menu.find_child("ModeTabRogue", true, false) as Button
+	tab_paper = menu.find_child("ModeTabPaper", true, false) as Button
 	var rl_store = RL_STORE.new()
 	rl_store.base_path = "user://roguelike_test_menu_store.json"
 	rl_store.fallback_path = "user://roguelike_test_menu_store_fallback.json"
@@ -826,9 +813,6 @@ func _check_grand_modes(menu: Node) -> void:
 	rl_store.add_items([RL_DATA.make_item("weapon", 1, rng_menu, "triangle")])
 	rl_store.add_relic_shards(50)
 	menu.set("_rl_store_ref", rl_store)
-	if card_btns2.size() >= 2:
-		(card_btns2[1] as Button).pressed.emit()
-	_eq("点山鸡往事·残卷进入肉鸽大厅", String(menu.get("_page_kind")), "roguelike_lobby")
 	var lobby_page := menu.get("_page") as Control
 	_eq("肉鸽大厅已挂出 RoguelikeLobby",
 			lobby_page != null and lobby_page.find_child("RoguelikeLobby", true, false) != null, true)
@@ -929,9 +913,7 @@ func _check_grand_modes(menu: Node) -> void:
 		var abs_path := ProjectSettings.globalize_path(p)
 		if FileAccess.file_exists(abs_path):
 			DirAccess.remove_absolute(abs_path)
-	menu.call("_open_grand_page")
-	_eq("大模式页不改变具体玩法", String(menu.get("_mode")), "identity")
-	menu.call("_close_page")
+	_eq("肉鸽玩法不改三国杀玩法选项", String(menu.get("_mode")), "identity")
 
 
 ## 模式改了，数量框该锁的锁、该回默认值的回、该抬的下限抬，提示行跟着换。

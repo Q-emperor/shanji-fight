@@ -15,6 +15,7 @@ const HERO_X := 560.0
 const HERO_Y := 210.0
 const HERO_RADIUS := 22.0
 const MAX_WAVE := 5
+const REST_DURATION := 8.0
 
 const WAVE_BASE_COUNT := 4
 const ENEMY_MIN_STOP := 54.0
@@ -29,6 +30,8 @@ const SLOT_HALF := 24.0
 ## 战斗：小怪只有原数值的 30%，并可以一起攻击；多出的敌人绕过英雄攻击基地。
 const ENEMY_WEAK_SCALE := 0.3
 ## 敌人不再闪避；精准改为抵消格挡率。敌人有基础格挡率与格挡减伤。
+const ENEMY_BLOCK_VALUE := 20.0
+const ENEMY_BLOCK_VALUE_BOSS := 30.0
 const ENEMY_BLOCK_RATE := 0.10
 const ENEMY_BOSS_BLOCK_RATE := 0.15
 const ENEMY_BLOCK_RESIST := 30.0
@@ -56,39 +59,39 @@ const CLASSES := [
 	{"id": "triangle", "name": "战士", "short": "战士", "role": "近战", "shape": "triangle",
 		"color": "e07b2f", "hp": 140.0, "atk": 16.0, "atk_interval": 0.85, "attack_range": 130.0,
 		"def": 2.0, "damage_type": "physical", "block": 2,
-		"crit_rate": 6.0, "crit_dmg": 150.0, "block_rate": 5.0, "block_resist": 30.0, "accuracy": 5.0,
+		"crit_rate": 6.0, "crit_dmg": 150.0, "crit_res": 2.0, "block_value": 15.0,
 		"effect_hit": 5.0, "effect_resist": 5.0,
 		"phys_mastery": 60.0, "elem_mastery": 0.0, "phys_resist": 10.0, "elem_resist": 5.0,
 		"skill_name": "回旋斩", "skill_cd": 5.5, "skill_dmg": 1.9, "skill_radius": 125.0,
 		"skill_desc": "横扫 125 码内的全部敌人，造成 190% 攻击伤害。",
-		"desc": "高攻击的近战职业，站在路中间顶怪。", "weapon_type": "剑", "offhand_type": "拳套"},
+		"desc": "高攻击的近战职业，站在路中间顶怪。", "weapon_type": "剑", "offhand_type": "拳套", "shard_bonus": 1.0},
 	{"id": "square", "name": "骑士", "short": "骑士", "role": "坦克", "shape": "square",
 		"color": "5b9bd5", "hp": 230.0, "atk": 11.0, "atk_interval": 1.05, "attack_range": 110.0,
 		"def": 10.0, "damage_type": "physical", "block": 3,
-		"crit_rate": 3.0, "crit_dmg": 150.0, "block_rate": 15.0, "block_resist": 40.0, "accuracy": 3.0,
+		"crit_rate": 3.0, "crit_dmg": 150.0, "crit_res": 5.0, "block_value": 45.0,
 		"effect_hit": 5.0, "effect_resist": 15.0,
 		"phys_mastery": 40.0, "elem_mastery": 0.0, "phys_resist": 20.0, "elem_resist": 10.0,
 		"skill_name": "盾击", "skill_cd": 7.0, "skill_dmg": 1.5, "skill_radius": 115.0,
 		"skill_desc": "震荡 115 码内的敌人，造成 150% 伤害并获得 35 点护盾。",
-		"desc": "血厚防高的坦克，容错率最高。", "weapon_type": "剑", "offhand_type": "盾牌"},
+		"desc": "血厚防高的坦克，容错率最高。", "weapon_type": "剑", "offhand_type": "盾牌", "shard_bonus": 0.9},
 	{"id": "circle", "name": "法师", "short": "法师", "role": "法师", "shape": "circle",
 		"color": "b07cff", "hp": 115.0, "atk": 12.0, "atk_interval": 1.15, "attack_range": 190.0,
 		"def": 1.0, "damage_type": "elemental", "block": 1,
-		"crit_rate": 8.0, "crit_dmg": 160.0, "block_rate": 3.0, "block_resist": 20.0, "accuracy": 5.0,
+		"crit_rate": 8.0, "crit_dmg": 160.0, "crit_res": 1.0, "block_value": 6.0,
 		"effect_hit": 15.0, "effect_resist": 5.0,
 		"phys_mastery": 0.0, "elem_mastery": 70.0, "phys_resist": 5.0, "elem_resist": 15.0,
 		"skill_name": "陨火", "skill_cd": 5.0, "skill_dmg": 2.0, "skill_radius": 165.0,
 		"skill_desc": "在 165 码范围降下陨火，造成 200% 攻击伤害。",
-		"desc": "远程范围法师，清小怪很快。", "weapon_type": "法杖", "offhand_type": "法球"},
+		"desc": "远程范围法师，清小怪很快。", "weapon_type": "法杖", "offhand_type": "法球", "shard_bonus": 1.2},
 	{"id": "diamond", "name": "射手", "short": "射手", "role": "射手", "shape": "diamond",
 		"color": "5fc9b8", "hp": 120.0, "atk": 13.0, "atk_interval": 0.62, "attack_range": 220.0,
 		"def": 1.0, "damage_type": "physical", "block": 1,
-		"crit_rate": 10.0, "crit_dmg": 160.0, "block_rate": 2.0, "block_resist": 20.0, "accuracy": 15.0,
+		"crit_rate": 10.0, "crit_dmg": 160.0, "crit_res": 1.0, "block_value": 8.0,
 		"effect_hit": 10.0, "effect_resist": 5.0,
 		"phys_mastery": 70.0, "elem_mastery": 0.0, "phys_resist": 5.0, "elem_resist": 5.0,
 		"skill_name": "穿云箭", "skill_cd": 5.0, "skill_dmg": 2.4, "skill_radius": 180.0,
 		"skill_desc": "连射 180 码内最多 3 名敌人，每箭造成 240% 攻击伤害。",
-		"desc": "攻速极快的远程职业。", "weapon_type": "弓", "offhand_type": "箭囊"},
+		"desc": "攻速极快的远程职业。", "weapon_type": "弓", "offhand_type": "箭囊", "shard_bonus": 1.1},
 ]
 
 const PIECE_TYPES := {
@@ -115,67 +118,66 @@ const MAIN_STAT := {
 }
 ## 主词条：按品质 白/蓝/紫/橙 的 [最小值, 最大值]（攻击/防御/生命为整数，攻速为百分比）。
 const MAIN_RANGES := {
-	"weapon": [[2.0, 3.0], [3.0, 4.0], [4.0, 6.0], [6.0, 8.0]],
-	"offhand": [[2.0, 3.0], [3.0, 4.0], [4.0, 6.0], [6.0, 8.0]],
-	"armor": [[20.0, 30.0], [30.0, 42.0], [42.0, 58.0], [58.0, 80.0]],
-	"helmet": [[2.0, 3.0], [3.0, 4.0], [4.0, 6.0], [6.0, 8.0]],
-	"boots": [[5.0, 7.0], [7.0, 9.0], [9.0, 12.0], [12.0, 16.0]],
+	"weapon": [[2.0, 3.0], [3.0, 4.0], [4.5, 6.0], [6.5, 8.5], [9.0, 11.0]],
+	"offhand": [[2.0, 3.0], [3.0, 4.0], [4.5, 6.0], [6.5, 8.5], [9.0, 11.0]],
+	"armor": [[20.0, 30.0], [31.0, 43.0], [44.0, 60.0], [61.0, 84.0], [85.0, 115.0]],
+	"helmet": [[2.0, 3.0], [3.0, 4.0], [4.5, 6.0], [6.5, 8.5], [9.0, 11.0]],
+	"boots": [[5.0, 7.0], [7.5, 9.5], [10.0, 13.0], [13.5, 17.5], [18.0, 23.0]],
 }
 
-## 副词条 / 子词条池：战斗基础属性 + 会心/格挡/精准/精通/抵抗。
-## 原表（杖剑传说）普通基础词条权重均为 4.750%，这里 14 种全部同权重（归一化后各约 7.14%）。
+## 副词条 / 子词条池：战斗属性 + 暴击/格挡值/命中/抵抗/精通/抵抗。
 const STATS := [
 	"atk", "def", "hp", "atkspd_pct", "regen",
-	"crit_rate", "crit_dmg", "block_rate", "block_resist", "accuracy",
+	"crit_rate", "crit_dmg", "crit_res", "block_value",
 	"effect_hit", "effect_resist",
 	"phys_mastery", "elem_mastery", "phys_resist", "elem_resist",
 ]
 const STAT_LABEL := {
 	"atk": "攻击", "def": "防御", "hp": "生命",
 	"atkspd_pct": "攻击速度", "regen": "自回血",
-	"crit_rate": "会心率", "crit_dmg": "会心伤害",
-	"block_rate": "格挡率", "block_resist": "格挡伤害抵抗", "accuracy": "精准",
-	"effect_hit": "效果命中", "effect_resist": "效果抵抗",
+	"crit_rate": "暴击", "crit_dmg": "暴击伤害", "crit_res": "暴击抵抗",
+	"block_value": "格挡值",
+	"effect_hit": "命中", "effect_resist": "抵抗",
 	"phys_mastery": "物理精通", "elem_mastery": "元素精通",
 	"phys_resist": "物理抵抗", "elem_resist": "元素抵抗",
 }
-const PCT_STATS := ["atkspd_pct", "regen", "crit_rate", "crit_dmg", "block_rate", "block_resist", "accuracy", "effect_hit", "effect_resist"]
-const POINT_STATS := ["phys_mastery", "elem_mastery", "phys_resist", "elem_resist"]
+const PCT_STATS := ["atkspd_pct", "regen", "crit_rate", "crit_dmg", "crit_res", "effect_hit", "effect_resist"]
+const POINT_STATS := ["block_value", "phys_mastery", "elem_mastery", "phys_resist", "elem_resist"]
 const AFFIX_WEIGHTS := {
 	"atk": 4.75, "def": 4.75, "hp": 4.75, "atkspd_pct": 4.75, "regen": 4.75,
-	"crit_rate": 4.75, "crit_dmg": 4.75, "block_rate": 4.75, "block_resist": 4.75, "accuracy": 4.75,
+	"crit_rate": 4.75, "crit_dmg": 4.75, "crit_res": 4.75, "block_value": 4.75,
 	"effect_hit": 4.75, "effect_resist": 4.75,
 	"phys_mastery": 4.75, "elem_mastery": 4.75, "phys_resist": 4.75, "elem_resist": 4.75,
 }
-## 副词条/子词条数值范围：按品质 白/蓝/紫/橙。
-## 精通/抵抗为点数：每 100 点对同等级目标 ±1% 伤害（精通 - 抵抗，加减关系）。
+## 副词条/子词条数值范围：按品质 普通/精良/稀有/史诗/传说。
+## 精通/抵抗为点数：每 100 点对同等级目标 ±1% 伤害；格挡值同时决定格挡率与格挡减伤。
 const AFFIX_RANGES := {
-	"atk": [[1.0, 2.0], [2.0, 3.0], [3.0, 4.0], [4.0, 6.0]],
-	"def": [[1.0, 2.0], [2.0, 3.0], [3.0, 4.0], [4.0, 6.0]],
-	"hp": [[8.0, 14.0], [14.0, 22.0], [22.0, 32.0], [32.0, 46.0]],
-	"atkspd_pct": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
-	"regen": [[0.5, 0.9], [0.9, 1.4], [1.4, 2.0], [2.0, 2.8]],
-	"crit_rate": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
-	"crit_dmg": [[6.0, 9.0], [9.0, 12.5], [12.5, 17.0], [17.0, 23.0]],
-	"block_rate": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
-	"block_resist": [[8.0, 12.0], [12.0, 17.0], [17.0, 23.0], [23.0, 30.0]],
-	"accuracy": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
-	"effect_hit": [[4.0, 6.0], [6.0, 9.0], [9.0, 13.0], [13.0, 18.0]],
-	"effect_resist": [[4.0, 6.0], [6.0, 9.0], [9.0, 13.0], [13.0, 18.0]],
-	"phys_mastery": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
-	"elem_mastery": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
-	"phys_resist": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
-	"elem_resist": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
+	"atk": [[1.0, 2.0], [2.0, 3.0], [3.0, 4.5], [4.5, 6.5], [6.5, 9.0]],
+	"def": [[1.0, 2.0], [2.0, 3.0], [3.0, 4.5], [4.5, 6.5], [6.5, 9.0]],
+	"hp": [[8.0, 14.0], [14.0, 22.0], [22.0, 33.0], [33.0, 48.0], [48.0, 68.0]],
+	"atkspd_pct": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.5], [12.5, 17.0]],
+	"regen": [[0.5, 0.9], [0.9, 1.4], [1.4, 2.1], [2.1, 3.0], [3.0, 4.2]],
+	"crit_rate": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.5], [12.5, 17.0]],
+	"crit_dmg": [[6.0, 9.0], [9.0, 13.0], [13.0, 18.0], [18.0, 24.0], [24.0, 33.0]],
+	"crit_res": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.5], [12.5, 17.0]],
+	"block_value": [[4.0, 7.0], [7.0, 11.0], [11.0, 16.0], [16.0, 24.0], [24.0, 34.0]],
+	"effect_hit": [[4.0, 6.0], [6.0, 9.0], [9.0, 13.0], [13.0, 18.0], [18.0, 25.0]],
+	"effect_resist": [[4.0, 6.0], [6.0, 9.0], [9.0, 13.0], [13.0, 18.0], [18.0, 25.0]],
+	"phys_mastery": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0], [120.0, 170.0]],
+	"elem_mastery": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0], [120.0, 170.0]],
+	"phys_resist": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0], [120.0, 170.0]],
+	"elem_resist": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0], [120.0, 170.0]],
 }
 
-## 品质：白 1 / 蓝 2 / 紫 3 / 橙 4 个子词条；副词条恒为 1 条。
+## 品质（五档）：普通/精良/稀有/史诗/传说，对应 1/2/3/4/5 个子词条；副词条恒为 1 条。
 const RARITIES := [
-	{"name": "白", "color": "e8eef5", "subs": 1, "prefix": "", "weight": 50.0},
-	{"name": "蓝", "color": "5aa9ff", "subs": 2, "prefix": "精良的", "weight": 32.0},
-	{"name": "紫", "color": "b78cff", "subs": 3, "prefix": "稀有的", "weight": 14.0},
-	{"name": "橙", "color": "ffac4d", "subs": 4, "prefix": "传说的", "weight": 4.0},
+	{"name": "普通", "color": "9aa4b2", "subs": 1, "prefix": "", "weight": 40.0},
+	{"name": "精良", "color": "6fd08c", "subs": 2, "prefix": "精良的", "weight": 30.0},
+	{"name": "稀有", "color": "5aa9ff", "subs": 3, "prefix": "稀有的", "weight": 18.0},
+	{"name": "史诗", "color": "b78cff", "subs": 4, "prefix": "史诗的", "weight": 9.0},
+	{"name": "传说", "color": "ffac4d", "subs": 5, "prefix": "传说的", "weight": 3.0},
 ]
-const RARITY_WEIGHTS := [50, 32, 14, 4]
+const RARITY_WEIGHTS := [40, 30, 18, 9, 3]
 
 ## 装备强化：消耗残卷碎片提升主词条，每级按槽位加固定值。
 const MAX_ENHANCE := 20
@@ -204,10 +206,49 @@ const UNIVERSAL_NAMES := {
 
 const ENEMY_COLORS := ["b04534", "8a3b4f", "a06bb0", "3d6cb0"]
 
-## 技能方案：每个职业 3 个战技（主动自动施放）+ 4 个秘法（被动），战前/战中最多各带 2 个。
+## 技能方案：4 个战技槽（前 2 个固定为职业技能的防御/治疗基础技，后 2 个自由选择），
+## 4 个秘法槽（自由选择）。战前预设里只编辑自由槽位；库中打开技能会额外提供第 4 个可选战技。
 const MAX_ACTIVE_SKILLS := 2
-const MAX_PASSIVES := 2
+const MAX_PASSIVES := 4
+const TOTAL_SKILL_SLOTS := 4
+const BASE_SKILL_COUNT := 2
 const SHIELD_CAP := 120.0
+
+## 职业技能：防御 + 治疗两个基础战技，固定占前两个战技槽。
+const BASE_SKILLS_BY_CLASS := {
+	"triangle": [
+		{"id": "iron_skin", "name": "铁壁", "cd": 9.0, "dmg": 0.0, "radius": 0.0, "max_targets": 0,
+			"shield": 0.0, "shield_pct": 0.15, "self_cast": true, "base": true, "effect": {},
+			"desc": "基础防御：获得等同于最大生命 15% 的护盾。"},
+		{"id": "battle_heal", "name": "战愈", "cd": 8.0, "dmg": 0.0, "radius": 0.0, "max_targets": 0,
+			"shield": 0.0, "heal_pct": 0.12, "self_cast": true, "base": true, "effect": {},
+			"desc": "基础治疗：回复最大生命的 12%。"},
+	],
+	"square": [
+		{"id": "guard_stance", "name": "守护姿态", "cd": 9.5, "dmg": 0.0, "radius": 0.0, "max_targets": 0,
+			"shield": 0.0, "shield_pct": 0.20, "self_cast": true, "base": true, "effect": {},
+			"desc": "基础防御：获得等同于最大生命 20% 的护盾。"},
+		{"id": "holy_mend", "name": "圣愈", "cd": 8.5, "dmg": 0.0, "radius": 0.0, "max_targets": 0,
+			"shield": 0.0, "heal_pct": 0.12, "self_cast": true, "base": true, "effect": {},
+			"desc": "基础治疗：回复最大生命的 12%。"},
+	],
+	"circle": [
+		{"id": "mana_shield", "name": "法力护盾", "cd": 9.0, "dmg": 0.0, "radius": 0.0, "max_targets": 0,
+			"shield": 0.0, "shield_pct": 0.18, "self_cast": true, "base": true, "effect": {},
+			"desc": "基础防御：获得等同于最大生命 18% 的护盾。"},
+		{"id": "meditation", "name": "冥想", "cd": 8.0, "dmg": 0.0, "radius": 0.0, "max_targets": 0,
+			"shield": 0.0, "heal_pct": 0.10, "self_cast": true, "base": true, "effect": {},
+			"desc": "基础治疗：回复最大生命的 10%。"},
+	],
+	"diamond": [
+		{"id": "nimble_guard", "name": "灵巧格挡", "cd": 8.0, "dmg": 0.0, "radius": 0.0, "max_targets": 0,
+			"shield": 0.0, "shield_pct": 0.12, "self_cast": true, "base": true, "effect": {},
+			"desc": "基础防御：获得等同于最大生命 12% 的护盾。"},
+		{"id": "field_dressing", "name": "战地包扎", "cd": 8.0, "dmg": 0.0, "radius": 0.0, "max_targets": 0,
+			"shield": 0.0, "heal_pct": 0.11, "self_cast": true, "base": true, "effect": {},
+			"desc": "基础治疗：回复最大生命的 11%。"},
+	],
+}
 
 ## 异常状态：破甲（受伤提高）、眩晕（无法行动）、侵蚀（持续伤害）。
 const STATUSES := {
@@ -232,6 +273,9 @@ const SKILLS_BY_CLASS := {
 		{"id": "bladestorm", "name": "旋风连斩", "cd": 6.5, "dmg": 1.15, "radius": 140.0, "max_targets": 3, "shield": 0.0,
 			"effect": {"status": "armor_break", "chance": 0.5, "duration": 3.5},
 			"desc": "斩击 140 码内最多 3 名敌人，各受 115% 攻击伤害并尝试破甲 3.5 秒。"},
+		{"id": "sunder", "name": "破军", "cd": 9.0, "dmg": 2.2, "radius": 135.0, "max_targets": 1, "shield": 0.0,
+			"effect": {"status": "stun", "chance": 0.35, "duration": 1.0},
+			"desc": "斩击 135 码内最近的敌人，造成 220% 攻击伤害并尝试眩晕 1 秒。"},
 	],
 	"square": [
 		{"id": "shield_bash", "name": "盾击", "cd": 7.0, "dmg": 1.5, "radius": 115.0, "max_targets": 0, "shield": 35.0,
@@ -243,6 +287,9 @@ const SKILLS_BY_CLASS := {
 		{"id": "holy_burst", "name": "圣盾爆裂", "cd": 8.0, "dmg": 2.0, "radius": 120.0, "max_targets": 0, "shield": 20.0,
 			"effect": {"status": "stun", "chance": 0.45, "duration": 1.3},
 			"desc": "引爆圣盾，对 120 码内敌人造成 200% 攻击伤害，获得 20 点护盾并尝试眩晕 1.3 秒。"},
+		{"id": "judgment", "name": "审判", "cd": 10.0, "dmg": 1.8, "radius": 125.0, "max_targets": 0, "shield": 30.0,
+			"effect": {"status": "armor_break", "chance": 0.5, "duration": 3.0},
+			"desc": "审判 125 码内敌人，造成 180% 攻击伤害，获得 30 点护盾并尝试破甲 3 秒。"},
 	],
 	"circle": [
 		{"id": "meteor", "name": "陨火", "cd": 5.0, "dmg": 2.0, "radius": 165.0, "max_targets": 0, "shield": 0.0,
@@ -254,6 +301,9 @@ const SKILLS_BY_CLASS := {
 		{"id": "arcane_barrage", "name": "奥术弹幕", "cd": 6.0, "dmg": 1.2, "radius": 190.0, "max_targets": 4, "shield": 0.0,
 			"effect": {"status": "armor_break", "chance": 0.5, "duration": 3.5},
 			"desc": "弹幕攻击 190 码内最多 4 名敌人，各受 120% 攻击伤害并尝试破甲 3.5 秒。"},
+		{"id": "thunderstorm", "name": "雷暴", "cd": 8.5, "dmg": 1.6, "radius": 170.0, "max_targets": 4, "shield": 0.0,
+			"effect": {"status": "stun", "chance": 0.4, "duration": 1.2},
+			"desc": "雷击 170 码内最多 4 名敌人，各受 160% 攻击伤害并尝试眩晕 1.2 秒。"},
 	],
 	"diamond": [
 		{"id": "pierce", "name": "穿云箭", "cd": 5.0, "dmg": 2.4, "radius": 180.0, "max_targets": 3, "shield": 0.0,
@@ -265,6 +315,9 @@ const SKILLS_BY_CLASS := {
 		{"id": "arrow_rain", "name": "箭雨", "cd": 6.5, "dmg": 1.1, "radius": 170.0, "max_targets": 5, "shield": 0.0,
 			"effect": {"status": "erosion", "chance": 0.5, "duration": 4.0, "value": 0.35},
 			"desc": "箭雨覆盖 170 码内最多 5 名敌人，各受 110% 攻击伤害并尝试侵蚀 4 秒。"},
+		{"id": "hunters_mark", "name": "猎杀标记", "cd": 7.0, "dmg": 2.0, "radius": 190.0, "max_targets": 1, "shield": 0.0,
+			"effect": {"status": "armor_break", "chance": 0.85, "duration": 5.0},
+			"desc": "标记 190 码内最近敌人，造成 200% 攻击伤害并尝试破甲 5 秒。"},
 	],
 }
 
@@ -273,7 +326,7 @@ const PASSIVES_BY_CLASS := {
 	"triangle": [
 		{"id": "bloodlust", "name": "嗜战", "desc": "攻击力 +8%。",
 			"effects": [{"type": "atk_pct", "value": 8.0}]},
-		{"id": "keen_edge", "name": "锋刃", "desc": "会心伤害 +25%。",
+		{"id": "keen_edge", "name": "锋刃", "desc": "暴击伤害 +25%。",
 			"effects": [{"type": "crit_dmg_add", "value": 25.0}]},
 		{"id": "battle_trance", "name": "战意", "desc": "战技伤害 +15%。",
 			"effects": [{"type": "skill_dmg_pct", "value": 15.0}]},
@@ -283,8 +336,8 @@ const PASSIVES_BY_CLASS := {
 	"square": [
 		{"id": "bulwark", "name": "壁垒", "desc": "防御 +15%。",
 			"effects": [{"type": "def_pct", "value": 15.0}]},
-		{"id": "retribution", "name": "反击", "desc": "格挡率 +8%。",
-			"effects": [{"type": "block_rate_add", "value": 8.0}]},
+		{"id": "retribution", "name": "反击", "desc": "格挡值 +15。",
+			"effects": [{"type": "block_value_add", "value": 15.0}]},
 		{"id": "last_guard", "name": "守护", "desc": "生命上限 +12%。",
 			"effects": [{"type": "hp_pct", "value": 12.0}]},
 		{"id": "shield_mastery", "name": "盾术", "desc": "护盾获取 +25%，每波开始获得 10 点护盾。",
@@ -293,7 +346,7 @@ const PASSIVES_BY_CLASS := {
 	"circle": [
 		{"id": "arcane", "name": "奥术", "desc": "元素精通 +40。",
 			"effects": [{"type": "mastery_add", "stat": "elem_mastery", "value": 40.0}]},
-		{"id": "frostbite", "name": "霜寒", "desc": "效果命中 +15%。",
+		{"id": "frostbite", "name": "霜寒", "desc": "命中 +15%。",
 			"effects": [{"type": "effect_hit_add", "value": 15.0}]},
 		{"id": "mana_surge", "name": "法力涌动", "desc": "战技冷却 -10%。",
 			"effects": [{"type": "skill_haste", "value": 10.0}]},
@@ -301,13 +354,13 @@ const PASSIVES_BY_CLASS := {
 			"effects": [{"type": "skill_dmg_pct", "value": 18.0}]},
 	],
 	"diamond": [
-		{"id": "precision_shot", "name": "精准射击", "desc": "精准 +10%。",
-			"effects": [{"type": "accuracy_add", "value": 10.0}]},
+		{"id": "precision_shot", "name": "命中射击", "desc": "命中 +10%。",
+			"effects": [{"type": "effect_hit_add", "value": 10.0}]},
 		{"id": "rapid", "name": "连射", "desc": "攻击速度 +10%。",
 			"effects": [{"type": "atkspd_pct", "value": 10.0}]},
-		{"id": "weakspot", "name": "弱点", "desc": "会心伤害 +20%。",
+		{"id": "weakspot", "name": "弱点", "desc": "暴击伤害 +20%。",
 			"effects": [{"type": "crit_dmg_add", "value": 20.0}]},
-		{"id": "venom", "name": "淬毒", "desc": "效果命中 +15%。",
+		{"id": "venom", "name": "淬毒", "desc": "命中 +15%。",
 			"effects": [{"type": "effect_hit_add", "value": 15.0}]},
 	],
 }
@@ -598,8 +651,22 @@ static func default_passives_for(class_id: String) -> Array:
 	return out
 
 
+static func base_skills_of(class_id: String) -> Array:
+	return BASE_SKILLS_BY_CLASS.get(class_id, BASE_SKILLS_BY_CLASS["triangle"])
+
+
+static func base_skill_ids_for(class_id: String) -> Array:
+	var out: Array = []
+	for sk in base_skills_of(class_id):
+		out.append(String(sk.get("id", "")))
+	return out
+
+
 static func skill_by_id(class_id: String, skill_id: String) -> Dictionary:
 	for sk in skills_of(class_id):
+		if String(sk.get("id", "")) == skill_id:
+			return sk
+	for sk in base_skills_of(class_id):
 		if String(sk.get("id", "")) == skill_id:
 			return sk
 	return {}

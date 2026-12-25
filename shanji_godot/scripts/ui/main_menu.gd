@@ -34,13 +34,6 @@ const MODES := [
 				"hint": "没有身份，各打各的，最后活下来的那个人获胜。出牌顺序随机。"},
 ]
 
-## 三个大模式：第一个就是现在的三国杀规则框架，另外两个先占位。
-const GRAND_MODES := [
-		{"key": "paper", "title": "纸上谈兵", "en": "GRAND · 01", "desc": "身份局 · 2V2 · 大乱斗，三国杀规则框架下的全部玩法。", "enabled": true},
-		{"key": "grand_2", "title": "山鸡往事·残卷", "en": "GRAND · 02", "desc": "肉鸽塔防：战技秘法方案、异常状态、全局棋子、5 槽装备洗练、古遗物三选一、背包与仓库。", "enabled": true},
-		{"key": "grand_3", "title": "筹备中", "en": "GRAND · 03", "desc": "第三大模式，以后开放。", "enabled": false},
-]
-
 const BOT_COUNT_MAX := 8
 
 const MODE_ALIASES := {"2v2": "team_open", "2": "team_open", "team": "team_open",
@@ -97,6 +90,9 @@ var _draft: HeroDraft
 var _settings: SettingsHub
 var _detail_overlay: HeroDetailOverlay
 var _enter_btn: Button
+var _mode_switch: Control
+var _mode_tab_paper: Button
+var _mode_tab_rogue: Button
 
 var _home: Control
 var _home_avatar: PlayerAvatar
@@ -140,6 +136,7 @@ var _rl_skills_class := "triangle"
 var _rl_skills_skills: Array = []
 var _rl_skills_passives: Array = []
 var _rl_skill_btns: Dictionary = {}
+var _rl_base_skill_btns: Dictionary = {}
 var _rl_passive_btns: Dictionary = {}
 var _rl_skills_status: Label
 var _rl_skills_tab := "skill"
@@ -189,6 +186,7 @@ func _ready() -> void:
 	_page_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_page_layer.visible = false
 	add_child(_page_layer)
+	_build_mode_switch()
 
 	visibility_changed.connect(_sync_music)
 	Profile.profile_changed.connect(_on_profile_changed)
@@ -206,6 +204,7 @@ func _show_start_screen() -> void:
 	_home.hide()
 	_enter_btn.hide()
 	_tips_timer.stop()
+	_update_mode_switch()
 	_start_screen = preload("res://scripts/ui/start_screen.gd").new()
 	_start_screen.name = "StartScreen"
 	add_child(_start_screen)
@@ -213,6 +212,7 @@ func _show_start_screen() -> void:
 
 
 func _enter_home() -> void:
+	_update_mode_switch()
 	_menu_dim.color = MENU_BG_DIM
 	_start_screen.hide()
 	_start_screen.queue_free()
@@ -572,7 +572,7 @@ func _build_enter_button() -> void:
 	GameTheme.attach_click_fx(_enter_btn)
 	_enter_btn.pressed.connect(func():
 		Sfx.play("keypress")
-		_open_grand_page())
+		_open_platform_page())
 	add_child(_enter_btn)
 
 
@@ -738,6 +738,7 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	_reset_home_hover()
 	_page_kind = kind
 	_page_back = on_back
+	_update_mode_switch()
 	_home.visible = false
 	_enter_btn.visible = false
 	_page_layer.visible = true
@@ -833,6 +834,7 @@ func _clear_page() -> void:
 		_home.visible = true
 	if _enter_btn != null:
 		_enter_btn.visible = true
+	_update_mode_switch()
 
 
 func _close_page() -> void:
@@ -850,26 +852,84 @@ func _on_page_back() -> void:
 # 页面：大模式 → 单机/联机 → 单机小模式
 # ---------------------------------------------------------------------------
 
-func _open_grand_page() -> void:
-	var body := _make_page("grand", "大模式", "GRAND MODES", "大厅", _close_page)
-	var intro := Label.new()
-	intro.text = "先挑一个大模式；每个大模式里再挑单机还是联机。"
-	intro.add_theme_font_size_override("font_size", 14)
-	intro.add_theme_color_override("font_color", TEXT_DIM)
-	body.add_child(intro)
-	for i in GRAND_MODES.size():
-		var m: Dictionary = GRAND_MODES[i]
-		var mkey := String(m.get("key", ""))
-		var on_press := func():
-			if mkey == "grand_2":
-				_open_roguelike_lobby_page()
-			else:
-				_open_platform_page()
-		body.add_child(_battle_card(
-				String(m.get("title", "")), String(m.get("en", "")),
-				String(m.get("desc", "")),
-				"可用" if bool(m.get("enabled", false)) else "筹备中",
-				"grand", bool(m.get("enabled", false)), on_press))
+func _build_mode_switch() -> void:
+	var panel := PanelContainer.new()
+	panel.name = "ModeSwitch"
+	panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	panel.offset_left = -392.0
+	panel.offset_top = 24.0
+	panel.offset_right = -36.0
+	panel.offset_bottom = 68.0
+	panel.add_theme_stylebox_override("panel", _flat_box(Color(0.04, 0.075, 0.105, 0.86), Color(0.62, 0.74, 0.84, 0.35), 1, 8))
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_mode_switch = panel
+	add_child(panel)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	var m := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		m.add_theme_constant_override("margin_" + side, 4)
+	panel.add_child(m)
+	m.add_child(hb)
+	_mode_tab_paper = _mode_tab("纸上谈兵", "ModeTabPaper", "paper")
+	_mode_tab_rogue = _mode_tab("山鸡往事·残卷", "ModeTabRogue", "grand_2")
+	hb.add_child(_mode_tab_paper)
+	hb.add_child(_mode_tab_rogue)
+	_refresh_mode_switch()
+
+
+func _mode_tab(text: String, node_name: String, mode: String) -> Button:
+	var btn := Button.new()
+	btn.name = node_name
+	btn.text = text
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(164, 32)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.add_theme_font_size_override("font_size", 14)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.pressed.connect(func():
+		Sfx.play("keypress")
+		_switch_mode_home(mode))
+	return btn
+
+
+func _refresh_mode_switch() -> void:
+	if _mode_tab_paper == null or not is_instance_valid(_mode_tab_paper):
+		return
+	var rogue := _page_kind == "roguelike_lobby"
+	for pair in [[_mode_tab_paper, not rogue], [_mode_tab_rogue, rogue]]:
+		var btn := pair[0] as Button
+		var active := bool(pair[1])
+		var box := _flat_box(Color(0.10, 0.20, 0.27, 0.95) if active else Color(0, 0, 0, 0), GOLD if active else Color(0, 0, 0, 0), 1, 5)
+		btn.add_theme_stylebox_override("normal", box)
+		btn.add_theme_stylebox_override("hover", _flat_box(Color(0.14, 0.25, 0.33, 0.95), GOLD, 1, 5))
+		btn.add_theme_stylebox_override("pressed", box)
+		btn.add_theme_color_override("font_color", GOLD if active else Color(0.72, 0.80, 0.88, 0.72))
+		btn.add_theme_color_override("font_hover_color", GOLD)
+		btn.add_theme_color_override("font_pressed_color", GOLD)
+
+
+func _update_mode_switch() -> void:
+	if _mode_switch == null or not is_instance_valid(_mode_switch):
+		return
+	var show := _page_kind == "" or _page_kind == "roguelike_lobby"
+	_mode_switch.visible = show and is_instance_valid(_start_screen) == false
+	_refresh_mode_switch()
+
+
+func _switch_mode_home(mode: String) -> void:
+	if mode == "paper":
+		_grand_mode = "paper"
+		if _page_kind == "roguelike_lobby":
+			_close_page()
+		else:
+			_refresh_mode_switch()
+	else:
+		_grand_mode = "grand_2"
+		if _page_kind != "roguelike_lobby":
+			_open_roguelike_lobby_page()
+		else:
+			_refresh_mode_switch()
 
 
 func _rl_store():
@@ -883,7 +943,8 @@ func _open_roguelike_lobby_page() -> void:
 	_reset_home_hover()
 	_rl_page_note = ""
 	_page_kind = "roguelike_lobby"
-	_page_back = _open_grand_page
+	_page_back = _close_page
+	_update_mode_switch()
 	_home.visible = false
 	_enter_btn.visible = false
 	_page_layer.visible = true
@@ -899,12 +960,12 @@ func _open_roguelike_lobby_page() -> void:
 	lobby.open_stash.connect(func(): _open_roguelike_stash_page(_rl_page_class))
 	lobby.open_skills.connect(func(): _open_roguelike_skills_page(_rl_page_class))
 	lobby.open_upgrade.connect(_open_roguelike_upgrade_page)
-	lobby.back_requested.connect(_open_grand_page)
+	lobby.quit_requested.connect(func(): get_tree().quit())
 	_page.add_child(lobby)
 
 
 func _open_roguelike_page() -> void:
-	var body := _make_page("roguelike", "山鸡往事·残卷", "ROGUELIKE · 残卷", "大厅", _open_roguelike_lobby_page)
+	var body := _make_page("roguelike", "山鸡往事·残卷", "ROGUELIKE · 残卷", "肉鸽大厅", _open_roguelike_lobby_page)
 	var play := ROGUELIKE_PLAY.new()
 	play.name = "RoguelikePlay"
 	play.set("store", _rl_store())
@@ -1260,6 +1321,7 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	_rl_skills_tab = "all"
 	_rl_skills_tab_btns.clear()
 	_rl_skill_btns.clear()
+	_rl_base_skill_btns.clear()
 	_rl_passive_btns.clear()
 	_rl_skills_selected_type = "skill"
 	_rl_skills_selected_id = String(_rl_skills_skills[0]) if not _rl_skills_skills.is_empty() else ""
@@ -1315,7 +1377,7 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	var lib_title := GameTheme.label("已解锁技能", 13, CYAN)
 	lib_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lib_head.add_child(lib_title)
-	var lib_count := GameTheme.label("战技 3 · 秘法 4", 11, Color(0.72, 0.80, 0.88, 0.65))
+	var lib_count := GameTheme.label("战技 %d（基础 %d 固定）· 秘法 %d" % [RL_DATA.skills_of(cid).size(), RL_DATA.BASE_SKILL_COUNT, RL_DATA.passives_of(cid).size()], 10, Color(0.72, 0.80, 0.88, 0.65))
 	lib_head.add_child(lib_count)
 	var lscroll := ScrollContainer.new()
 	lscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1445,11 +1507,23 @@ func _rl_rebuild_skills_library() -> void:
 	if _rl_skills_library_grid == null or not is_instance_valid(_rl_skills_library_grid):
 		return
 	_rl_skill_btns.clear()
+	_rl_base_skill_btns.clear()
 	_rl_passive_btns.clear()
 	_rl_clear_children(_rl_skills_library_grid)
 	var cid := _rl_skills_class
 	var class_color := _rl_skills_class_color(cid)
 	if _rl_skills_tab == "all" or _rl_skills_tab == "skill":
+		for bsk in RL_DATA.base_skills_of(cid):
+			var bsid := String(bsk.get("id", ""))
+			var bcard = RL_SKILL_CARD.new()
+			bcard.name = "RlBaseOption_" + bsid
+			bcard.custom_minimum_size = Vector2(112, 134)
+			bcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bcard.setup(bsk, "skill", class_color, false)
+			bcard.set_card_state(false, true)
+			bcard.pressed.connect(_rl_select_skill.bind(bsid, "skill"))
+			_rl_skills_library_grid.add_child(bcard)
+			_rl_base_skill_btns[bsid] = bcard
 		for sk in RL_DATA.skills_of(cid):
 			var sid := String(sk.get("id", ""))
 			var card = RL_SKILL_CARD.new()
@@ -1559,9 +1633,16 @@ func _rl_rebuild_skills_presets_box() -> void:
 			set_btn.custom_minimum_size = Vector2(72, 24)
 			set_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			head.add_child(set_btn)
+		var base_names: Array = []
+		for bsk in RL_DATA.base_skills_of(cid):
+			base_names.append(String(bsk.get("name", "")))
+		var base_lbl := GameTheme.label("基础（固定）：" + " · ".join(base_names), 10, Color(0.78, 0.72, 0.55))
+		base_lbl.name = "RlPresetBase_%d" % i
+		base_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(base_lbl)
 		var cards := HBoxContainer.new()
 		cards.alignment = BoxContainer.ALIGNMENT_CENTER
-		cards.add_theme_constant_override("separation", 6)
+		cards.add_theme_constant_override("separation", 4)
 		cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		cards.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(cards)
@@ -1624,9 +1705,17 @@ func _rl_selected_skill_data() -> Dictionary:
 	return RL_DATA.skill_by_id(_rl_skills_class, _rl_skills_selected_id)
 
 
+func _rl_is_base_skill(id: String) -> bool:
+	return RL_DATA.base_skill_ids_for(_rl_skills_class).has(id)
+
+
 func _rl_toggle_selected_skill() -> void:
 	var data := _rl_selected_skill_data()
 	if data.is_empty():
+		return
+	if _rl_skills_selected_type == "skill" and _rl_is_base_skill(_rl_skills_selected_id):
+		if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
+			_rl_skills_status.text = "基础战技固定，无法卸下"
 		return
 	var sk_name := String(data.get("name", _rl_skills_selected_id))
 	if _rl_skills_selected_type == "passive":
@@ -1667,6 +1756,10 @@ func _rl_refresh_skills_view() -> void:
 			continue
 		tab_btn.button_pressed = String(key) == _rl_skills_tab
 		tab_btn.self_modulate = Color(1.0, 0.94, 0.74) if String(key) == _rl_skills_tab else Color(0.78, 0.85, 0.93)
+	for bsid in _rl_base_skill_btns.keys():
+		var bcard = _rl_base_skill_btns[bsid]
+		if bcard != null and is_instance_valid(bcard):
+			bcard.set_card_state(_rl_skills_selected_type == "skill" and String(bsid) == _rl_skills_selected_id, true)
 	for sid in _rl_skill_btns.keys():
 		var card = _rl_skill_btns[sid]
 		if card != null and is_instance_valid(card):
@@ -1692,7 +1785,8 @@ func _rl_refresh_skill_detail() -> void:
 			data = first_skill
 	if data.is_empty():
 		return
-	var eq := _rl_skills_skills.has(_rl_skills_selected_id) if _rl_skills_selected_type == "skill" else _rl_skills_passives.has(_rl_skills_selected_id)
+	var is_base := _rl_skills_selected_type == "skill" and _rl_is_base_skill(_rl_skills_selected_id)
+	var eq := is_base or (_rl_skills_skills.has(_rl_skills_selected_id) if _rl_skills_selected_type == "skill" else _rl_skills_passives.has(_rl_skills_selected_id))
 	_rl_skills_detail_card.setup(data, _rl_skills_selected_type, _rl_skills_class_color(_rl_skills_class), false)
 	_rl_skills_detail_card.show_name = false
 	_rl_skills_detail_card.set_card_state(true, eq)
@@ -1707,14 +1801,17 @@ func _rl_refresh_skill_detail() -> void:
 			var st := String(eff.get("status", ""))
 			var st_name := String(((RL_DATA.STATUSES.get(st, {}) as Dictionary).get("name", st)))
 			meta += "\n尝试%s · 基础概率 %d%% · 持续 %.1f 秒" % [st_name, int(round(float(eff.get("chance", 0.0)) * 100.0)), float(eff.get("duration", 0.0))]
+		if is_base:
+			meta = "基础战技 · 固定（无法卸下）\n" + meta
 		_rl_skills_detail_meta.text = meta
 	else:
 		_rl_skills_detail_meta.text = "秘法 · 被动效果"
 	_rl_skills_detail_desc.text = String(data.get("desc", ""))
 	_rl_skills_detail_hint.text = "当前编辑：预设 %d%s" % [_rl_skills_slot + 1, "（未保存）" if _rl_skills_dirty else ""]
 	if _rl_skills_equip_btn != null and is_instance_valid(_rl_skills_equip_btn):
-		_rl_skills_equip_btn.text = "从预设卸下" if eq else "装入预设"
-		_rl_skills_equip_btn.add_theme_color_override("font_color", Color("#ffd6d6") if eq else Color("#eaeaea"))
+		_rl_skills_equip_btn.disabled = is_base
+		_rl_skills_equip_btn.text = "基础战技（固定）" if is_base else ("从预设卸下" if eq else "装入预设")
+		_rl_skills_equip_btn.add_theme_color_override("font_color", Color("#c9b98a") if is_base else (Color("#ffd6d6") if eq else Color("#eaeaea")))
 
 
 func _rl_refresh_skills_status() -> void:
@@ -1941,7 +2038,7 @@ func _open_roguelike_upgrade_page(cid: String = "") -> void:
 
 
 func _open_platform_page() -> void:
-	var body := _make_page("platform", "选择对战方式", "BATTLE MODE", "大模式", _open_grand_page)
+	var body := _make_page("platform", "选择对战方式", "BATTLE MODE", "大厅", _close_page)
 	var intro := Label.new()
 	intro.text = "纸上谈兵 · 选单机还是联机。"
 	intro.add_theme_font_size_override("font_size", 14)
@@ -3206,7 +3303,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_ENTER, KEY_KP_ENTER:
 			Sfx.play("keypress")
-			_open_grand_page()
+			_open_platform_page()
 		KEY_1:
 			Sfx.play("keypress")
 			_open_codex_hub()
@@ -3265,7 +3362,7 @@ func _maybe_shot() -> void:
 	var page := _str_arg(args, "--page", "")
 	match page:
 		"grand":
-			_open_grand_page()
+			_open_platform_page()
 		"platform":
 			_open_platform_page()
 		"single":
