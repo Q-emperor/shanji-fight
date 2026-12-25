@@ -21,11 +21,32 @@ func _init() -> void:
 	_check_winner(eng)
 	_check_last_stand()
 	_check_active_plays()
+	_check_response_and_judge()
 
 	print("==== net engine: %d failure(s) ====" % _fails.size())
 	for f in _fails:
 		print("  - ", f)
 	quit(1 if not _fails.is_empty() else 0)
+
+
+func _check_response_and_judge() -> void:
+	var eng := NetEngine.new()
+	eng.setup(_capture, "me")
+	var state := _sample_state()
+	state["recent_plays"] = [{"seq": 6, "player_id": "b1", "cards": [_attack()],
+			"targets": [], "destination": "discard", "response": true}]
+	state["pending_action"] = {"type": "judge_roll", "seq": 1, "suit": CardData.Suit.HEARTS,
+			"trick_name": "音游", "elapsed": 0.5}
+	eng.apply_state(state)
+	_eq("保留响应牌标记", eng.recent_plays[0].get("response"), true)
+	_eq("重连恢复判定进度", eng.judge_elapsed, 0.5)
+	eng.judge_elapsed = 1.25
+	eng.apply_state(state)
+	_eq("同一判定的快照不倒退", eng.judge_elapsed, 1.25)
+	state["pending_action"]["seq"] = 2
+	state["pending_action"]["elapsed"] = 0.0
+	eng.apply_state(state)
+	_eq("下一次判定重新计时", eng.judge_elapsed, 0.0)
 
 
 func _check_active_plays() -> void:

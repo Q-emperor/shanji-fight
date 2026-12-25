@@ -531,7 +531,7 @@ func respond_nullify(pid: String, play: bool, card_id: int = -1) -> Dictionary:
 		var card = e._find_hand_card(player, card_id)
 		if card.is_empty() or not e._can_use_as_nullification(player, card):
 			return e._fail("你没有【烦死了】")
-		e._discard_hand_card(player, card)
+		e.play_response(player, card)
 		pa["effective"] = not bool(pa.get("effective", true))
 		e._log("%s 打出【烦死了】" % player.name)
 		# 出牌者之外，手里还有无懈的人重新轮询一遍
@@ -598,7 +598,7 @@ func respond_aoe(pid: String, card_id: int = -1) -> Dictionary:
 		if not acceptable:
 			queue.push_front(pid)
 			return e._fail("这张牌不能响应该锦囊")
-		e._discard_hand_card(player, card)
+		e.play_response(player, card)
 		## 这一问要的是「肘」或「闪」，日志写牌的本名反而看不出他应答的是哪一类：
 		## 关羽拿红色牌顶、赵云拿肘顶闪，都按「以 X 当 Y 打出」念。
 		var as_name = "肘" if trick_tag == "barbarian" else "闪"
@@ -640,7 +640,7 @@ func respond_duel(pid: String, card_id: int = -1) -> Dictionary:
 		var card = e._find_hand_card(player, card_id)
 		if card.is_empty() or not e._can_use_as_attack(player, card):
 			return e._fail("这张牌不能作为【肘】打出")
-		e._discard_hand_card(player, card)
+		e.play_response(player, card)
 		e._log("%s 在【垫脚】中打出【肘】" % player.name)
 		if other == null or not other.is_alive:
 			e.pending_action = {}
@@ -730,7 +730,7 @@ func respond_borrow_sword(pid: String, card_id: int = -1) -> Dictionary:
 		var card = e._find_hand_card(holder, card_id)
 		if card.is_empty() or not e._can_use_as_attack(holder, card):
 			return e._fail("这张牌不能作为【肘】打出")
-		e._discard_hand_card(holder, card)
+		e.play_response(holder, card)
 		e._log("%s 响应【借刀杀人】，对 %s 打出【肘】" % [holder.name, victim.name])
 		# 借来的这一刀不算持有者本回合的【肘】，但防具、八卦判定、武器追加一项都不能少
 		return e._open_dodge({

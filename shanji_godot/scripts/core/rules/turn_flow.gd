@@ -59,13 +59,26 @@ func _judge_next(player: PlayerState) -> void:
 		e._draw_phase()
 		return
 	var card: Dictionary = player.judge_area[0]
-	player.judge_area.pop_front()
 	var judged = e._take_deck_card()
 	if judged.is_empty():
+		player.judge_area.pop_front()
 		e._to_discard(card)
 		e._log("%s 的【%s】无牌可判，置入弃牌堆" % [player.name, str(card.get("name", ""))])
 		e._judge_next(player)
 		return
+	if e.animate_judges and e.card_tag(card) in ["indulgence", "lightning"]:
+		# 锁定真实判定牌，暂不移除锦囊、写结果日志、置入弃牌堆或引发响应。
+		e._judge_serial += 1
+		e._judge_draw = judged
+		e.judge_elapsed = 0.0
+		e.pending_action = {"type": "judge_roll", "seq": e._judge_serial,
+				"suit": int(judged["suit"]), "trick_name": str(card.get("name", ""))}
+		return
+	reveal_judge(player, judged)
+
+
+func reveal_judge(player: PlayerState, judged: Dictionary) -> void:
+	var card: Dictionary = player.judge_area.pop_front()
 	e._to_discard(judged)
 	var tag = e.card_tag(card)
 	e._log("%s 的【%s】判定：%s" % [player.name, str(card.get("name", "")), e.card_label(judged)])

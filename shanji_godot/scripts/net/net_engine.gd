@@ -102,7 +102,12 @@ func apply_state(state: Dictionary) -> void:
 			## Python 的字典键序列化成字符串，这里统一回整数队号，
 			## 不然 bot_ai 的 `team_lords.keys()` 会拿到 "0" 而不是 0。
 			team_lords[int(t)] = String(lords[t])
+	var previous := pending_action
 	pending_action = _pending_of(state.get("pending_action"))
+	var elapsed := float(pending_action.get("elapsed", 0.0))
+	if is_judging() and previous.get("type") == "judge_roll" and previous.get("seq") == pending_action.get("seq"):
+		elapsed = maxf(elapsed, judge_elapsed)
+	judge_elapsed = elapsed
 	resolving_cards = _resolving_of(state.get("resolving_cards"))
 	recent_plays.clear()
 	for play in _array(state.get("recent_plays")):
@@ -112,7 +117,8 @@ func apply_state(state: Dictionary) -> void:
 		if not cards.is_empty():
 			recent_plays.append({"seq": int(play.get("seq", 0)), "player_id": _s(play.get("player_id")),
 					"cards": cards, "targets": _array(play.get("targets")),
-					"destination": _s(play.get("destination", "discard"))})
+					"destination": _s(play.get("destination", "discard")),
+					"response": bool(play.get("response", false))})
 	game_log.clear()
 	for line in _array(state.get("game_log")):
 		game_log.append(String(line))

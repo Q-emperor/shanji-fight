@@ -12,7 +12,7 @@ var _animated_cards := {}
 # 槽位共享此表，仅暂缓画出牌面；规则、技能与倒计时始终读取真实状态。
 var in_flight := {}
 
-# 伤害、响应等仍由原日志触发，主动出牌只认引擎成功确认的事件。
+# 伤害仍由日志触发。新引擎的主动牌和响应牌共用确认事件，旧宿主保留日志飞牌。
 var _rx_damage: RegEx
 var _rx_heal: RegEx
 var _rx_use_on: RegEx
@@ -60,7 +60,7 @@ func is_active_card(rec: Dictionary) -> bool:
 	return _animated_cards.get(cid) == rec.get("player_id", "")
 
 
-## 主动牌已有独立时间轴，原待结算区仅保留响应牌及旧服务器发来的牌。
+## 已有飞牌时间轴的牌不再重复绘制待结算牌。
 func pending_without_plays(records: Array) -> Array:
 	var remaining: Array = []
 	var held := {}
@@ -219,6 +219,8 @@ func _fx_events(lines: Array, state: Dictionary) -> Array:
 			continue
 		m = _rx_play.search(line)
 		if m != null:
+			if _active_actors.has(_pid_of(names, m.get_string(1))):
+				continue
 			_append_card_event(out, names, m.get_string(1), m.get_string(2))
 			continue
 		m = _rx_draw.search(line)
@@ -416,11 +418,11 @@ func _fly_to_discard(pid: String) -> void:
 		t._fx.fly_back(_row_center(pid), at, _on_pile_landed.bind("", "", at))
 
 
-## 牌摞中心：飞牌的起落点。取 global_position + size，尺寸未展开时退到桌面中心。
-func _pile_center(pile: Control) -> Vector2:
+## 飞牌的起落点不跟着牌堆的弹跳缩放移动。
+func _pile_center(pile: CardPile) -> Vector2:
 	if pile == null:
 		return _table_center()
-	return _fx_local(pile.global_position + pile.size / 2.0)
+	return _fx_local(pile.face_origin() + pile.size / 2.0)
 
 
 func _fx_death(pid: String) -> void:

@@ -76,10 +76,10 @@ func _init() -> void:
 	## 标准输出这一行是服务器判断「宿主起来了」的凭据，别改文案。
 	print("HOST_READY %d" % _port)
 
-func _process(_delta: float) -> bool:
+func _process(delta: float) -> bool:
 	_accept()
 	_drain()
-	_pump()
+	_pump(delta)
 	return false
 
 # ---------------------------------------------------------------------------
@@ -165,6 +165,7 @@ func _new_room(name: String) -> Dictionary:
 		"sig": "",
 		"roster": {},
 	}
+	r["eng"].animate_judges = true
 	_rooms[name] = r
 	return r
 
@@ -309,6 +310,8 @@ func _apply_act(r: Dictionary, fn: String, pid: String, args: Array) -> Dictiona
 	if not ACT_FNS.has(fn):
 		return {"success": false, "message": "未知操作 " + fn}
 	var eng = r["eng"]
+	if eng.is_judging():
+		return {"success": false, "message": "正在判定，请稍候"}
 	match fn:
 		"play_card":
 			## 第三个参数是可选的「当作什么牌用」（当前只有全能的神「当大台北」）。
@@ -360,6 +363,11 @@ func _force_skip_turn(r: Dictionary, pid: String) -> bool:
 	var cur = eng.current_player()
 	if cur == null:
 		return false
+	# 管理操作跳过当前玩家时也要收回已翻出的判定牌。
+	if eng.is_judging():
+		eng._to_discard(eng._judge_draw)
+		eng._judge_draw = {}
+		eng.judge_elapsed = 0.0
 	eng.pending_action = {}
 	eng._log("%s 的回合被跳过" % cur.name)
 	var over: int = cur.hand_cards.size() - cur.hand_limit()
@@ -377,6 +385,9 @@ func _seat_remove(r: Dictionary, pid: String) -> void:
 	var eng = r["eng"]
 	if not eng.players.has(pid):
 		return
+	# 广播失败也可能直接移除座位。判定中先交棒，避免滚轮结束后访问空座。
+	if eng.current_player_id == pid and eng.is_judging():
+		_force_skip_turn(r, pid)
 	var pname := String(eng.players[pid].name)
 	eng.players.erase(pid)
 	eng.seat_order.erase(pid)
@@ -390,6 +401,7 @@ func _seat_remove(r: Dictionary, pid: String) -> void:
 func _reset_room(r: Dictionary) -> void:
 	var roster: Dictionary = (r["roster"] as Dictionary).duplicate()
 	r["eng"] = ENGINE.new()
+	r["eng"].animate_judges = true
 	r["bot"] = null
 	r["ai_seats"] = []
 	r["paused"] = false
@@ -413,7 +425,7 @@ func _rebind_bot(r: Dictionary) -> void:
 # 推进：人机代打 + 超时托管
 # ---------------------------------------------------------------------------
 
-func _pump() -> void:
+func _pump(delta: float) -> void:
 	if _peer == null:
 		return
 	var now := Time.get_ticks_msec()
@@ -425,6 +437,14 @@ func _pump() -> void:
 		if eng.phase != ENGINE.GamePhase.PLAYING:
 			continue
 		var before := String(r["sig"])
+		if eng.is_judging():
+			# 只有宿主能结束联机判定。结束后新询问从零计时，本帧不让机器人抢答。
+			if not eng.advance_judge(delta):
+				continue
+			_touch(r)
+			r["next_bot_ms"] = now + int(r["cadence_ms"])
+			_out({"ev": "changed", "room": String(name)})
+			continue
 		if r["bot"] != null and now >= int(r["next_bot_ms"]):
 			_drive_bot(r)
 			r["next_bot_ms"] = now + int(r["cadence_ms"])
@@ -452,7 +472,7 @@ func _drive_bot(r: Dictionary) -> void:
 		return
 	## 一次拍子把所有卡住的询问都答完，然后最多出一张牌，让人看得清节奏
 	for _i in range(4):
-		if not bot.step_once():
+		if r["eng"].is_judging() or not bot.step_once():
 			break
 
 ## 这一位欠的时限（毫秒）：按座位另给的优先，没另给就用房间默认。0 = 不催。
@@ -496,7 +516,7 @@ func _auto_step(r: Dictionary, pid: String) -> bool:
 	bot.bot_ids = [pid]
 	var moved := false
 	for _i in range(AUTO_STEP_CAP):
-		if not bot.step_once():
+		if r["eng"].is_judging() or not bot.step_once():
 			break
 		moved = true
 	bot.bot_ids = saved

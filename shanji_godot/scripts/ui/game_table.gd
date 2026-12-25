@@ -127,8 +127,14 @@ var _surface: TableSurface
 var _table_area: Control
 var _deck_pile: CardPile
 var _discard_pile: CardPile
+const TABLE_MARGIN := 4
+const PILE_EDGE := 20.0
 const PILE_GAP := 16.0
+const JUDGE_GAP := 16.0
+const PLAY_ZONE_SIZE := Vector2(109, 146)
 var _play_zone: Panel
+const JudgeReel := preload("res://scripts/ui/judge_reel.gd")
+var _judge_reel: JudgeReel
 var _zone_idle := StyleBoxFlat.new()
 var _zone_active := StyleBoxFlat.new()
 var _settings_hub: SettingsHub
@@ -225,6 +231,7 @@ func setup_single_player(p_name: String, hero_name: String, bot_count: int,
 	_replay_last_fp = ""
 	_replay_saved = false
 	engine = GameEngine.new()
+	engine.animate_judges = true
 	engine.add_player(HUMAN_ID, p_name)
 	var choices := {HUMAN_ID: hero_name}
 	for i in bot_count:
@@ -397,7 +404,7 @@ func _build_layout() -> void:
 	var root := MarginContainer.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for m in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
-		root.add_theme_constant_override(m, 4)
+		root.add_theme_constant_override(m, TABLE_MARGIN)
 	add_child(root)
 
 	var main := Control.new()
@@ -417,10 +424,8 @@ func _build_layout() -> void:
 	hand.offset_top = -268
 	hand.offset_bottom = -2
 	main.add_child(hand)
-	# 手牌栏顶部有透明区域，出牌区置于其上才能整张点击。
-	_play_zone.reparent(main, false)
-	_play_zone.set_anchors_preset(Control.PRESET_CENTER)
-	_play_zone.position = main.size / 2.0 + Vector2(-CardPile.FACE_SIZE.x / 2, PILE_GAP)
+	# 手牌面板有透明区域，牌堆和出牌区放在其上以保留悬停提示和点击。
+	_build_card_zones(main)
 
 	## ② 顶栏：浮在桌面上沿的窄条，半透明，不占桌面高度。
 	## 顶栏不再铺底：底衬一压就是一条半透明的蓝框，看着像窗口标题栏。
@@ -445,6 +450,8 @@ func _build_layout() -> void:
 	own.offset_bottom = 240
 	own.custom_minimum_size = Vector2(238, 0)
 	main.add_child(own)
+	_own_hero_box.item_rect_changed.connect(_layout_own_judge)
+	own.item_rect_changed.connect(_layout_own_judge)
 
 	## ④ 游戏日志：默认收起，点右下角的「日志」小钮展开；那颗钮可以拖着走。
 	## 挂在桌布下面而不是 main 下：座位牌是后建的，会画在它上面——
@@ -585,6 +592,9 @@ func _place_card_float() -> void:
 	var x := (size.x - width) * 0.5
 	if hand_top - 100.0 < zone.end.y:
 		var left := _own_hero_box.global_position.x - global_position.x + _own_hero_box.size.x + 24
+		var judge := _seat_judge.get(player_id) as MiniStrip
+		if judge != null and judge.is_visible_in_tree():
+			left = maxf(left, judge.get_global_rect().end.x - global_position.x + 12)
 		width = clampf(zone.position.x - left - 12, 180, INFO_FLOAT_W)
 		x = zone.position.x - width - 12
 	_info_float.custom_minimum_size.x = width
@@ -598,8 +608,8 @@ func _build_banner() -> void:
 	_banner = GameTheme.label("", 34, GameTheme.GOLD)
 	_banner.name = "TurnBanner"
 	_banner.set_anchors_preset(Control.PRESET_FULL_RECT)
-	# 短暂的回合横幅放在两摞牌上方，避免遮住计数。
-	_banner.offset_bottom = -2.0 * (CardPile.FACE_SIZE.y + 48.0)
+	# 横幅留在出牌区上方。
+	_banner.offset_bottom = -PLAY_ZONE_SIZE.y - 96.0
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1176,14 +1186,23 @@ func _build_table_area() -> Control:
 	_surface = TableSurface.new()
 	_surface.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wrap.add_child(_surface)
+	return wrap
 
+
+func _build_card_zones(main: Control) -> void:
 	_deck_pile = CardPile.new()
 	_deck_pile.name = "DeckPile"
 	_discard_pile = CardPile.new()
 	_discard_pile.name = "DiscardPile"
 	_discard_pile.make_face_up()
-	_add_center_slot(wrap, _deck_pile, Vector2(-CardPile.FACE_SIZE.x - PILE_GAP / 2, -CardPile.FACE_SIZE.y))
-	_add_center_slot(wrap, _discard_pile, Vector2(PILE_GAP / 2, -CardPile.FACE_SIZE.y))
+	var inset := PILE_EDGE - TABLE_MARGIN
+	var x := inset
+	for pile: CardPile in [_deck_pile, _discard_pile]:
+		main.add_child(pile)
+		pile.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		pile.size = CardPile.FACE_SIZE
+		pile.position = Vector2(x, main.size.y - inset - pile.size.y)
+		x += pile.size.x + PILE_GAP
 
 	_play_zone = Panel.new()
 	_play_zone.name = "PlayZone"
@@ -1197,16 +1216,34 @@ func _build_table_area() -> Control:
 		style.set_border_width_all(3)
 		style.set_corner_radius_all(6)
 	_play_zone.add_theme_stylebox_override("panel", _zone_idle)
-	_add_center_slot(wrap, _play_zone, Vector2(-CardPile.FACE_SIZE.x / 2, PILE_GAP))
-	return wrap
+	main.add_child(_play_zone)
+	_play_zone.set_anchors_preset(Control.PRESET_CENTER)
+	_play_zone.size = PLAY_ZONE_SIZE
+	_play_zone.position = (main.size - PLAY_ZONE_SIZE) / 2.0
+	_judge_reel = JudgeReel.new()
+	main.add_child(_judge_reel)
+	_judge_reel.set_anchors_preset(Control.PRESET_CENTER)
+	_judge_reel.position = (main.size - _judge_reel.size) / 2.0
+	_judge_reel.position.x -= (PLAY_ZONE_SIZE.x + _judge_reel.size.x) / 2 + JUDGE_GAP
 
 
-## 桌布四边等距，锚在中心可让牌面下沿始终贴住屏幕水平中线。
-func _add_center_slot(wrap: Control, slot: Control, offset: Vector2) -> void:
-	wrap.add_child(slot)
-	slot.set_anchors_preset(Control.PRESET_CENTER)
-	slot.size = CardPile.FACE_SIZE
-	slot.position = wrap.size / 2.0 + offset
+func _sync_judge_reel() -> void:
+	if engine.is_judging() and engine.phase == GameEngine.GamePhase.PLAYING:
+		_judge_reel.sync(int(engine.pending_action["suit"]), engine.judge_elapsed)
+	else:
+		_judge_reel.hide()
+
+
+func _tick_judge(delta: float) -> void:
+	if _is_paused() or _net_down:
+		return
+	if online_mode:
+		# 联机客户端只滚动图案，停稳后等待宿主下发下一状态。
+		engine.judge_elapsed = minf(GameEngine.JUDGE_TOTAL_SEC, engine.judge_elapsed + delta)
+	elif engine.advance_judge(delta):
+		_after_action()
+		return
+	_sync_judge_reel()
 
 
 ## 只给可直接打出或合法响应的选牌亮灯。可拿去弃置、送人不等于能打出。
@@ -1260,14 +1297,14 @@ func _on_zone_input(event: InputEvent) -> void:
 	_play_selected([])
 
 
-## 待结算牌和短提示留在牌堆右边，不遮住牌面、判定条和出牌区。
+## 待结算牌和短提示放在出牌区右边。
 func _sync_fx_area() -> void:
 	if _fx == null or _surface == null:
 		return
 	_layout_seat_badges()
 	var center: Vector2 = _fx_dir._table_center()
 	var width := _pending_width()
-	_fx.place_plaques(center.x + CardPile.FACE_SIZE.x + 24 + width / 2, center.y - 75, width)
+	_fx.place_plaques(center.x + PLAY_ZONE_SIZE.x / 2 + 24 + width / 2, center.y - 75, width)
 	if engine != null:
 		_sync_pending_cards(engine.get_game_state(player_id))
 	## 窗口一改尺寸，浮层和手牌区的相对位置就偏了，跟着重摆一次。
@@ -1499,6 +1536,10 @@ func _refresh() -> void:
 		return
 
 	# 旧手牌还在树上，此时能取到选中牌真实的扇形位置。
+	_sync_judge_reel()
+	if engine.is_judging():
+		_clear_card_info()
+		_bot_timer.stop()
 	_fx_dir.sync_plays(engine.recent_plays)
 	_update_top_bar(state)
 	## 待结算牌挂在中央；要在日志特效之前同步，TableFx 才知道哪些牌不用立刻飞弃牌堆。
@@ -1646,14 +1687,14 @@ func _pending_width() -> float:
 	return clampf(_table_area.size.x * 0.15, float(CardView.W), 260.0)
 
 
-## 把引擎的未结算牌同步到牌堆右侧；结算完的牌由特效层演飞回弃牌堆。
+## 其余待结算牌放在出牌区右侧，结算后飞回左下角的弃牌堆。
 func _sync_pending_cards(state: Dictionary) -> void:
 	if _fx == null:
 		return
 	var records: Array = _fx_dir.pending_without_plays(_as_array(state.get("resolving_cards")))
 	var center: Vector2 = _fx_dir._table_center()
 	var width := _pending_width()
-	center.x += CardPile.FACE_SIZE.x + 24 + width / 2
+	center.x += PLAY_ZONE_SIZE.x / 2 + 24 + width / 2
 	var dst: Vector2 = center
 	if _discard_pile != null:
 		dst = _fx_dir._pile_center(_discard_pile)
@@ -1666,6 +1707,10 @@ func _update_status_line(state: Dictionary) -> void:
 		return
 	if _net_down:
 		_status_label.text = "⚠ 已断开服务器（%s），正在自动重连…" % _net_note
+		return
+	if engine.is_judging():
+		_status_label.text = "%s 正在判定【%s】" % [_name_of(state, engine.current_player_id),
+				str(engine.pending_action.get("trick_name", ""))]
 		return
 	if _skill_aim != "":
 		if _skill_aim == GameEngine.ZHANGBA:
@@ -2079,6 +2124,16 @@ const STRIP_ROOM := 26.0
 const STRIP_GAP := 4.0
 
 
+## 本人牌位由容器决定最终尺寸，头像、技能或名册改变布局时重新对齐。
+func _layout_own_judge() -> void:
+	var judge := _seat_judge.get(player_id) as MiniStrip
+	if judge == null or _own_hero_box == null:
+		return
+	var plaque := _own_hero_box.get_global_rect()
+	judge.global_position = Vector2(plaque.end.x + JUDGE_GAP, plaque.get_center().y - judge.size.y / 2)
+
+
+## 其他座位的装备和判定区仍按原来的内外侧排列。
 ## 装备在远离桌面中心的一侧，判定区在靠近中心的一侧：同一条半径上分两侧，
 ## 谁的牌带压着谁的座位就说不清了，所以按座位到中心的方位推出去。
 func _layout_strips(table_center: Vector2, bw: float, bh: float) -> void:
@@ -2088,10 +2143,7 @@ func _layout_strips(table_center: Vector2, bw: float, bh: float) -> void:
 		if badge == null:
 			continue
 		if pid == player_id:
-			var judge := _seat_judge.get(pid) as MiniStrip
-			if judge != null:
-				judge.position = _deck_pile.position + Vector2(-PILE_GAP - judge.size.x,
-						(CardPile.FACE_SIZE.y - judge.size.y) / 2.0)
+			_layout_own_judge()
 			continue
 		var at := badge.position + Vector2(bw, bh) / 2.0
 		var d := at - table_center
@@ -2775,16 +2827,14 @@ func _layout_hand() -> void:
 	if n == 0 or avail <= 0:
 		return
 	var card_w := float(GameTheme.CARD_W)
-	## 默认允许相邻两张叠 18px（左牌露出 72px，牌名与左上角点数都能读清）。
-	## 牌多到放不下时才继续收间距，但每张至少露出 62% 宽度，不能影响读牌。
-	var overlap := 18.0
-	var step := card_w - overlap
-	var usable := maxf(avail - card_w, 1.0)
-	if n > 1:
-		var fit := usable / float(n - 1)
-		step = minf(step, maxf(fit, card_w * 0.62))
+	# 短手牌仍在屏幕中央。长手牌给左侧牌堆、扇形倾斜和悬停让位留出空间。
+	var fan_margin := 72.0
+	var pile_end := PILE_EDGE + 2 * CardPile.FACE_SIZE.x + PILE_GAP
+	var left := pile_end + fan_margin - (_hand_box.global_position.x - global_position.x)
+	var right := avail - fan_margin
+	var step := minf(card_w - 18.0, maxf(1.0, right - left - card_w) / maxi(1, n - 1))
 	var row_w := step * float(n - 1) + card_w
-	var start := maxf(0.0, (avail - row_w) / 2.0)
+	var start := maxf(left, (avail - row_w) / 2.0)
 	var mid := float(n - 1) * 0.5
 	## 扇面角度：外牌最多 ±16°；牌越多扇面越开，单张时是平的。
 	var max_tilt := deg_to_rad(clampf(3.4 * float(n - 1), 0.0, 16.0))
@@ -4646,6 +4696,8 @@ func _update_skill_line() -> void:
 ## 悬停手牌：把这一张的完整牌义铺在手牌区上方。
 ## 改名过的牌（肘 / 大台北 / 融侨楼废墟…）字面看不出用途，鼠标一停就得讲清楚。
 func _on_hand_card_hovered(card: Dictionary) -> void:
+	if engine != null and engine.is_judging():
+		return
 	if _card_info_label == null or _info_float == null:
 		return
 	_card_info_id = int(card.get("card_id", -1))
@@ -4772,6 +4824,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _chat_edit != null and _chat_edit.has_focus():
 		return
+	if engine != null and engine.is_judging() and key.keycode in [KEY_SPACE, KEY_H]:
+		return
 	match key.keycode:
 		KEY_H:
 			Sfx.play("click")
@@ -4830,7 +4884,7 @@ func _build_bot_timer() -> void:
 
 ## 让节拍器转起来；已经在跑就不重启，免得每一步都被拖回起点。
 func _kick_bots() -> void:
-	if bots == null or _bot_timer == null or engine == null:
+	if bots == null or _bot_timer == null or engine == null or engine.is_judging():
 		return
 	if _is_paused():
 		return
@@ -4847,14 +4901,14 @@ func _on_bot_step() -> void:
 		return
 	if _is_paused():
 		return
-	if engine.phase != GameEngine.GamePhase.PLAYING or _bot_steps >= BOT_STEP_LIMIT:
+	if engine.is_judging() or engine.phase != GameEngine.GamePhase.PLAYING or _bot_steps >= BOT_STEP_LIMIT:
 		return
 	var was_reply := _is_reply_pending()
 	_bot_steps += 1
 	var moved: bool = bots.call("step_once")
 	_refresh()
 	## 这一步确实推进了才排下一拍；轮到真人或有请求等真人时 step_once 返回 false，链条自己停下。
-	if moved:
+	if moved and not engine.is_judging():
 		_bot_timer.wait_time = BOT_REPLY_SEC if was_reply else BOT_PLAY_SEC
 		_bot_timer.start()
 
@@ -4981,7 +5035,10 @@ func _process(_delta: float) -> void:
 		_sync_focus_rect()
 	if engine == null:
 		return
-	_tick_prompt(_delta)
+	if engine.is_judging():
+		_tick_judge(_delta)
+	else:
+		_tick_prompt(_delta)
 	if engine.phase == GameEngine.GamePhase.FINISHED:
 		# 终局可能由机器人的一步操作触发，而那时并不会再走 _refresh()，
 		# 这里兜底补一次刷新，保证结算面板一定出现。

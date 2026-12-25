@@ -1,5 +1,5 @@
 extends Control
-## 一次已确认的主动出牌。一张牌或合成出牌共用一条时间轴，绝不等待动画推进规则。
+## 主动牌和响应牌共用同一时间轴，新加入的牌自然叠在前一张上面。
 const MOVE := 0.30
 const LINK := 0.25
 const STAY := 1.0
@@ -47,9 +47,14 @@ func _center(node: Control) -> Vector2:
 	return table._fx_local(node.get_global_rect().get_center())
 
 
-func _landing() -> Vector2:
+func _discard_rect() -> Rect2:
+	var pile: CardPile = table._discard_pile
+	return Rect2(table._fx_local(pile.face_origin()), pile.size)
+
+
+func _landing_rect() -> Rect2:
 	if destination == "discard":
-		return _center(table._discard_pile)
+		return _discard_rect()
 	var pid := actor
 	if destination == "judge" and not targets.is_empty():
 		pid = targets[0]
@@ -58,19 +63,20 @@ func _landing() -> Vector2:
 		if bar != null and bar.is_visible_in_tree() and destination in EquipSlots.SLOT_KEYS:
 			var slot := bar.get_node_or_null("Tip_" + destination) as Control
 			if slot != null:
-				return _center(slot)
+				return Rect2(table._fx_local(slot.global_position), slot.size)
 	var strip := (table._seat_judge if destination == "judge" else table._seat_equip).get(pid) as MiniStrip
 	if strip != null and is_instance_valid(strip):
 		for i in strip._cards.size():
 			var card: Dictionary = strip._cards[i]
 			if int(card.get("card_id", -1)) == views[0].card_id() or (
 					destination != "judge" and GameEngine.card_tag(card) == destination):
-				return table._fx_local(strip.global_position + Vector2(
-						i * (MiniStrip.TILE_W + MiniStrip.GAP) + MiniStrip.TILE_W / 2, MiniStrip.TILE_H / 2))
+				var tile := strip.global_position + Vector2(i * (MiniStrip.TILE_W + MiniStrip.GAP), 0)
+				return Rect2(table._fx_local(tile), Vector2(MiniStrip.TILE_W, MiniStrip.TILE_H))
 		if destination == "judge" and not table.engine._blocking_pending():
-			return _center(table._discard_pile)
-		return _center(strip)
-	return table._fx_dir._row_center(pid)
+			return _discard_rect()
+		return Rect2(table._fx_local(strip.global_position), strip.size)
+	var tile_size := Vector2(MiniStrip.TILE_W, MiniStrip.TILE_H)
+	return Rect2(table._fx_dir._row_center(pid) - tile_size / 2, tile_size)
 
 
 func _step(seconds: float) -> void:
@@ -78,16 +84,15 @@ func _step(seconds: float) -> void:
 	var zone := _center(table._play_zone)
 	var arrive := smoothstep(0.0, MOVE, seconds)
 	var leave := smoothstep(MOVE + STAY, TOTAL, seconds)
-	var dst := _landing() if leave > 0 else zone
-	var fit := CardPile.FACE_SIZE / Vector2(CardView.W, CardView.H)
+	var zone_size: Vector2 = table._play_zone.size
+	var landing := _landing_rect() if leave > 0 else Rect2(zone - zone_size / 2, zone_size)
+	var display_size := Vector2(CardView.W, CardView.H).lerp(zone_size, arrive).lerp(landing.size, leave)
 	for i in views.size():
 		var v := views[i]
 		var offset := Vector2((i - (views.size() - 1) * 0.5) * 12.0, 0)
-		var pos := origins[i].lerp(zone + offset, arrive).lerp(dst, leave)
+		var pos := origins[i].lerp(zone + offset, arrive).lerp(landing.get_center(), leave)
 		v.position = pos - v.size / 2
-		v.scale = Vector2.ONE.lerp(fit, arrive)
-		if destination != "discard":
-			v.scale = v.scale.lerp(Vector2(0.34, 0.34), leave)
+		v.scale = display_size / v.size
 	segments.clear()
 	var elapsed := seconds - MOVE
 	if elapsed >= 0 and elapsed < LINK * 2:
@@ -98,7 +103,7 @@ func _step(seconds: float) -> void:
 			var end: Vector2 = table._fx_dir._row_center(pid)
 			var delta := end - zone
 			# 从牌边缘开始绘制，避免前半段被牌面盖住。
-			var half := CardPile.FACE_SIZE / 2
+			var half := zone_size / 2
 			var ratio := maxf(absf(delta.x / half.x), absf(delta.y / half.y))
 			if ratio <= 1.0:
 				continue
