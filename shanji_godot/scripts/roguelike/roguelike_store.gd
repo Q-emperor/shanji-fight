@@ -268,6 +268,32 @@ func add_relic_shards(amount: int) -> int:
 	return total
 
 
+## 强化一件仓库装备：消耗残卷碎片提升一级；返回 {ok, reason, item, cost, shards}。
+func enhance_item(uid: String) -> Dictionary:
+	var all := load_items()
+	var target_index := -1
+	for i in all.size():
+		if String((all[i] as Dictionary).get("uid", "")) == uid:
+			target_index = i
+			break
+	if target_index < 0:
+		return {"ok": false, "reason": "仓库里找不到这件装备"}
+	var item: Dictionary = all[target_index]
+	var level := DATA.enhance_level(item)
+	if level >= DATA.MAX_ENHANCE:
+		return {"ok": false, "reason": "已强化到最高等级 +%d" % DATA.MAX_ENHANCE, "item": item.duplicate(true), "cost": 0, "shards": load_relic_shards()}
+	var cost := DATA.enhance_cost(level)
+	var shards := load_relic_shards()
+	if shards < cost:
+		return {"ok": false, "reason": "残卷碎片不足（需要 %d，当前 %d）" % [cost, shards], "item": item.duplicate(true), "cost": cost, "shards": shards}
+	var upgraded := DATA.enhanced_item(item, level + 1)
+	all[target_index] = upgraded
+	var left := shards - cost
+	if not _save_state(all, left, load_loadout(), load_skill_presets()):
+		return {"ok": false, "reason": "存档写入失败", "item": item.duplicate(true), "cost": cost, "shards": shards}
+	return {"ok": true, "reason": "", "item": upgraded.duplicate(true), "cost": cost, "shards": left}
+
+
 func add_items(items: Array) -> Array:
 	var all := load_items()
 	for it in items:

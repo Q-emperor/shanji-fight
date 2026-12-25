@@ -27,7 +27,7 @@ const MENU_ITEMS := [
 	{"key": "skills", "title": "技能预设", "en": "SKILL PRESETS", "icon": "skill",
 		"desc": "为每个职业预先挑选战技与秘法，开局自动生效。"},
 	{"key": "upgrade", "title": "强化", "en": "UPGRADE", "icon": "upgrade",
-		"desc": "强化系统筹备中：以后在这里提升残卷外的永久成长。"},
+		"desc": "消耗残卷碎片强化仓库里的装备，提升主词条数值。"},
 	{"key": "stash", "title": "仓库", "en": "STASH", "icon": "chest",
 		"desc": "查看跨局保留的装备，并为各职业配置出阵的 5 件装备。"},
 ]

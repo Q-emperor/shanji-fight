@@ -438,6 +438,27 @@ func _test_store() -> void:
 			weapon_uid = String((it as Dictionary).get("uid", ""))
 		elif String((it as Dictionary).get("slot", "")) == "armor":
 			armor_uid = String((it as Dictionary).get("uid", ""))
+	# 强化：消耗碎片提升主词条，不改变副词条/子词条。
+	st.add_relic_shards(100)
+	var before_items: Array = st.load_items()
+	var w_before_enh: Dictionary = {}
+	for it in before_items:
+		if String((it as Dictionary).get("uid", "")) == weapon_uid:
+			w_before_enh = (it as Dictionary).duplicate(true)
+	var cost0 := DATA.enhance_cost(0)
+	var enh_res: Dictionary = st.enhance_item(weapon_uid)
+	_eq("强化成功", bool(enh_res.get("ok", false)), true)
+	_eq("强化消耗碎片正确", int(enh_res.get("shards", 0)), 100 - cost0)
+	_eq("强化等级变为 +1", DATA.enhance_level(enh_res.get("item", {})), 1)
+	var enh_item: Dictionary = enh_res.get("item", {})
+	var main_before_val := float(DATA.item_stat_entries(w_before_enh)[0].get("value", 0.0))
+	var main_after_val := float(DATA.item_stat_entries(enh_item)[0].get("value", 0.0))
+	_check("强化提升主词条", main_after_val > main_before_val)
+	_eq("强化不改副词条", enh_item.get("sub", {}), w_before_enh.get("sub", {}))
+	_eq("强化不改子词条", enh_item.get("subs", []), w_before_enh.get("subs", []))
+	_eq("强化后仓库已保存", DATA.enhance_level(st.load_items().filter(func(it): return String((it as Dictionary).get("uid", "")) == weapon_uid)[0]), 1)
+	var bad_res: Dictionary = st.enhance_item("no_such_uid")
+	_eq("强化不存在装备失败", bool(bad_res.get("ok", true)), false)
 	_eq("出阵配置写入", st.save_loadout({"triangle": {"weapon": weapon_uid, "armor": armor_uid}}), true)
 	_eq("技能预设写入", st.save_skill_presets({"triangle": {"skills": ["whirl", "bladestorm"], "passives": ["bloodlust", "keen_edge"]}}), true)
 	var loaded_loadout: Dictionary = st.load_loadout()
@@ -469,6 +490,9 @@ func _test_ui() -> void:
 	root.add_child(play)
 	play.size = Vector2(1160, 520)
 	await process_frame
+	var music := root.get_node_or_null("Music")
+	if music != null:
+		_eq("肉鸽对战界面切到专属 BGM", String(music.call("current")), "roguelike_battle")
 	_eq("界面默认显示选英雄浮层", bool(play.get("_class_overlay").visible), true)
 	_eq("四个职业按钮", (play.get("_class_buttons") as Array).size(), 4)
 	# 局外仓库出阵的装备与技能预设跨局生效。
@@ -532,11 +556,25 @@ func _test_ui() -> void:
 	_eq("背包列表显示 2 件", (play.get("_bag_backpack_list") as Node).get_child_count(), 2)
 	play.call("_on_refine_pressed", "equip", "weapon")
 	await process_frame
+	_eq("洗练预览消耗免费次数", int(sim.free_refines), 0)
+	_check("洗练结果浮层显示", bool(play.get("_refine_overlay").visible))
 	var wpn_after: Dictionary = sim.equipment.get("weapon", {})
-	_eq("洗练消耗免费次数", int(sim.free_refines), 0)
+	_eq("预览时装备尚未改变", wpn_after.get("subs", []), wpn_before.get("subs", []))
 	_eq("洗练保持主词条", wpn_after.get("main", {}), wpn_before.get("main", {}))
 	_eq("洗练保持副词条", wpn_after.get("sub", {}), wpn_before.get("sub", {}))
 	_eq("洗练保持子词条数量", (wpn_after.get("subs", []) as Array).size(), (wpn_before.get("subs", []) as Array).size())
+	play.call("_on_refine_decision", false)
+	await process_frame
+	_eq("放弃后关闭洗练浮层", bool(play.get("_refine_overlay").visible), false)
+	_eq("放弃后保留原子词条", sim.equipment.get("weapon", {}).get("subs", []), wpn_before.get("subs", []))
+	sim.free_refines = 1
+	play.call("_on_refine_pressed", "equip", "weapon")
+	await process_frame
+	var preview_subs: Array = (sim.refine_preview.get("new", {}) as Dictionary).get("subs", [])
+	play.call("_on_refine_decision", true)
+	await process_frame
+	_eq("保留新词条后应用预览", sim.equipment.get("weapon", {}).get("subs", []), preview_subs)
+	_eq("确认后消耗免费次数", int(sim.free_refines), 0)
 	var bag_before: int = sim.backpack.size()
 	play.call("_on_equip_pressed", 0)
 	await process_frame
@@ -576,6 +614,8 @@ func _test_ui() -> void:
 			DirAccess.remove_absolute(ap)
 	play.queue_free()
 	await process_frame
+	if music != null:
+		_eq("离开肉鸽界面恢复菜单曲", String(music.call("current")), "menu")
 
 
 func _test_skills_statuses_and_relics() -> void:

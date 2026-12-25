@@ -177,6 +177,13 @@ const RARITIES := [
 ]
 const RARITY_WEIGHTS := [50, 32, 14, 4]
 
+## 装备强化：消耗残卷碎片提升主词条，每级按槽位加固定值。
+const MAX_ENHANCE := 20
+const ENHANCE_COST_BASE := 2
+const ENHANCE_STEP := {
+	"weapon": 1.0, "offhand": 1.0, "armor": 5.0, "helmet": 1.0, "boots": 1.0,
+}
+
 const WEAPON_NAMES := {
 	"triangle": ["铁剑", "青铜剑", "精铁剑", "阔剑", "破军剑"],
 	"square": ["短剑", "骑士剑", "守卫剑", "光辉剑", "圣盾剑"],
@@ -476,7 +483,34 @@ static func make_item(slot: String, rarity: int, rng: RandomNumberGenerator, cla
 		"main": {"stat": main_stat, "value": main_value},
 		"sub": sub,
 		"subs": subs,
+		"enhance": 0,
 	}
+
+
+static func enhance_level(item: Dictionary) -> int:
+	return clampi(int(item.get("enhance", 0)), 0, MAX_ENHANCE)
+
+
+static func enhance_cost(level: int) -> int:
+	return ENHANCE_COST_BASE + maxi(0, level)
+
+
+static func enhanced_item(item: Dictionary, level: int) -> Dictionary:
+	if item.is_empty():
+		return {}
+	var out: Dictionary = item.duplicate(true)
+	out["enhance"] = clampi(level, 0, MAX_ENHANCE)
+	return out
+
+
+static func _main_value_with_enhance(item: Dictionary) -> float:
+	var main: Dictionary = item.get("main", {})
+	if main.is_empty():
+		return 0.0
+	var base := float(main.get("value", 0.0))
+	var slot := String(item.get("slot", ""))
+	var step := float(ENHANCE_STEP.get(slot, 1.0))
+	return base + step * float(enhance_level(item))
 
 
 static func is_compatible(item: Dictionary, class_id: String) -> bool:
@@ -510,7 +544,10 @@ static func item_stat_entries(item: Dictionary) -> Array:
 	if item.is_empty():
 		return out
 	if item.has("main"):
-		out.append(item["main"])
+		var main: Dictionary = item["main"]
+		var stat := String(main.get("stat", ""))
+		var value := _main_value_with_enhance(item)
+		out.append({"stat": stat, "value": value})
 	if item.has("sub"):
 		out.append(item["sub"])
 	for entry in item.get("subs", []):
@@ -524,7 +561,9 @@ static func item_lines(item: Dictionary) -> Array:
 	var out: Array = [String(item.get("name", "?"))]
 	var main: Dictionary = item.get("main", {})
 	if not main.is_empty():
-		out.append("主｜" + stat_value_text(String(main.get("stat", "")), float(main.get("value", 0.0))))
+		var main_stat := String(main.get("stat", ""))
+		var main_val := _main_value_with_enhance(item)
+		out.append("主｜" + stat_value_text(main_stat, main_val))
 	var sub: Dictionary = item.get("sub", {})
 	if not sub.is_empty():
 		out.append("副｜" + stat_value_text(String(sub.get("stat", "")), float(sub.get("value", 0.0))))

@@ -13,11 +13,13 @@ const EXTENSIONS := ["ogg", "wav", "mp3"]
 ## 场景曲位：菜单/大厅用 menu，牌桌用 battle，
 ## last_stand 是牌桌打进绝境（某条阵营线只剩一个活人，或场上只剩两个人）时顶上那首——
 ## 它没有内置合成，素材不在就安静，不拿底噪冒充一首歌。
-const KEYS := ["menu", "battle", "last_stand", "rain", "underground", "victory", "defeat"]
+const KEYS := ["menu", "battle", "roguelike_battle", "last_stand", "rain", "underground", "victory", "defeat"]
 ## 雨爱就是绝境那首：素材只放一份 last_stand.ogg，两个曲位共用它。
 const FILE_ALIAS := {"rain": "last_stand"}
 ## 个别曲目从指定秒数开始播放（胜利曲《die for you》跳片头）。
 const TRACK_START := {"victory": 46.0}
+## 这些素材曲位需要循环播放（mp3 导入默认 loop=false，运行时显式打开）。
+const LOOP_KEYS := ["menu", "roguelike_battle"]
 const SAMPLE_RATE := 22050
 ## 满音量时的电平：背景音乐不能盖过出牌音效。
 const TOP_DB := -14.0
@@ -30,6 +32,7 @@ var _players: Array[AudioStreamPlayer] = []
 var _fades: Array[Tween] = []
 var _active := 0
 var _current := ""
+var _duck_tween: Tween = null
 var _streams := {}
 var _cfg: Node
 
@@ -71,6 +74,7 @@ func play_track(key: String) -> void:
 	if key == _current and _is_audible():
 		return
 	_current = key
+	_stop_duck()
 	if not enabled:
 		_fade_all_out()
 		return
@@ -90,6 +94,7 @@ func play_track(key: String) -> void:
 
 func stop_track() -> void:
 	_current = ""
+	_stop_duck()
 	_fade_all_out()
 
 
@@ -108,6 +113,8 @@ func set_enabled(on: bool) -> void:
 	if on == enabled:
 		return
 	enabled = on
+	if not enabled:
+		_stop_duck()
 	if enabled:
 		if _current != "":
 			play_track(_current)
@@ -129,6 +136,32 @@ func target_db() -> float:
 	return TOP_DB + linear_to_db(volume)
 
 
+## 点击音效响起时把当前背景音乐短暂压低：快压、微停、慢起。
+## 只动当前正在播放的那一路，不影响换曲与开关逻辑。
+func duck(amount_db: float = -5.0, hold: float = 0.16, recover: float = 0.32) -> void:
+	if not enabled or volume <= 0.001 or _players.is_empty() or _current == "":
+		return
+	var player: AudioStreamPlayer = _players[_active]
+	if not player.is_playing():
+		return
+	_stop_duck()
+	var idx := _players.find(player)
+	if idx >= 0:
+		var fade: Tween = _fades[idx]
+		if fade != null and fade.is_valid():
+			fade.kill()
+	_duck_tween = create_tween()
+	_duck_tween.tween_property(player, "volume_db", target_db() + amount_db, 0.07)
+	_duck_tween.tween_interval(hold)
+	_duck_tween.tween_property(player, "volume_db", target_db(), recover)
+
+
+func _stop_duck() -> void:
+	if _duck_tween != null and _duck_tween.is_valid():
+		_duck_tween.kill()
+	_duck_tween = null
+
+
 ## 曲位对应的流：有素材用素材，没有就合成一份并缓存。
 func track_stream(key: String) -> AudioStream:
 	if _streams.has(key):
@@ -139,6 +172,8 @@ func track_stream(key: String) -> AudioStream:
 		var path: String = MUSIC_DIR + file_key + "." + String(ext)
 		if ResourceLoader.exists(path):
 			stream = load(path) as AudioStream
+			if stream is AudioStreamMP3 and LOOP_KEYS.has(key):
+				(stream as AudioStreamMP3).loop = true
 			break
 	if stream == null:
 		stream = build_loop(key)

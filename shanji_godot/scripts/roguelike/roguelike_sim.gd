@@ -15,6 +15,8 @@ var wave := 0
 var pieces: Array = []
 var piece_tokens := 0
 var free_refines := 0
+## 洗练预览：{source, key, old, new}；洗练先扣免费次数，再由玩家选择保留新词条或原词条。
+var refine_preview: Dictionary = {}
 var equipment: Dictionary = {}
 var backpack: Array = []
 var enemies: Array = []
@@ -74,6 +76,7 @@ func _reset_run_state() -> void:
 		pieces[i] = ""
 	piece_tokens = 0
 	free_refines = 0
+	refine_preview = {}
 	equipment = D.empty_equipment()
 	backpack = []
 	enemies = []
@@ -364,6 +367,7 @@ func _clear_run_items() -> Array:
 	var items := _run_items()
 	equipment = D.empty_equipment()
 	backpack = []
+	refine_preview = {}
 	return items
 
 
@@ -410,6 +414,63 @@ func unequip_slot(slot: String) -> bool:
 
 
 ## 洗练：只随机子词条；source = "equip"（key 为槽位）或 "backpack"（key 为编号）。
+## 洗练预览：扣 1 次免费洗练，生成新子词条但暂不替换，等待玩家确认保留哪一份。
+func preview_refine(source: String, key) -> bool:
+	if not _can_manage_items() or free_refines <= 0 or not refine_preview.is_empty():
+		return false
+	var item: Dictionary = {}
+	if source == "equip":
+		var slot := String(key)
+		if not D.EQUIP_SLOTS.has(slot):
+			return false
+		item = equipment.get(slot, {})
+	elif source == "backpack":
+		var idx := int(key)
+		if idx < 0 or idx >= backpack.size():
+			return false
+		item = backpack[idx]
+	else:
+		return false
+	if item.is_empty():
+		return false
+	var old_item: Dictionary = item.duplicate(true)
+	var new_item: Dictionary = D.reroll_subs(item, rng)
+	free_refines -= 1
+	refine_preview = {"source": source, "key": key, "old": old_item, "new": new_item}
+	_emit({"type": "refine_preview", "slot": String(old_item.get("slot", "")), "name": String(old_item.get("name", ""))})
+	return true
+
+
+## 确认洗练：keep_new=true 保留新子词条，false 保留原词条（免费次数已扣，不返还）。
+func confirm_refine(keep_new: bool) -> bool:
+	if refine_preview.is_empty():
+		return false
+	var source := String(refine_preview.get("source", ""))
+	var key = refine_preview.get("key", "")
+	var chosen: Dictionary = refine_preview.get("new" if keep_new else "old", {})
+	var old_max := float(stats().get("max_hp", 100.0))
+	if source == "equip":
+		var slot := String(key)
+		if not D.EQUIP_SLOTS.has(slot):
+			refine_preview = {}
+			return false
+		equipment[slot] = chosen
+	elif source == "backpack":
+		var idx := int(key)
+		if idx < 0 or idx >= backpack.size():
+			refine_preview = {}
+			return false
+		backpack[idx] = chosen
+	else:
+		refine_preview = {}
+		return false
+	refine_preview = {}
+	_sync_hp(old_max)
+	_emit({"type": "refine", "slot": String(chosen.get("slot", "")), "name": String(chosen.get("name", "")), "kept": keep_new})
+	return true
+
+
+## 洗练：只随机子词条；source = "equip"（key 为槽位）或 "backpack"（key 为编号）。直接应用版（保留兼容）。
 func refine_item(source: String, key) -> bool:
 	if not _can_manage_items():
 		return false

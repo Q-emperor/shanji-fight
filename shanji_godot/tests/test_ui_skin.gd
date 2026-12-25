@@ -567,6 +567,13 @@ func _check_music(music: Node) -> void:
 
 	var src := String(music.call("track_source", "menu"))
 	_true("track_source 返回值不认识：%s" % src, src == "素材" or src == "内置合成")
+	_eq("大厅曲换成用户提供的素材", src, "素材")
+	var menu_stream = music.call("track_stream", "menu")
+	_true("大厅曲加载不出流", menu_stream != null)
+	if menu_stream != null:
+		_eq("大厅曲没开循环", bool(menu_stream.get("loop")), true)
+		_true("大厅曲太短：%s 秒" % str(menu_stream.get_length()), float(menu_stream.get_length()) > 30.0)
+	_true("Music 没有点击音效压低方法", music.has_method("duck"))
 	_true("未知曲位渲染出东西了",
 			(music.call("render_samples", "查无此曲") as PackedFloat32Array).is_empty())
 	_eq("未知曲位打包不出 WAV", music.call("build_loop", "查无此曲"), null)
@@ -583,6 +590,15 @@ func _check_music(music: Node) -> void:
 				float(stand.get_length()) > 30.0)
 	music.call("play_track", "last_stand")
 	_eq("能切到绝境曲位", String(music.call("current")), "last_stand")
+
+	## 肉鸽对战曲：用户提供的史诗循环版，必须走素材并打开循环。
+	_eq("肉鸽对战曲来源", String(music.call("track_source", "roguelike_battle")), "素材")
+	var rl_bgm = music.call("track_stream", "roguelike_battle")
+	_true("肉鸽对战曲加载不出流", rl_bgm != null)
+	if rl_bgm != null:
+		_eq("肉鸽对战曲没开循环", bool(rl_bgm.get("loop")), true)
+		_true("肉鸽对战曲短得不像循环版：%s 秒" % str(rl_bgm.get_length()),
+				float(rl_bgm.get_length()) > 30.0)
 
 	## 关掉时也要记住玩家想要的曲位，重新打开才接得上。
 	music.call("set_enabled", false)

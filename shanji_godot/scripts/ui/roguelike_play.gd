@@ -39,6 +39,10 @@ var _leave_overlay: Control
 var _result_overlay: Control
 var _piece_overlay: Control
 var _bag_overlay: Control
+var _refine_overlay: Control
+var _refine_title: Label
+var _refine_old_box: VBoxContainer
+var _refine_new_box: VBoxContainer
 var _warehouse_overlay: Control
 var _relic_overlay: Control
 var _plan_overlay: Control
@@ -93,12 +97,25 @@ func _ready() -> void:
 	_font = GameTheme.ui_font()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_process(true)
+	_set_music("roguelike_battle")
 	_stored_shards = store.load_relic_shards()
 	_build_controls()
 	_layout_controls()
 	_refresh_warehouse()
 	_show_class_overlay(true)
 	queue_redraw()
+
+
+func _exit_tree() -> void:
+	var music := get_node_or_null("/root/Music")
+	if music != null and String(music.call("current")) == "roguelike_battle":
+		music.call("play_track", "menu")
+
+
+func _set_music(key: String) -> void:
+	var music := get_node_or_null("/root/Music")
+	if music != null:
+		music.call("play_track", key)
 
 
 func _build_controls() -> void:
@@ -127,6 +144,7 @@ func _build_controls() -> void:
 	_build_result_overlay()
 	_build_piece_overlay()
 	_build_bag_overlay()
+	_build_refine_overlay()
 	_build_warehouse_overlay()
 
 
@@ -569,6 +587,118 @@ func _build_bag_overlay() -> void:
 	_bag_overlay.visible = false
 
 
+func _build_refine_overlay() -> void:
+	_refine_overlay = Control.new()
+	_refine_overlay.name = "RefineOverlay"
+	_refine_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_refine_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.012, 0.022, 0.036, 0.84)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_refine_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_refine_overlay.add_child(center)
+	var panel := GameTheme.make_panel(PANEL_BG, 8)
+	panel.custom_minimum_size = Vector2(760, 0)
+	panel.add_theme_constant_override("margin_left", 24)
+	panel.add_theme_constant_override("margin_right", 24)
+	panel.add_theme_constant_override("margin_top", 18)
+	panel.add_theme_constant_override("margin_bottom", 18)
+	center.add_child(panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	panel.add_child(col)
+	_refine_title = GameTheme.label("洗练结果", 24, GOLD)
+	_refine_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_refine_title)
+	var sub := GameTheme.label("主词条与副词条保持不变，仅子词条重新随机。本次已消耗 1 次免费洗练，请选择保留哪一份：", 13, DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(sub)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	col.add_child(row)
+	for side in ["old", "new"]:
+		var box_panel := PanelContainer.new()
+		box_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var box_style := StyleBoxFlat.new()
+		box_style.bg_color = Color(0.055, 0.090, 0.128, 0.95)
+		box_style.border_color = Color(0.45, 0.52, 0.62, 0.55) if side == "old" else Color(0.94, 0.76, 0.32, 0.75)
+		box_style.set_border_width_all(1)
+		box_style.set_corner_radius_all(6)
+		box_style.content_margin_left = 14
+		box_style.content_margin_right = 14
+		box_style.content_margin_top = 10
+		box_style.content_margin_bottom = 10
+		box_panel.add_theme_stylebox_override("panel", box_style)
+		row.add_child(box_panel)
+		var col2 := VBoxContainer.new()
+		col2.add_theme_constant_override("separation", 6)
+		box_panel.add_child(col2)
+		var head := GameTheme.label("原词条" if side == "old" else "新词条", 17,
+			Color("#aeb9c6") if side == "old" else GOLD)
+		col2.add_child(head)
+		var list := VBoxContainer.new()
+		list.add_theme_constant_override("separation", 5)
+		list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		col2.add_child(list)
+		if side == "old":
+			_refine_old_box = list
+		else:
+			_refine_new_box = list
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 12)
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(actions)
+	var discard := GameTheme.make_button("放弃，保留原词条", Color("#4a3a4f"), 14, 20)
+	discard.name = "RefineDiscard"
+	discard.pressed.connect(_on_refine_decision.bind(false))
+	actions.add_child(discard)
+	var keep := GameTheme.make_button("保留新词条", Color("#3f6b52"), 14, 20)
+	keep.name = "RefineKeep"
+	keep.pressed.connect(_on_refine_decision.bind(true))
+	actions.add_child(keep)
+	add_child(_refine_overlay)
+	_refine_overlay.visible = false
+
+
+func _fill_refine_subs(box: VBoxContainer, item: Dictionary, color: Color) -> void:
+	_clear_list(box)
+	var subs: Array = item.get("subs", [])
+	if subs.is_empty():
+		box.add_child(GameTheme.label("（无子词条）", 13, DIM))
+		return
+	var idx := 0
+	for s in subs:
+		idx += 1
+		if not (s is Dictionary):
+			continue
+		var stat := String((s as Dictionary).get("stat", ""))
+		var val := float((s as Dictionary).get("value", 0.0))
+		box.add_child(GameTheme.label("子词条 %d｜%s" % [idx, D.stat_value_text(stat, val)], 14, color))
+
+
+func _show_refine_overlay() -> void:
+	if sim.refine_preview.is_empty():
+		_refine_overlay.visible = false
+		return
+	var old_item: Dictionary = sim.refine_preview.get("old", {})
+	var new_item: Dictionary = sim.refine_preview.get("new", {})
+	_refine_title.text = "洗练结果 · [%s] %s" % [String(new_item.get("rarity_name", "白")), String(new_item.get("name", "装备"))]
+	_fill_refine_subs(_refine_old_box, old_item, Color("#aeb9c6"))
+	_fill_refine_subs(_refine_new_box, new_item, Color("#f0e2b4"))
+	_refine_overlay.visible = true
+	_refine_overlay.move_to_front()
+
+
+func _on_refine_decision(keep_new: bool) -> void:
+	if sim.confirm_refine(keep_new):
+		_refine_overlay.visible = false
+		_rebuild_bag()
+		queue_redraw()
+
+
 func _build_warehouse_overlay() -> void:
 	_warehouse_overlay = Control.new()
 	_warehouse_overlay.name = "WarehouseOverlay"
@@ -686,7 +816,7 @@ func _start_class(cid: String) -> void:
 
 
 func _close_all_overlays() -> void:
-	for overlay in [_reward_overlay, _relic_overlay, _plan_overlay, _leave_overlay, _result_overlay, _piece_overlay, _bag_overlay, _warehouse_overlay]:
+	for overlay in [_reward_overlay, _relic_overlay, _plan_overlay, _leave_overlay, _result_overlay, _piece_overlay, _bag_overlay, _refine_overlay, _warehouse_overlay]:
 		if overlay != null:
 			(overlay as Control).visible = false
 	_chooser_slot = -1
@@ -1044,6 +1174,8 @@ func _sync_state_ui() -> void:
 				_show_class_overlay(true)
 		if _bag_overlay != null and _bag_overlay.visible:
 			_rebuild_bag()
+		if _refine_overlay != null and _refine_overlay.visible and sim.refine_preview.is_empty():
+			_refine_overlay.visible = false
 		var fr := int(sim.free_refines)
 		if fr != _last_free_refines:
 			_last_free_refines = fr
@@ -1282,9 +1414,8 @@ func _on_equip_pressed(index: int) -> void:
 
 
 func _on_refine_pressed(source: String, key) -> void:
-	if sim.refine_item(source, key):
-		_rebuild_bag()
-		queue_redraw()
+	if sim.preview_refine(source, key):
+		_show_refine_overlay()
 
 
 func _on_warehouse_drop(index: int) -> void:
@@ -1772,6 +1903,17 @@ func debug_open_warehouse() -> void:
 	_refresh_warehouse()
 	_warehouse_overlay.visible = true
 	_warehouse_overlay.move_to_front()
+
+
+func debug_open_refine() -> void:
+	if sim.equipment.get("weapon", {}).is_empty():
+		debug_demo_items()
+	if int(sim.free_refines) <= 0:
+		sim.free_refines = 1
+	_rebuild_bag()
+	_bag_overlay.visible = true
+	_bag_overlay.move_to_front()
+	_on_refine_pressed("equip", "weapon")
 
 
 func debug_seed_warehouse() -> void:

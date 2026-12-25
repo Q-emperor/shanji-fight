@@ -104,6 +104,10 @@ func play(sound: String, volume_db: float = DEFAULT_DB) -> void:
 	player.stream = stream
 	player.volume_db = volume_db + linear_to_db(level) + float(TRIM_DB.get(sound, 0.0))
 	player.play()
+	if sound == "click" or sound == "keypress":
+		var music := get_node_or_null("/root/Music")
+		if music != null:
+			music.call("duck")
 
 
 func stop_all() -> void:

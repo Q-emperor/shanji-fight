@@ -6,6 +6,7 @@ extends SceneTree
 const MENU_SCENE := "res://scenes/ui/main_menu.tscn"
 const SETTINGS_SCRIPT := "res://scripts/ui/settings.gd"
 const RL_STORE := preload("res://scripts/roguelike/roguelike_store.gd")
+const RL_DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 
 var _fails: Array[String] = []
 
@@ -820,6 +821,10 @@ func _check_grand_modes(menu: Node) -> void:
 	rl_store.base_path = "user://roguelike_test_menu_store.json"
 	rl_store.fallback_path = "user://roguelike_test_menu_store_fallback.json"
 	rl_store.clear()
+	var rng_menu := RandomNumberGenerator.new()
+	rng_menu.seed = 4242
+	rl_store.add_items([RL_DATA.make_item("weapon", 1, rng_menu, "triangle")])
+	rl_store.add_relic_shards(50)
 	menu.set("_rl_store_ref", rl_store)
 	if card_btns2.size() >= 2:
 		(card_btns2[1] as Button).pressed.emit()
@@ -834,6 +839,17 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("大厅进入技能预设页", String(menu.get("_page_kind")), "rl_skills")
 	var skills_page := menu.get("_page") as Control
 	_eq("技能预设页有职业页签", skills_page != null and skills_page.find_child("RlSkillsClass_triangle", true, false) != null, true)
+	_eq("技能页上方有出战槽", skills_page != null and skills_page.find_child("RlSkillsEquippedSkills", true, false) != null, true)
+	var equipped_box := skills_page.find_child("RlSkillsEquippedSkills", true, false) as HBoxContainer if skills_page != null else null
+	_eq("出战战技槽数量为 2", equipped_box != null and equipped_box.get_child_count() == 2, true)
+	var passive_tab := skills_page.find_child("RlSkillsTab_passive", true, false) as Button if skills_page != null else null
+	_eq("技能页有下方技能页签", passive_tab != null, true)
+	if passive_tab != null:
+		passive_tab.pressed.emit()
+	_eq("切到秘法页签显示秘法选项", skills_page != null and skills_page.find_child("RlPassiveOption_keen_edge", true, false) != null, true)
+	var skill_tab := skills_page.find_child("RlSkillsTab_skill", true, false) as Button if skills_page != null else null
+	if skill_tab != null:
+		skill_tab.pressed.emit()
 	var skill_opt := skills_page.find_child("RlSkillOption_bladestorm", true, false) as Button if skills_page != null else null
 	_eq("技能预设页列出战技", skill_opt != null, true)
 	if skill_opt != null:
@@ -856,6 +872,25 @@ func _check_grand_modes(menu: Node) -> void:
 	if upgrade_entry != null:
 		upgrade_entry.pressed.emit()
 	_eq("大厅进入强化页", String(menu.get("_page_kind")), "rl_upgrade")
+	var upgrade_page := menu.get("_page") as Control
+	_eq("强化页有横向装备列表", upgrade_page != null and upgrade_page.find_child("RlUpgradeList", true, false) != null, true)
+	var up_item_btn: Button = null
+	if upgrade_page != null:
+		for n in upgrade_page.find_children("RlUpgradeItem_*", "Button", true, false):
+			up_item_btn = n as Button
+			break
+	_eq("强化页列出仓库装备", up_item_btn != null, true)
+	var enh_btn := upgrade_page.find_child("UpgradeEnhance", true, false) as Button if upgrade_page != null else null
+	_eq("强化页有强化按钮", enh_btn != null, true)
+	var shards_before := int(rl_store.load_relic_shards())
+	if enh_btn != null:
+		enh_btn.pressed.emit()
+	var upgraded := false
+	for it in rl_store.load_items():
+		if RL_DATA.enhance_level(it) >= 1:
+			upgraded = true
+	_eq("强化页按钮能强化装备", upgraded, true)
+	_eq("强化页消耗碎片", int(rl_store.load_relic_shards()) < shards_before, true)
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page4 := menu.get("_page") as Control
 	var start_btn := lobby_page4.find_child("RogueLobbyStart", true, false) as Button if lobby_page4 != null else null
