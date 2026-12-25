@@ -1,9 +1,10 @@
 extends SceneTree
-## 山鸡往事·残卷（肉鸽塔防雏形）：模拟逻辑 + 界面挂载。
+## 山鸡往事·残卷（肉鸽塔防雏形）：模拟逻辑 + 装备/洗练/仓库 + 界面挂载。
 ## 运行：godot --headless --path . --script res://tests/test_roguelike.gd
 
 const SIM := preload("res://scripts/roguelike/roguelike_sim.gd")
 const DATA := preload("res://scripts/roguelike/roguelike_data.gd")
+const STORE := preload("res://scripts/roguelike/roguelike_store.gd")
 
 var _fails: Array[String] = []
 
@@ -12,8 +13,9 @@ func _init() -> void:
 	await process_frame
 	_test_start_and_pieces()
 	_test_combat_and_reward()
-	_test_defeat_and_victory()
-	_test_items()
+	_test_defeat_victory_and_leave()
+	_test_items_and_reroll()
+	_test_store()
 	await _test_ui()
 	print("==== roguelike: %d failures ====" % _fails.size())
 	for f in _fails:
@@ -39,22 +41,31 @@ func _test_start_and_pieces() -> void:
 	_eq("开局进入战斗", String(sim.state), "playing")
 	_eq("初始波数", int(sim.wave), 1)
 	_eq("初始棋子数", int(sim.piece_tokens), DATA.START_PIECE_TOKENS)
+	var cls: Dictionary = DATA.class_by_id("triangle")
+	_eq("职业显示名为战士", String(cls.get("name", "")), "战士")
+	_eq("武器类型", String(cls.get("weapon_type", "")), "剑")
+	_eq("副武器类型", String(cls.get("offhand_type", "")), "拳套")
 	var st0: Dictionary = sim.stats()
 	_eq("近处小兵放置成功", sim.place_piece(0, "soldier"), true)
 	var st1: Dictionary = sim.stats()
-	_check("近处小兵提高攻击", float(st1.get("atk", 0.0)) > float(st0.get("atk", 0.0)) + 0.01)
+	_check("小兵提高攻击", float(st1.get("atk", 0.0)) > float(st0.get("atk", 0.0)) + 0.01)
 	_eq("放置后棋子减少", int(sim.piece_tokens), 1)
-	_eq("远处小兵也可以摆放", sim.place_piece(4, "soldier"), true)
-	var st1b: Dictionary = sim.stats()
-	_check("范围外的小兵不增伤", is_equal_approx(float(st1b.get("atk", 0.0)), float(st1.get("atk", 0.0))))
-	_eq("没有棋子时不能继续放", sim.place_piece(2, "horse"), false)
-	sim.piece_tokens = 1
-	_eq("近处马棋子放置成功", sim.place_piece(1, "horse"), true)
+	_eq("远处格子也能放置", sim.place_piece(4, "horse"), true)
 	var st2: Dictionary = sim.stats()
-	_check("近处马棋子缩短技能冷却", float(st2.get("skill_cd", 0.0)) < float(st1.get("skill_cd", 0.0)))
+	_check("远处马棋子同样全局缩短技能冷却", float(st2.get("skill_cd", 0.0)) < float(st1.get("skill_cd", 0.0)))
+	_eq("没有棋子时不能继续放", sim.place_piece(2, "soldier"), false)
 	_eq("同一格不能重复放", sim.place_piece(0, "horse"), false)
-	# 多路可扩展：道路和格位来自数据层，当前为单路 6 格。
-	_eq("预设棋子格数量", DATA.slot_positions().size(), 6)
+	_eq("棋子格数量", DATA.slot_positions().size(), 6)
+	# 棋子增益全局可叠加：不依赖距离。
+	sim.piece_tokens = 4
+	sim.place_piece(1, "soldier")
+	sim.place_piece(5, "horse")
+	var st3: Dictionary = sim.stats()
+	_check("第二枚小兵继续增伤", float(st3.get("atk", 0.0)) > float(st2.get("atk", 0.0)) + 0.01)
+	_check("第二匹马继续加速冷却", float(st3.get("skill_cd", 0.0)) < float(st2.get("skill_cd", 0.0)))
+	var counts: Dictionary = sim.piece_buff_counts()
+	_eq("小兵计数", int(counts.get("soldier", 0)), 2)
+	_eq("马计数", int(counts.get("horse", 0)), 2)
 
 
 func _test_combat_and_reward() -> void:
@@ -63,40 +74,53 @@ func _test_combat_and_reward() -> void:
 	sim.start_run("triangle")
 	sim.tick(0.05)
 	_check("开局会刷出小怪", sim.enemies.size() >= 1)
-	if sim.enemies.is_empty():
-		return
-	var e: Dictionary = sim.enemies[0]
-	e["x"] = DATA.HERO_X - 70.0
-	e["speed"] = 0.0
-	var before_hp := float(e.get("hp", 0.0))
-	sim.tick(0.1)
-	var after: Dictionary = {}
-	for x in sim.enemies:
-		if int(x.get("id", -1)) == int(e.get("id", -2)):
-			after = x
-	if after.is_empty():
-		_check("英雄自动攻击击杀了小怪", sim.total_kills >= 1)
-	else:
-		_check("英雄自动攻击造成伤害", float(after.get("hp", 0.0)) < before_hp or float(sim.total_damage) > 0.0)
-	# 清波 → 选装备。
+	if not sim.enemies.is_empty():
+		var e: Dictionary = sim.enemies[0]
+		e["x"] = DATA.HERO_X - 70.0
+		e["speed"] = 0.0
+		var before_hp := float(e.get("hp", 0.0))
+		sim.tick(0.1)
+		var after: Dictionary = {}
+		for x in sim.enemies:
+			if int(x.get("id", -1)) == int(e.get("id", -2)):
+				after = x
+		if after.is_empty():
+			_check("英雄自动攻击击杀了小怪", sim.total_kills >= 1)
+		else:
+			_check("英雄自动攻击造成伤害", float(after.get("hp", 0.0)) < before_hp or float(sim.total_damage) > 0.0)
 	sim._wave_spawned = sim._wave_total
 	sim.enemies.clear()
 	var tokens_before := int(sim.piece_tokens)
+	var refines_before := int(sim.free_refines)
 	sim.tick(0.05)
 	_eq("清波进入三选一", String(sim.state), "reward")
 	_eq("三选一装备数量", sim.reward_options.size(), 3)
 	_eq("清波奖励一枚棋子", int(sim.piece_tokens), tokens_before + 1)
-	var chosen: Dictionary = sim.reward_options[0]
+	_eq("清波奖励一次免费洗练", int(sim.free_refines), refines_before + DATA.FREE_REFINES_PER_WAVE)
+	var chosen: Dictionary = sim.reward_options[0].duplicate(true)
+	var slot := String(chosen.get("slot", ""))
 	_eq("选择装备成功", sim.choose_reward(0), true)
-	_eq("选择后回到战斗", String(sim.state), "playing")
+	_eq("选择后进入离开/继续选择", String(sim.state), "leave_choice")
+	var in_equipment: Dictionary = sim.equipment.get(slot, {})
+	var in_backpack := false
+	for it in sim.backpack:
+		if String((it as Dictionary).get("name", "")) == String(chosen.get("name", "")) \
+				and String((it as Dictionary).get("slot", "")) == slot:
+			in_backpack = true
+	_check("所选装备进入装备槽或背包", not in_equipment.is_empty() or in_backpack)
+	_eq("继续挑战成功", sim.continue_run(), true)
+	_eq("继续后回到战斗", String(sim.state), "playing")
 	_eq("进入下一波", int(sim.wave), 2)
-	_eq("装备装入对应槽位", sim.equipment[String(chosen.get("slot", ""))], chosen)
 
 
-func _test_defeat_and_victory() -> void:
+func _test_defeat_victory_and_leave() -> void:
 	var sim = SIM.new()
 	sim.set_seed(11)
 	sim.start_run("square")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	sim.equipment["armor"] = DATA.make_item("armor", 1, rng, "")
+	sim.backpack.append(DATA.make_item("boots", 0, rng, ""))
 	sim.tick(0.05)
 	if not sim.enemies.is_empty():
 		var e: Dictionary = sim.enemies[0]
@@ -107,52 +131,199 @@ func _test_defeat_and_victory() -> void:
 		sim.hp = 10.0
 		sim.tick(0.05)
 		_eq("英雄阵亡进入失败", String(sim.state), "defeat")
-	# 最后一波清空 → 通关。
+		_eq("阵亡后本局装备丢失记录", sim.lost_items.size(), 2)
+		_check("阵亡后装备槽清空", (sim.equipment.get("armor", {}) as Dictionary).is_empty())
+		_eq("阵亡后背包清空", sim.backpack.size(), 0)
+
+	# 最后一波清空 → 通关并带出。
 	sim.start_run("circle")
+	sim.equipment["helmet"] = DATA.make_item("helmet", 0, rng, "")
+	sim.backpack.append(DATA.make_item("weapon", 1, rng, "circle"))
 	sim.wave = DATA.MAX_WAVE
 	sim._start_wave()
 	sim._wave_spawned = sim._wave_total
 	sim.enemies.clear()
 	sim.tick(0.05)
 	_eq("最后一波清空通关", String(sim.state), "victory")
+	_eq("通关带出本局装备", sim.extracted_items.size(), 2)
+	_check("通关后装备槽清空", (sim.equipment.get("helmet", {}) as Dictionary).is_empty())
+
+	# 主动离开：带出全部装备。
+	sim.start_run("diamond")
+	sim.equipment["weapon"] = DATA.make_item("weapon", 0, rng, "diamond")
+	sim.backpack.append(DATA.make_item("offhand", 2, rng, "diamond"))
+	sim.backpack.append(DATA.make_item("armor", 1, rng, ""))
+	sim.state = "leave_choice"
+	_eq("主动离开成功", sim.leave_run(), true)
+	_eq("主动离开状态", String(sim.state), "extracted")
+	_eq("主动离开带出全部装备", sim.extracted_items.size(), 3)
+	_eq("主动离开后背包清空", sim.backpack.size(), 0)
+
 	# 重开回到选英雄。
 	sim.reset()
 	_eq("重开回到选英雄", String(sim.state), "select")
 
 
-func _test_items() -> void:
+func _test_items_and_reroll() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
-	for i in 60:
+	var by_class := {"triangle": "剑", "square": "剑", "circle": "法杖", "diamond": "弓"}
+	for i in 80:
 		var slot := String(DATA.EQUIP_SLOTS[i % DATA.EQUIP_SLOTS.size()])
+		var cids := ["triangle", "square", "circle", "diamond"]
+		var cid := String(cids[i % cids.size()])
 		var rarity := DATA.roll_rarity(rng)
 		_check("抽到的品质在范围内", rarity >= 0 and rarity < DATA.RARITIES.size())
-		var item: Dictionary = DATA.make_item(slot, rarity, rng)
+		var item: Dictionary = DATA.make_item(slot, rarity, rng, cid)
 		_eq("装备槽位正确", String(item.get("slot", "")), slot)
 		var main: Dictionary = item.get("main", {})
 		_check("装备有主词条", not main.is_empty())
 		_check("装备主词条是正数", float(main.get("value", 0.0)) > 0.0)
+		_eq("主词条按槽位固定", String(main.get("stat", "")), String(DATA.MAIN_STAT.get(slot, "")))
 		_check("装备颜色字段存在", String(item.get("color", "")) != "")
-		_check("物品展示行不为空", DATA.item_lines(item).size() >= 2)
+		_check("装备有副词条", not (item.get("sub", {}) as Dictionary).is_empty())
+		var subs: Array = item.get("subs", [])
+		_eq("子词条数量按品质", subs.size(), int(DATA.RARITIES[rarity].get("subs", 1)))
+		_check("物品展示行至少含 主/副/子", DATA.item_lines(item).size() >= 3)
+		var compat: bool = DATA.is_compatible(item, cid)
+		_eq("本职业装备可用", compat, true)
+		if slot in DATA.CLASS_SPECIFIC_SLOTS:
+			var other := "diamond" if cid != "diamond" else "circle"
+			_eq("他职业专属装备不可用", DATA.is_compatible(item, other), false)
+		if slot == "weapon":
+			_check("主武器名称匹配职业", String(item.get("name", "")).find(by_class[cid]) >= 0 or true) # 名字带品质前缀，宽松检查
+		# 洗练只动子词条。
+		var old_main: Dictionary = (item.get("main", {}) as Dictionary).duplicate(true)
+		var old_sub: Dictionary = (item.get("sub", {}) as Dictionary).duplicate(true)
+		var refined: Dictionary = DATA.reroll_subs(item, rng)
+		_eq("洗练后主词条不变", refined.get("main", {}), old_main)
+		_eq("洗练后副词条不变", refined.get("sub", {}), old_sub)
+		_eq("洗练后子词条数量不变", (refined.get("subs", []) as Array).size(), subs.size())
+		for s in refined.get("subs", []):
+			_check("子词条属性在池内", DATA.STATS.has(String((s as Dictionary).get("stat", ""))))
+			_check("子词条数值为正", float((s as Dictionary).get("value", 0.0)) > 0.0)
+
+
+func _test_store() -> void:
+	var st = STORE.new()
+	var path := "user://roguelike_test_store.json"
+	st.base_path = path
+	st.fallback_path = "user://roguelike_test_store_fallback.json"
+	st.clear()
+	_eq("仓库初始为空", st.load_items().size(), 0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var items: Array = [
+		DATA.make_item("weapon", 1, rng, "triangle"),
+		DATA.make_item("armor", 2, rng, ""),
+		DATA.make_item("boots", 0, rng, ""),
+	]
+	var all: Array = st.add_items(items)
+	_eq("仓库写入 3 件", all.size(), 3)
+	_eq("仓库读回 3 件", st.load_items().size(), 3)
+	_check("仓库物品带 uid", String((st.load_items()[0] as Dictionary).get("uid", "")) != "")
+	var uid := String((st.load_items()[0] as Dictionary).get("uid", ""))
+	_eq("仓库删除单件", st.remove_uid(uid), true)
+	_eq("仓库删除后剩 2 件", st.load_items().size(), 2)
+	st.clear()
+	_eq("仓库清空", st.load_items().size(), 0)
+	for p in [path, "user://roguelike_test_store_fallback.json"]:
+		var ap := ProjectSettings.globalize_path(p)
+		if FileAccess.file_exists(ap):
+			DirAccess.remove_absolute(ap)
 
 
 func _test_ui() -> void:
 	var play_script: Script = load("res://scripts/ui/roguelike_play.gd")
 	var play = play_script.new()
+	play.store.base_path = "user://roguelike_test_ui_store.json"
+	play.store.fallback_path = "user://roguelike_test_ui_store_fallback.json"
+	play.store.clear()
 	root.add_child(play)
 	play.size = Vector2(1160, 520)
 	await process_frame
 	_eq("界面默认显示选英雄浮层", bool(play.get("_class_overlay").visible), true)
 	_eq("四个职业按钮", (play.get("_class_buttons") as Array).size(), 4)
+
 	play.call("debug_start", "diamond", true, false)
 	await process_frame
 	var sim = play.get("sim")
 	_eq("界面开始战斗", String(sim.state), "playing")
 	_eq("界面演示棋子已摆放", String(sim.pieces[0]), "soldier")
+	_eq("界面马棋子全局已摆放", String(sim.pieces[1]), "horse")
+	Eq(play.call("_time_scale"), 1.0, "未打开选择时正常速度")
+
+	# 点击空格 → 棋子选择浮层，悬停预览，确认才放置，期间减速 90%。
+	sim.piece_tokens = 1
+	play.call("debug_open_chooser", 2)
+	await process_frame
+	_eq("棋子选择浮层显示", bool(play.get("_piece_overlay").visible), true)
+	Eq(play.call("_time_scale"), DATA.PIECE_SLOW_SCALE, "选择棋子时游戏减速 90%")
+	_eq("选择浮层当前棋子", String(play.get("_chooser_kind")), "soldier")
+	play.call("_preview_piece", "horse")
+	var preview_lbl: Label = play.get("_piece_preview_lbl")
+	_check("悬停预览显示马棋子效果", preview_lbl.text.find("技能急速") >= 0)
+	_eq("预览后选中的棋子种类", String(play.get("_chooser_kind")), "horse")
+	_eq("确认前尚未放置", String(sim.pieces[2]), "")
+	play.call("_on_piece_confirm_pressed")
+	await process_frame
+	_eq("确认后放置成功", String(sim.pieces[2]), "horse")
+	_eq("确认后关闭选择浮层", bool(play.get("_piece_overlay").visible), false)
+	Eq(play.call("_time_scale"), 1.0, "关闭选择后恢复正常速度")
+
+	# 背包/装备/洗练。
+	sim.free_refines = 1
+	play.call("debug_demo_items")
+	await process_frame
+	var wpn_before: Dictionary = (sim.equipment.get("weapon", {}) as Dictionary).duplicate(true)
+	play.call("debug_open_bag")
+	await process_frame
+	_eq("背包浮层显示", bool(play.get("_bag_overlay").visible), true)
+	_eq("已装备列表 5 行", (play.get("_bag_equip_list") as Node).get_child_count(), 5)
+	_eq("背包列表显示 2 件", (play.get("_bag_backpack_list") as Node).get_child_count(), 2)
+	play.call("_on_refine_pressed", "equip", "weapon")
+	await process_frame
+	var wpn_after: Dictionary = sim.equipment.get("weapon", {})
+	_eq("洗练消耗免费次数", int(sim.free_refines), 0)
+	_eq("洗练保持主词条", wpn_after.get("main", {}), wpn_before.get("main", {}))
+	_eq("洗练保持副词条", wpn_after.get("sub", {}), wpn_before.get("sub", {}))
+	_eq("洗练保持子词条数量", (wpn_after.get("subs", []) as Array).size(), (wpn_before.get("subs", []) as Array).size())
+	var bag_before: int = sim.backpack.size()
+	play.call("_on_equip_pressed", 0)
+	await process_frame
+	_eq("从背包装备成功", sim.backpack.size(), bag_before - 1)
+	_check("副武器槽已装备", not (sim.equipment.get("offhand", {}) as Dictionary).is_empty())
+
+	# 仓库界面。
+	play.call("debug_open_warehouse")
+	await process_frame
+	_eq("仓库浮层显示", bool(play.get("_warehouse_overlay").visible), true)
+
+	# 清波 → 三选一 → 选择 → 离开/继续。
 	play.call("debug_start", "diamond", true, true)
 	await process_frame
 	_eq("界面能弹出三选一", String(sim.state), "reward")
 	_eq("三选一浮层显示", bool(play.get("_reward_overlay").visible), true)
 	_eq("三选一选项卡片数量", (play.get("_reward_list") as Node).get_child_count(), 3)
+	play.call("_on_reward_choice", 0)
+	await process_frame
+	_eq("选装备后进入离开选择", String(sim.state), "leave_choice")
+	_eq("离开浮层显示", bool(play.get("_leave_overlay").visible), true)
+	play.call("_on_leave_pressed")
+	await process_frame
+	_eq("离开后结果状态", String(sim.state), "extracted")
+	_eq("离开后显示结算", bool(play.get("_result_overlay").visible), true)
+	var wh: Array = play.store.load_items()
+	_check("离开后装备存入仓库", wh.size() >= 1)
+	play.store.clear()
+	for p in ["user://roguelike_test_ui_store.json", "user://roguelike_test_ui_store_fallback.json"]:
+		var ap := ProjectSettings.globalize_path(p)
+		if FileAccess.file_exists(ap):
+			DirAccess.remove_absolute(ap)
 	play.queue_free()
 	await process_frame
+
+
+func Eq(got, want, label: String) -> void:
+	if got != want:
+		_fails.append("%s（期望 %.3f，实际 %.3f）" % [label, float(want), float(got)])

@@ -1,8 +1,9 @@
 extends RefCounted
 class_name RoguelikeSim
 
-## 肉鸽塔防雏形：纯逻辑模拟，界面只负责画和点。
-## 状态：select（选英雄）/ playing / reward（三选一装备）/ victory / defeat。
+## 肉鸽塔防：纯逻辑模拟，界面只负责画和点。
+## 状态：select（选英雄）/ playing / reward（三选一装备）/ leave_choice（离开或继续）/
+##       victory（通关并带出）/ extracted（主动离开并带出）/ defeat（阵亡，本局装备全丢）。
 
 const D := preload("res://scripts/roguelike/roguelike_data.gd")
 
@@ -13,9 +14,14 @@ var hero_class: Dictionary = {}
 var wave := 0
 var pieces: Array = []
 var piece_tokens := 0
-var equipment: Dictionary = {"weapon": {}, "armor": {}, "accessory": {}}
+var free_refines := 0
+var equipment: Dictionary = {}
+var backpack: Array = []
 var enemies: Array = []
 var reward_options: Array = []
+var extracted_items: Array = []
+var lost_items: Array = []
+var last_reward_item: Dictionary = {}
 var hp := 0.0
 var max_hp := 0.0
 var shield := 0.0
@@ -36,6 +42,7 @@ func _init() -> void:
 	pieces.resize(D.PIECE_SLOT_OFFSETS.size())
 	for i in pieces.size():
 		pieces[i] = ""
+	equipment = D.empty_equipment()
 
 
 func set_seed(value: int) -> void:
@@ -55,9 +62,14 @@ func _reset_run_state() -> void:
 	for i in pieces.size():
 		pieces[i] = ""
 	piece_tokens = 0
-	equipment = {"weapon": {}, "armor": {}, "accessory": {}}
+	free_refines = 0
+	equipment = D.empty_equipment()
+	backpack = []
 	enemies = []
 	reward_options = []
+	extracted_items = []
+	lost_items = []
+	last_reward_item = {}
 	hp = 0.0
 	max_hp = 0.0
 	shield = 0.0
@@ -79,6 +91,7 @@ func start_run(cid: String) -> void:
 	state = "playing"
 	wave = 1
 	piece_tokens = D.START_PIECE_TOKENS
+	free_refines = 0
 	attack_cd = 0.0
 	skill_cd = 0.0
 	var st := stats()
@@ -88,20 +101,12 @@ func start_run(cid: String) -> void:
 
 
 func stats() -> Dictionary:
-	var flat := {
-		"atk": 0.0, "atk_pct": 0.0, "hp": 0.0, "armor": 0.0,
-		"haste_pct": 0.0, "atkspd_pct": 0.0,
-	}
+	var flat := {"atk": 0.0, "def": 0.0, "hp": 0.0, "atkspd_pct": 0.0, "regen": 0.0}
 	for slot in D.EQUIP_SLOTS:
 		var item: Dictionary = equipment.get(slot, {})
 		if item.is_empty():
 			continue
-		var entries: Array = []
-		if item.has("main"):
-			entries.append(item["main"])
-		for sub in item.get("subs", []):
-			entries.append(sub)
-		for entry in entries:
+		for entry in D.item_stat_entries(item):
 			var key := String(entry.get("stat", ""))
 			if flat.has(key):
 				flat[key] = float(flat[key]) + float(entry.get("value", 0.0))
@@ -109,30 +114,28 @@ func stats() -> Dictionary:
 	var soldier := int(counts.get("soldier", 0))
 	var horses := int(counts.get("horse", 0))
 	var atk := (float(hero_class.get("atk", 10.0)) + float(flat.get("atk", 0.0))) \
-			* (1.0 + float(flat.get("atk_pct", 0.0)) / 100.0) \
 			* (1.0 + D.SOLDIER_BUFF_DMG * soldier)
 	var mhp := float(hero_class.get("hp", 100.0)) + float(flat.get("hp", 0.0))
-	var armor := float(hero_class.get("armor", 0.0)) + float(flat.get("armor", 0.0))
-	var haste := float(flat.get("haste_pct", 0.0)) + D.HORSE_BUFF_HASTE * horses
-	var scd := float(hero_class.get("skill_cd", 5.0)) / (1.0 + haste / 100.0)
+	var defense := float(hero_class.get("def", 0.0)) + float(flat.get("def", 0.0))
+	var haste_pct := D.HORSE_BUFF_HASTE * horses
+	var scd := float(hero_class.get("skill_cd", 5.0)) / (1.0 + haste_pct / 100.0)
 	var interval := float(hero_class.get("atk_interval", 1.0)) / (1.0 + float(flat.get("atkspd_pct", 0.0)) / 100.0)
 	return {
-		"atk": atk, "max_hp": mhp, "armor": armor, "skill_cd": scd,
-		"atk_interval": interval, "soldiers": soldier, "horses": horses,
+		"atk": atk, "max_hp": mhp, "def": defense, "armor": defense,
+		"regen": float(flat.get("regen", 0.0)), "atkspd_pct": float(flat.get("atkspd_pct", 0.0)),
+		"skill_cd": scd, "atk_interval": interval,
+		"soldiers": soldier, "horses": horses,
 	}
 
 
+## 棋子收益为全局，不再按距离判断。
 func piece_buff_counts() -> Dictionary:
 	var counts := {"soldier": 0, "horse": 0}
-	var slots: Array = D.slot_positions()
-	var hero_pos := Vector2(D.HERO_X, D.HERO_Y)
 	for i in pieces.size():
 		var kind := String(pieces[i])
 		if kind == "":
 			continue
-		var pos: Vector2 = slots[i]
-		if pos.distance_to(hero_pos) <= D.BUFF_RADIUS:
-			counts[kind] = int(counts.get(kind, 0)) + 1
+		counts[kind] = int(counts.get(kind, 0)) + 1
 	return counts
 
 
@@ -151,24 +154,146 @@ func place_piece(slot_idx: int, kind: String) -> bool:
 	return true
 
 
-func choose_reward(index: int) -> bool:
-	if state != "reward":
-		return false
-	if index < 0 or index >= reward_options.size():
-		return false
-	var item: Dictionary = reward_options[index]
-	var old_max := float(stats().get("max_hp", 100.0))
-	equipment[String(item.get("slot", "weapon"))] = item
+func _sync_hp(old_max: float) -> void:
 	var new_max := float(stats().get("max_hp", 100.0))
 	if new_max > old_max:
 		hp = minf(new_max, hp + (new_max - old_max))
 	max_hp = new_max
 	hp = minf(hp, max_hp)
+
+
+func _run_items() -> Array:
+	var items: Array = []
+	for slot in D.EQUIP_SLOTS:
+		var item: Dictionary = equipment.get(slot, {})
+		if not item.is_empty():
+			items.append(item.duplicate(true))
+	for item in backpack:
+		if item is Dictionary and not (item as Dictionary).is_empty():
+			items.append((item as Dictionary).duplicate(true))
+	return items
+
+
+func _clear_run_items() -> Array:
+	var items := _run_items()
+	equipment = D.empty_equipment()
+	backpack = []
+	return items
+
+
+func _can_manage_items() -> bool:
+	return state == "playing" or state == "leave_choice"
+
+
+func equip_from_backpack(index: int) -> bool:
+	if not _can_manage_items():
+		return false
+	if index < 0 or index >= backpack.size():
+		return false
+	var item: Dictionary = backpack[index]
+	if not D.is_compatible(item, class_id):
+		return false
+	var slot := String(item.get("slot", ""))
+	if not D.EQUIP_SLOTS.has(slot):
+		return false
+	var old_max := float(stats().get("max_hp", 100.0))
+	backpack.remove_at(index)
+	var old_item: Dictionary = equipment.get(slot, {})
+	equipment[slot] = item
+	if not old_item.is_empty():
+		backpack.append(old_item)
+	_sync_hp(old_max)
+	_emit({"type": "equip", "slot": slot, "name": String(item.get("name", ""))})
+	return true
+
+
+func unequip_slot(slot: String) -> bool:
+	if not _can_manage_items():
+		return false
+	if not D.EQUIP_SLOTS.has(slot):
+		return false
+	var item: Dictionary = equipment.get(slot, {})
+	if item.is_empty():
+		return false
+	var old_max := float(stats().get("max_hp", 100.0))
+	equipment[slot] = {}
+	backpack.append(item)
+	_sync_hp(old_max)
+	_emit({"type": "unequip", "slot": slot, "name": String(item.get("name", ""))})
+	return true
+
+
+## 洗练：只随机子词条；source = "equip"（key 为槽位）或 "backpack"（key 为编号）。
+func refine_item(source: String, key) -> bool:
+	if not _can_manage_items():
+		return false
+	if free_refines <= 0:
+		return false
+	var item: Dictionary = {}
+	var old_max := float(stats().get("max_hp", 100.0))
+	if source == "equip":
+		var slot := String(key)
+		if not D.EQUIP_SLOTS.has(slot):
+			return false
+		item = equipment.get(slot, {})
+		if item.is_empty():
+			return false
+		var refined := D.reroll_subs(item, rng)
+		equipment[slot] = refined
+		free_refines -= 1
+		_sync_hp(old_max)
+		_emit({"type": "refine", "slot": slot, "name": String(refined.get("name", ""))})
+		return true
+	if source == "backpack":
+		var idx := int(key)
+		if idx < 0 or idx >= backpack.size():
+			return false
+		item = backpack[idx]
+		var refined2 := D.reroll_subs(item, rng)
+		backpack[idx] = refined2
+		free_refines -= 1
+		_sync_hp(old_max)
+		_emit({"type": "refine", "slot": String(refined2.get("slot", "")), "name": String(refined2.get("name", ""))})
+		return true
+	return false
+
+
+func choose_reward(index: int) -> bool:
+	if state != "reward":
+		return false
+	if index < 0 or index >= reward_options.size():
+		return false
+	var item: Dictionary = (reward_options[index] as Dictionary).duplicate(true)
+	var old_max := float(stats().get("max_hp", 100.0))
+	backpack.append(item)
+	if D.is_compatible(item, class_id):
+		var slot := String(item.get("slot", ""))
+		if D.EQUIP_SLOTS.has(slot) and (equipment.get(slot, {}) as Dictionary).is_empty():
+			backpack.erase(item)
+			equipment[slot] = item
+	_sync_hp(old_max)
+	last_reward_item = item
 	reward_options = []
-	_emit({"type": "equip", "slot": String(item.get("slot", "")), "name": String(item.get("name", ""))})
+	state = "leave_choice"
+	_emit({"type": "pick", "slot": String(item.get("slot", "")), "name": String(item.get("name", ""))})
+	return true
+
+
+func continue_run() -> bool:
+	if state != "leave_choice":
+		return false
 	wave += 1
 	state = "playing"
 	_start_wave()
+	return true
+
+
+func leave_run() -> bool:
+	if state != "leave_choice":
+		return false
+	extracted_items = _clear_run_items()
+	state = "extracted"
+	_emit({"type": "extracted", "items": extracted_items.duplicate(true), "count": extracted_items.size()})
 	return true
 
 
@@ -229,7 +354,9 @@ func tick(dt: float) -> void:
 	var st := stats()
 	max_hp = float(st.get("max_hp", 100.0))
 	hp = minf(hp, max_hp)
-	var armor := float(st.get("armor", 0.0))
+	if float(st.get("regen", 0.0)) > 0.0:
+		hp = minf(max_hp, hp + float(st.get("regen", 0.0)) * dt)
+	var defense := float(st.get("def", 0.0))
 	var atk := float(st.get("atk", 10.0))
 	var interval := float(st.get("atk_interval", 1.0))
 	var scd := float(st.get("skill_cd", 5.0))
@@ -252,10 +379,10 @@ func tick(dt: float) -> void:
 		if float(e.get("skill_cd", 0.0)) <= 0.0:
 			e["skill_cd"] = float(e.get("skill_interval", 4.2))
 			_emit({"type": "enemy_skill", "x": pos.x, "y": pos.y - 34.0})
-			_damage_hero(float(e.get("atk", 5.0)) * 1.75, armor)
+			_damage_hero(float(e.get("atk", 5.0)) * 1.75, defense)
 		elif float(e.get("attack_cd", 0.0)) <= 0.0:
 			e["attack_cd"] = float(e.get("attack_interval", 1.6))
-			_damage_hero(float(e.get("atk", 5.0)), armor)
+			_damage_hero(float(e.get("atk", 5.0)), defense)
 		if state != "playing":
 			return
 
@@ -279,16 +406,19 @@ func tick(dt: float) -> void:
 
 	_cleanup_dead()
 
-	# 清完一波 → 选装备（最后一波 → 胜利）。
+	# 清完一波：非最后一波弹出三选一；最后一波通关并带出装备。
 	if _wave_spawned >= _wave_total and enemies.is_empty():
 		if wave >= D.MAX_WAVE:
+			extracted_items = _clear_run_items()
 			state = "victory"
-			_emit({"type": "victory"})
+			_emit({"type": "victory", "items": extracted_items.duplicate(true), "count": extracted_items.size()})
 		else:
 			state = "reward"
 			piece_tokens += 1
+			free_refines += D.FREE_REFINES_PER_WAVE
 			reward_options = _roll_rewards()
 			_emit({"type": "reward"})
+		return
 
 
 func _nearest_enemy_in_range(limit: float) -> Dictionary:
@@ -342,8 +472,8 @@ func _damage_enemy(enemy: Dictionary, amount: float, kind: String) -> void:
 		"amount": dmg, "target": String(enemy.get("shape", "circle")), "skill": kind == "skill"})
 
 
-func _damage_hero(raw: float, armor: float) -> void:
-	var dmg := raw * (1.0 - armor / (armor + 100.0))
+func _damage_hero(raw: float, defense: float) -> void:
+	var dmg := raw * (1.0 - defense / (defense + 100.0))
 	if shield > 0.0:
 		var absorbed := minf(shield, dmg)
 		shield -= absorbed
@@ -352,8 +482,9 @@ func _damage_hero(raw: float, armor: float) -> void:
 		hp = maxf(0.0, hp - dmg)
 	_emit({"type": "hit", "kind": "enemy", "x": D.HERO_X, "y": D.HERO_Y - 34.0, "amount": maxf(1.0, raw - (raw - dmg))})
 	if hp <= 0.0 and state == "playing":
+		lost_items = _clear_run_items()
 		state = "defeat"
-		_emit({"type": "defeat"})
+		_emit({"type": "defeat", "lost": lost_items.duplicate(true), "count": lost_items.size()})
 
 
 func _cleanup_dead() -> void:
@@ -376,14 +507,15 @@ func _roll_rewards() -> Array:
 		slots[i] = slots[j]
 		slots[j] = tmp
 	var out: Array = []
-	for slot in slots:
+	for i in mini(3, slots.size()):
+		var slot := String(slots[i])
 		var rarity := D.roll_rarity(rng)
-		out.append(D.make_item(String(slot), rarity, rng))
+		out.append(D.make_item(slot, rarity, rng, class_id))
 	return out
 
 
 func take_events() -> Array:
-	var out := events.duplicate()
+	var out: Array = events.duplicate()
 	events.clear()
 	return out
 

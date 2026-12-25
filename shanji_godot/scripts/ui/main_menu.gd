@@ -33,7 +33,7 @@ const MODES := [
 ## 三个大模式：第一个就是现在的三国杀规则框架，另外两个先占位。
 const GRAND_MODES := [
 		{"key": "paper", "title": "纸上谈兵", "en": "GRAND · 01", "desc": "身份局 · 2V2 · 大乱斗，三国杀规则框架下的全部玩法。", "enabled": true},
-		{"key": "grand_2", "title": "山鸡往事·残卷", "en": "GRAND · 02", "desc": "肉鸽塔防雏形：几何英雄自动战斗、路旁棋子、清波三选一装备。", "enabled": true},
+		{"key": "grand_2", "title": "山鸡往事·残卷", "en": "GRAND · 02", "desc": "肉鸽塔防：几何英雄自动战斗、全局棋子、5 槽装备、三选一装备与洗练、背包与仓库。", "enabled": true},
 		{"key": "grand_3", "title": "筹备中", "en": "GRAND · 03", "desc": "第三大模式，以后开放。", "enabled": false},
 ]
 
@@ -2195,8 +2195,21 @@ func _maybe_shot() -> void:
 			if args.has("--rl-class") and is_instance_valid(_page):
 				var play_node := _page.find_child("RoguelikePlay", true, false)
 				if play_node != null:
-					play_node.call("debug_start", _str_arg(args, "--rl-class", "triangle"),
-						not args.has("--rl-empty"), args.has("--rl-reward"))
+					if not args.has("--rl-select"):
+						play_node.call("debug_start", _str_arg(args, "--rl-class", "triangle"),
+							not args.has("--rl-empty"), args.has("--rl-reward"))
+						if args.has("--rl-items"):
+							play_node.call("debug_demo_items")
+						if args.has("--rl-chooser"):
+							play_node.call("debug_open_chooser", 2)
+						if args.has("--rl-bag"):
+							play_node.call("debug_open_bag")
+						if args.has("--rl-warehouse"):
+							play_node.call("debug_open_warehouse")
+						if args.has("--rl-warehouse-demo"):
+							play_node.call("debug_seed_warehouse")
+						if args.has("--rl-leave"):
+							play_node.call("debug_to_leave")
 	if args.has("--detail"):
 		_open_hero_detail(_str_arg(args, "--detail", "刘备"))
 		if args.has("--tilt") and is_instance_valid(_detail_overlay) and _detail_overlay.get("_card") != null:
