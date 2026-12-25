@@ -140,7 +140,7 @@ func _test_new_combat_mechanics() -> void:
 		e["max_hp"] = 500.0
 		e["attack_cd"] = 999.0
 		e["skill_cd"] = 999.0
-		e["dodge"] = 0.0
+		e["accuracy"] = 0.0
 	sim.tick(0.01)
 	var blocked := 0
 	var bypass := 0
@@ -177,7 +177,7 @@ func _test_new_combat_mechanics() -> void:
 		sim.tick(0.1)
 	_check("绕过的小怪会攻击基地", float(sim.base_hp) < base_before)
 
-	# 会心、精准/闪避、精通/抵抗、格挡。
+	# 会心、格挡与精准抵消格挡、精通/抵抗。
 	var sim2 = SIM.new()
 	sim2.set_seed(5)
 	sim2.start_run("triangle")
@@ -188,7 +188,9 @@ func _test_new_combat_mechanics() -> void:
 	var target: Dictionary = sim2.enemies[0]
 	target["hp"] = 10000.0
 	target["max_hp"] = 10000.0
-	target["dodge"] = 0.0
+	target["block_rate"] = 0.0
+	target["block_resist"] = 0.0
+	target["accuracy"] = 0.0
 	target["phys_resist"] = 0.0
 	target["elem_resist"] = 0.0
 	sim2.hero_class["crit_rate"] = 100.0
@@ -208,29 +210,59 @@ func _test_new_combat_mechanics() -> void:
 	_check("精通抵抗公式与 100 点 1% 一致", absf(float(sim2._mastery_mult(100.0, 0.0)) - 1.01) < 0.0001 and absf(float(sim2._mastery_mult(0.0, 100.0)) - 0.99) < 0.0001)
 	sim2.hero_class["phys_mastery"] = 0.0
 	target["phys_resist"] = 0.0
-	target["dodge"] = 0.5
+	# 敌人格挡率 100%、格挡减伤 50%，伤害减半。
+	target["block_rate"] = 1.0
+	target["block_resist"] = 50.0
+	sim2.hero_class["accuracy"] = 0.0
+	var before_block := float(target.get("hp", 0.0))
+	sim2.events.clear()
+	sim2._damage_enemy(target, 20.0, "hit")
+	var blocked_diff := before_block - float(target.get("hp", 0.0))
+	_check("敌方格挡率与格挡抵抗生效", absf(blocked_diff - 10.0) < 0.01)
+	_check("被格挡事件标记", not sim2.events.is_empty() and bool(sim2.events[0].get("blocked", false)))
+	# 精准抵消格挡率：敌人 50% 格挡，英雄精准 50% → 必不被格挡。
+	target["block_rate"] = 0.5
+	target["block_resist"] = 50.0
+	sim2.hero_class["accuracy"] = 50.0
+	sim2.events.clear()
+	for i in 20:
+		sim2._damage_enemy(target, 20.0, "hit")
+	var blocked_after := 0
+	for ev in sim2.events:
+		if bool(ev.get("blocked", false)):
+			blocked_after += 1
+	_eq("精准抵消格挡率后必不被格挡", blocked_after, 0)
+	# 敌人 50% 格挡、英雄精准 0 → 有格挡也有未格挡。
+	target["block_rate"] = 0.5
 	sim2.hero_class["accuracy"] = 0.0
 	sim2.events.clear()
-	for i in 200:
-		sim2._damage_enemy(target, 1.0, "hit")
-	var hits := 0
-	var misses := 0
+	for i in 60:
+		sim2._damage_enemy(target, 20.0, "hit")
+	var blocked_count := 0
+	var normal_count := 0
+	for ev in sim2.events:
+		if bool(ev.get("blocked", false)):
+			blocked_count += 1
+		else:
+			normal_count += 1
+	_check("格挡率按概率触发", blocked_count > 0 and normal_count > 0)
+	# 精准高于格挡率时格挡率归零。
+	target["block_rate"] = 0.2
+	sim2.hero_class["accuracy"] = 30.0
+	sim2.events.clear()
+	for i in 10:
+		sim2._damage_enemy(target, 20.0, "hit")
+	var blocked_zero := 0
+	for ev in sim2.events:
+		if bool(ev.get("blocked", false)):
+			blocked_zero += 1
+	_eq("精准高于格挡率时不再格挡", blocked_zero, 0)
+	# 没有任何闪避/未命中事件。
+	var miss_events := 0
 	for ev in sim2.events:
 		if String(ev.get("type", "")) == "miss":
-			misses += 1
-		elif String(ev.get("type", "")) == "hit":
-			hits += 1
-	_check("闪避与精准参与命中判定", hits > 0 and misses > 0)
-	sim2.events.clear()
-	sim2.hero_class["accuracy"] = 50.0
-	target["dodge"] = 0.2
-	for i in 20:
-		sim2._damage_enemy(target, 1.0, "hit")
-	var hit_after_accuracy := 0
-	for ev in sim2.events:
-		if String(ev.get("type", "")) == "hit":
-			hit_after_accuracy += 1
-	_eq("精准抵消闪避后必中", hit_after_accuracy, 20)
+			miss_events += 1
+	_eq("删除闪避后没有闪避事件", miss_events, 0)
 	sim2.hero_class["block_rate"] = 100.0
 	sim2.hero_class["block_resist"] = 50.0
 	sim2.hero_class["phys_resist"] = 0.0
@@ -243,6 +275,12 @@ func _test_new_combat_mechanics() -> void:
 	sim2._damage_hero(20.0, 0.0, {"damage_type": "physical", "phys_mastery": 0.0, "elem_mastery": 0.0})
 	_check("格挡率与格挡减伤生效", absf(float(sim2.hp) - 90.0) < 0.01)
 	_check("格挡事件标记", not sim2.events.is_empty() and bool(sim2.events[0].get("blocked", false)))
+	# 敌方精准抵消英雄格挡率：敌人精准 100% → 英雄 100% 格挡被抵消，受全额伤害。
+	sim2.hp = 100.0
+	sim2.shield = 0.0
+	sim2.events.clear()
+	sim2._damage_hero(20.0, 0.0, {"damage_type": "physical", "phys_mastery": 0.0, "elem_mastery": 0.0, "accuracy": 100.0})
+	_check("敌方精准抵消英雄格挡率", absf(float(sim2.hp) - 80.0) < 0.01 and not bool(sim2.events[0].get("blocked", false)))
 	_check("新词条进入词条池", DATA.STATS.has("crit_rate") and DATA.STATS.has("block_rate") and DATA.STATS.has("phys_mastery") and DATA.STATS.has("elem_resist"))
 	# 基地被摧毁也会失败。
 	var sim3 = SIM.new()

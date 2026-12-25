@@ -28,8 +28,10 @@ const SLOT_HALF := 24.0
 
 ## 战斗：小怪只有原数值的 30%，并可以一起攻击；多出的敌人绕过英雄攻击基地。
 const ENEMY_WEAK_SCALE := 0.3
-const ENEMY_DODGE := 0.10
-const ENEMY_BOSS_DODGE := 0.15
+## 敌人不再闪避；精准改为抵消格挡率。敌人有基础格挡率与格挡减伤。
+const ENEMY_BLOCK_RATE := 0.10
+const ENEMY_BOSS_BLOCK_RATE := 0.15
+const ENEMY_BLOCK_RESIST := 30.0
 const ENEMY_MASTERY_BASE := 10.0
 const ENEMY_MASTERY_PER_WAVE := 10.0
 const BASE_MAX_HP := 100.0

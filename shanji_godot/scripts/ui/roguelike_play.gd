@@ -629,8 +629,6 @@ func _time_scale() -> float:
 func _drain_events() -> void:
 	for ev in sim.take_events():
 		match String(ev.get("type", "")):
-			"miss":
-				_add_floater(Vector2(float(ev.get("x", 0.0)), float(ev.get("y", 0.0))), "闪避", Color("#b8c4d0"), 13)
 			"hit":
 				var kind := String(ev.get("kind", ""))
 				var color := RED if (kind == "enemy" or kind == "base") else (CYAN if bool(ev.get("skill", false)) else GOLD)
@@ -641,10 +639,14 @@ func _drain_events() -> void:
 				elif kind == "enemy" and bool(ev.get("blocked", false)):
 					color = CYAN
 					txt = "格挡 " + txt if float(ev.get("amount", 0.0)) >= 0.5 else "格挡"
-				elif kind != "enemy" and kind != "base" and bool(ev.get("crit", false)):
-					txt = "会心 " + txt
-					color = Color("#ffe08a")
-					fsize = 17
+				elif kind != "enemy" and kind != "base":
+					if bool(ev.get("blocked", false)):
+						txt = "格挡 " + txt
+						color = Color("#b8c4d0")
+					elif bool(ev.get("crit", false)):
+						txt = "会心 " + txt
+						color = Color("#ffe08a")
+						fsize = 17
 				_add_floater(Vector2(float(ev.get("x", 0.0)), float(ev.get("y", 0.0))), txt, color, fsize)
 			"skill":
 				var p := Vector2(float(ev.get("x", D.HERO_X)), float(ev.get("y", D.HERO_Y)))

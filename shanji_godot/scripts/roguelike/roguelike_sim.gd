@@ -337,7 +337,7 @@ func _spawn_enemy(is_boss: bool) -> void:
 	var color_idx := int(rng.randi_range(0, D.ENEMY_COLORS.size() - 1))
 	var mastery := D.ENEMY_MASTERY_BASE + D.ENEMY_MASTERY_PER_WAVE * w
 	var dtype := "elemental" if shape_idx == 2 else "physical"
-	var dodge := D.ENEMY_BOSS_DODGE if is_boss else D.ENEMY_DODGE
+	var block_rate := D.ENEMY_BOSS_BLOCK_RATE if is_boss else D.ENEMY_BLOCK_RATE
 	var enemy := {
 		"id": _next_id, "x": D.ENEMY_SPAWN_X, "y": D.LANE_Y,
 		"hp": base_hp, "max_hp": base_hp, "atk": base_atk,
@@ -348,7 +348,8 @@ func _spawn_enemy(is_boss: bool) -> void:
 		"shape": String(shapes[shape_idx]), "color": String(D.ENEMY_COLORS[color_idx]),
 		"size": 17.0, "boss": false,
 		"wave": wave, "engaged": "", "block_slot": -1,
-		"damage_type": dtype, "dodge": dodge,
+		"damage_type": dtype, "block_rate": block_rate, "block_resist": D.ENEMY_BLOCK_RESIST,
+		"accuracy": 0.0,
 		"phys_mastery": mastery, "elem_mastery": mastery,
 		"phys_resist": mastery, "elem_resist": mastery,
 	}
@@ -564,11 +565,6 @@ func _damage_enemy(enemy: Dictionary, amount: float, kind: String) -> void:
 	var st := stats()
 	var pos_y := float(enemy.get("y", D.LANE_Y)) - float(enemy.get("size", 17.0)) - 16.0
 	var pos_x := float(enemy.get("x", 0.0))
-	# 精准抵消闪避。
-	var miss_chance := clampf(float(enemy.get("dodge", D.ENEMY_DODGE)) - float(st.get("accuracy", 0.0)) / 100.0, 0.0, 0.6)
-	if rng.randf() < miss_chance:
-		_emit({"type": "miss", "kind": kind, "x": pos_x, "y": pos_y, "skill": kind == "skill"})
-		return
 	# 会心。
 	var critical := rng.randf() * 100.0 < float(st.get("crit_rate", 0.0))
 	var dmg := amount * (float(st.get("crit_dmg", 150.0)) / 100.0 if critical else 1.0)
@@ -576,12 +572,17 @@ func _damage_enemy(enemy: Dictionary, amount: float, kind: String) -> void:
 	var dtype := String(st.get("damage_type", "physical"))
 	var mastery := float(st.get("phys_mastery" if dtype == "physical" else "elem_mastery", 0.0))
 	dmg *= _mastery_mult(mastery, _enemy_resist_of(enemy, dtype))
+	# 精准抵消敌方格挡率；敌人格挡时按格挡伤害抵抗减伤。
+	var block_chance := clampf(float(enemy.get("block_rate", D.ENEMY_BLOCK_RATE)) - float(st.get("accuracy", 0.0)) / 100.0, 0.0, 0.6)
+	var blocked := rng.randf() < block_chance
+	if blocked:
+		dmg *= 1.0 - clampf(float(enemy.get("block_resist", D.ENEMY_BLOCK_RESIST)) / 100.0, 0.0, 1.0)
 	dmg = maxf(1.0, dmg)
 	enemy["hp"] = float(enemy.get("hp", 0.0)) - dmg
 	total_damage += dmg
 	_emit({"type": "hit", "kind": kind, "x": pos_x, "y": pos_y,
 		"amount": dmg, "target": String(enemy.get("shape", "circle")),
-		"skill": kind == "skill", "crit": critical, "damage_type": dtype})
+		"skill": kind == "skill", "crit": critical, "blocked": blocked, "damage_type": dtype})
 
 
 func _damage_hero(raw: float, defense: float, attacker: Dictionary = {}) -> void:
@@ -593,7 +594,10 @@ func _damage_hero(raw: float, defense: float, attacker: Dictionary = {}) -> void
 		mult = _mastery_mult(_enemy_mastery_of(attacker, dtype), resist)
 	var dmg := raw * mult * (1.0 - defense / (defense + 100.0))
 	var blocked := false
-	if rng.randf() * 100.0 < float(st.get("block_rate", 0.0)):
+	# 敌方精准抵消英雄格挡率。
+	var enemy_accuracy := float(attacker.get("accuracy", 0.0)) if not attacker.is_empty() else 0.0
+	var block_chance := clampf(float(st.get("block_rate", 0.0)) - enemy_accuracy, 0.0, 100.0)
+	if rng.randf() * 100.0 < block_chance:
 		blocked = true
 		dmg *= 1.0 - clampf(float(st.get("block_resist", 0.0)) / 100.0, 0.0, 1.0)
 	var absorbed := 0.0
