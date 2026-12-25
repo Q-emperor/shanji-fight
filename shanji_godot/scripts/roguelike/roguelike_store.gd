@@ -84,7 +84,28 @@ func load_items() -> Array:
 	return out
 
 
-func save_items(items: Array) -> bool:
+func _read_shards_file(path: String) -> int:
+	var abs := _abs_path(path)
+	if not FileAccess.file_exists(abs):
+		return 0
+	var f := FileAccess.open(abs, FileAccess.READ)
+	if f == null:
+		return 0
+	var raw = JSON.parse_string(f.get_as_text())
+	f.close()
+	if raw is Dictionary:
+		return maxi(0, int((raw as Dictionary).get("relic_shards", 0)))
+	return 0
+
+
+func load_relic_shards() -> int:
+	var best := 0
+	for p in _search_paths():
+		best = maxi(best, _read_shards_file(String(p)))
+	return best
+
+
+func _save_raw(items: Array, shards: int) -> bool:
 	var clean: Array = []
 	for it in items:
 		if it is Dictionary and not (it as Dictionary).is_empty():
@@ -92,7 +113,7 @@ func save_items(items: Array) -> bool:
 			if String(copy.get("uid", "")) == "":
 				copy["uid"] = new_uid()
 			clean.append(copy)
-	var text := JSON.stringify({"version": 1, "items": clean}, "  ")
+	var text := JSON.stringify({"version": 2, "items": clean, "relic_shards": maxi(0, shards)}, "  ")
 	for p in _search_paths():
 		var path := String(p)
 		if not _ensure_parent_dir(path):
@@ -104,6 +125,18 @@ func save_items(items: Array) -> bool:
 		f.close()
 		return true
 	return false
+
+
+func save_items(items: Array) -> bool:
+	return _save_raw(items, load_relic_shards())
+
+
+func add_relic_shards(amount: int) -> int:
+	if amount <= 0:
+		return load_relic_shards()
+	var total := load_relic_shards() + amount
+	_save_raw(load_items(), total)
+	return total
 
 
 func add_items(items: Array) -> Array:

@@ -40,6 +40,8 @@ var _result_overlay: Control
 var _piece_overlay: Control
 var _bag_overlay: Control
 var _warehouse_overlay: Control
+var _relic_overlay: Control
+var _plan_overlay: Control
 var _side_title: Label
 var _btn_bag: Button
 var _btn_warehouse: Button
@@ -48,6 +50,19 @@ var _reward_list: HBoxContainer
 var _reward_title: Label
 var _leave_title: Label
 var _leave_info: Label
+var _relic_title: Label
+var _relic_sub: Label
+var _relic_list: HBoxContainer
+var _plan_title: Label
+var _plan_skill_box: VBoxContainer
+var _plan_passive_box: VBoxContainer
+var _plan_start_btn: Button
+var _plan_skill_btns: Dictionary = {}
+var _plan_passive_btns: Dictionary = {}
+var _plan_class_id := ""
+var _plan_skills: Array = []
+var _plan_passives: Array = []
+var _stored_shards := 0
 var _result_title: Label
 var _result_info: Label
 var _result_again: Button
@@ -77,6 +92,7 @@ func _ready() -> void:
 	_font = GameTheme.ui_font()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_process(true)
+	_stored_shards = store.load_relic_shards()
 	_build_controls()
 	_layout_controls()
 	_refresh_warehouse()
@@ -104,6 +120,8 @@ func _build_controls() -> void:
 
 	_build_class_overlay()
 	_build_reward_overlay()
+	_build_relic_overlay()
+	_build_plan_overlay()
 	_build_leave_overlay()
 	_build_result_overlay()
 	_build_piece_overlay()
@@ -145,16 +163,18 @@ func _build_class_overlay() -> void:
 		var cls: Dictionary = D.CLASSES[i]
 		var color := Color(String(cls.get("color", "e07b2f")))
 		var btn := GameTheme.make_button(
-				"%s · %s\n生命 %d · 攻击 %d · 防御 %d · 阻挡 %d\n攻速 %.2f 秒 · 射程 %d\n会心 %.1f%%/%.0f%% · 格挡 %.1f%% · 精准 %.1f%%\n技能：%s（%d 秒）\n武器：%s / %s" % [
+				"%s · %s\n生命 %d 攻击 %d 防御 %d\n阻挡 %d · 攻速 %.2f 射程 %d\n会心 %.0f%%/%.0f%% · 格挡 %.0f%%\n精准 %.0f%% · 效果 %.0f/%.0f\n战技：%s（%d 秒）\n武器：%s / %s" % [
 					String(cls.get("name", "")), String(cls.get("role", "")),
-					int(cls.get("hp", 0)), int(cls.get("atk", 0)), int(cls.get("def", 0)), int(cls.get("block", 1)),
-					float(cls.get("atk_interval", 1.0)), int(cls.get("attack_range", 100)),
+					int(cls.get("hp", 0)), int(cls.get("atk", 0)), int(cls.get("def", 0)),
+					int(cls.get("block", 1)), float(cls.get("atk_interval", 1.0)), int(cls.get("attack_range", 100)),
 					float(cls.get("crit_rate", 0.0)), float(cls.get("crit_dmg", 150.0)),
 					float(cls.get("block_rate", 0.0)), float(cls.get("accuracy", 0.0)),
+					float(cls.get("effect_hit", 0.0)), float(cls.get("effect_resist", 0.0)),
 					String(cls.get("skill_name", "")), int(cls.get("skill_cd", 5)),
 					String(cls.get("weapon_type", "")), String(cls.get("offhand_type", ""))],
-				Color(color.r * 0.35, color.g * 0.35, color.b * 0.35, 1.0), 13, 12)
-		btn.custom_minimum_size = Vector2(218, 196)
+				Color(color.r * 0.35, color.g * 0.35, color.b * 0.35, 1.0), 12, 12)
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.custom_minimum_size = Vector2(218, 208)
 		btn.tooltip_text = "%s\n%s\n技能：%s\n伤害类型：%s\n精通 物%d/元%d · 抵抗 物%d/元%d" % [String(cls.get("name", "")),
 			String(cls.get("desc", "")), String(cls.get("skill_desc", "")),
 			("物理" if String(cls.get("damage_type", "physical")) == "physical" else "元素"),
@@ -203,6 +223,123 @@ func _build_reward_overlay() -> void:
 	reward_col.add_child(foot)
 	add_child(_reward_overlay)
 	_reward_overlay.visible = false
+
+
+func _build_relic_overlay() -> void:
+	_relic_overlay = Control.new()
+	_relic_overlay.name = "RelicOverlay"
+	_relic_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_relic_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.012, 0.022, 0.036, 0.82)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_relic_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_relic_overlay.add_child(center)
+	var panel := GameTheme.make_panel(PANEL_BG, 8)
+	panel.custom_minimum_size = Vector2(900, 0)
+	panel.add_theme_constant_override("margin_left", 22)
+	panel.add_theme_constant_override("margin_right", 22)
+	panel.add_theme_constant_override("margin_top", 18)
+	panel.add_theme_constant_override("margin_bottom", 18)
+	center.add_child(panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	panel.add_child(col)
+	_relic_title = GameTheme.label("选择一枚古遗物", 24, GOLD)
+	_relic_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_relic_title)
+	_relic_sub = GameTheme.label("", 13, CYAN)
+	_relic_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_relic_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_relic_sub)
+	_relic_list = HBoxContainer.new()
+	_relic_list.add_theme_constant_override("separation", 14)
+	_relic_list.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(_relic_list)
+	var foot := GameTheme.label("古遗物在本局内持续生效；再次获得同名古遗物会转化为碎片，碎片跨局保留。", 12, DIM)
+	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(foot)
+	add_child(_relic_overlay)
+	_relic_overlay.visible = false
+
+
+func _build_plan_overlay() -> void:
+	_plan_overlay = Control.new()
+	_plan_overlay.name = "LoadoutOverlay"
+	_plan_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_plan_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.012, 0.022, 0.036, 0.82)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_plan_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_plan_overlay.add_child(center)
+	var panel := GameTheme.make_panel(PANEL_BG, 8)
+	panel.custom_minimum_size = Vector2(980, 560)
+	panel.add_theme_constant_override("margin_left", 22)
+	panel.add_theme_constant_override("margin_right", 22)
+	panel.add_theme_constant_override("margin_top", 16)
+	panel.add_theme_constant_override("margin_bottom", 16)
+	center.add_child(panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	panel.add_child(col)
+	_plan_title = GameTheme.label("选择战技与秘法", 24, GOLD)
+	_plan_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_plan_title)
+	var hint := GameTheme.label("最多携带 2 个战技与 2 个秘法：战技自动施放，秘法自动生效，进入残卷后本局内不可更改。", 12, DIM)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(hint)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 16)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(body)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 6)
+	body.add_child(left)
+	left.add_child(GameTheme.label("战技（自动施放）", 15, GOLD))
+	var sk_scroll := ScrollContainer.new()
+	sk_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sk_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left.add_child(sk_scroll)
+	_plan_skill_box = VBoxContainer.new()
+	_plan_skill_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_plan_skill_box.add_theme_constant_override("separation", 6)
+	sk_scroll.add_child(_plan_skill_box)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 6)
+	body.add_child(right)
+	right.add_child(GameTheme.label("秘法（被动）", 15, CYAN))
+	var ps_scroll := ScrollContainer.new()
+	ps_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ps_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(ps_scroll)
+	_plan_passive_box = VBoxContainer.new()
+	_plan_passive_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_plan_passive_box.add_theme_constant_override("separation", 6)
+	ps_scroll.add_child(_plan_passive_box)
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	foot.add_theme_constant_override("separation", 10)
+	col.add_child(foot)
+	var back := GameTheme.make_button("返回选择英雄", Color("#4a3a4f"), 14, 14)
+	back.name = "PlanCancel"
+	back.pressed.connect(_on_plan_cancel_pressed)
+	foot.add_child(back)
+	_plan_start_btn = GameTheme.make_button("进入残卷", Color("#3d6b52"), 15, 18)
+	_plan_start_btn.name = "PlanStart"
+	_plan_start_btn.pressed.connect(_on_plan_start_pressed)
+	foot.add_child(_plan_start_btn)
+	add_child(_plan_overlay)
+	_plan_overlay.visible = false
 
 
 func _build_leave_overlay() -> void:
@@ -481,7 +618,7 @@ func _build_warehouse_overlay() -> void:
 
 
 func _layout_controls() -> void:
-	for overlay in [_class_overlay, _reward_overlay, _leave_overlay, _result_overlay, _piece_overlay, _bag_overlay, _warehouse_overlay]:
+	for overlay in [_class_overlay, _reward_overlay, _relic_overlay, _plan_overlay, _leave_overlay, _result_overlay, _piece_overlay, _bag_overlay, _warehouse_overlay]:
 		if overlay != null:
 			(overlay as Control).set_anchors_preset(Control.PRESET_FULL_RECT)
 	var sx := size.x - SIDE_W
@@ -518,11 +655,13 @@ func _on_class_pressed(index: int) -> void:
 	if index < 0 or index >= D.CLASSES.size():
 		return
 	var cls: Dictionary = D.CLASSES[index]
-	_start_class(String(cls.get("id", "triangle")))
+	_open_plan_overlay(String(cls.get("id", "triangle")))
 
 
 func _start_class(cid: String) -> void:
 	sim.start_run(cid)
+	if _plan_class_id == cid and not _plan_skills.is_empty():
+		sim.set_loadout(_plan_skills, _plan_passives)
 	_floaters.clear()
 	_flashes.clear()
 	_close_all_overlays()
@@ -536,7 +675,7 @@ func _start_class(cid: String) -> void:
 
 
 func _close_all_overlays() -> void:
-	for overlay in [_reward_overlay, _leave_overlay, _result_overlay, _piece_overlay, _bag_overlay, _warehouse_overlay]:
+	for overlay in [_reward_overlay, _relic_overlay, _plan_overlay, _leave_overlay, _result_overlay, _piece_overlay, _bag_overlay, _warehouse_overlay]:
 		if overlay != null:
 			(overlay as Control).visible = false
 	_chooser_slot = -1
@@ -550,6 +689,112 @@ func _on_restart_pressed() -> void:
 	_show_class_overlay(true)
 	_sync_controls()
 	queue_redraw()
+
+
+func _open_plan_overlay(cid: String) -> void:
+	var cls := D.class_by_id(cid)
+	if cls.is_empty():
+		return
+	_plan_class_id = String(cls.get("id", "triangle"))
+	_plan_skills = D.default_skills_for(_plan_class_id)
+	_plan_passives = D.default_passives_for(_plan_class_id)
+	_plan_skill_btns.clear()
+	_plan_passive_btns.clear()
+	_clear_list(_plan_skill_box)
+	_clear_list(_plan_passive_box)
+	_plan_title.text = "选择战技与秘法 · %s" % String(cls.get("name", ""))
+	for sk in D.skills_of(_plan_class_id):
+		var sid := String(sk.get("id", ""))
+		var btn := GameTheme.make_button("", Color("#31465e"), 13, 10)
+		btn.name = "PlanSkill_" + sid
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.custom_minimum_size = Vector2(0, 70)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.toggle_mode = true
+		btn.button_pressed = _plan_skills.has(sid)
+		btn.text = "%s（冷却 %.1f 秒）\n%s" % [String(sk.get("name", sid)), float(sk.get("cd", 5.0)), String(sk.get("desc", ""))]
+		btn.toggled.connect(_on_plan_skill_toggled.bind(sid))
+		_plan_skill_box.add_child(btn)
+		_plan_skill_btns[sid] = btn
+	for ps in D.passives_of(_plan_class_id):
+		var pid := String(ps.get("id", ""))
+		var btn2 := GameTheme.make_button("", Color("#2f3f4f"), 13, 10)
+		btn2.name = "PlanPassive_" + pid
+		btn2.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn2.custom_minimum_size = Vector2(0, 58)
+		btn2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn2.toggle_mode = true
+		btn2.button_pressed = _plan_passives.has(pid)
+		btn2.text = "%s\n%s" % [String(ps.get("name", pid)), String(ps.get("desc", ""))]
+		btn2.toggled.connect(_on_plan_passive_toggled.bind(pid))
+		_plan_passive_box.add_child(btn2)
+		_plan_passive_btns[pid] = btn2
+	_refresh_plan_buttons()
+	_show_class_overlay(false)
+	_plan_overlay.visible = true
+	_plan_overlay.move_to_front()
+
+
+func _refresh_plan_buttons() -> void:
+	for sid in _plan_skill_btns.keys():
+		var btn: Button = _plan_skill_btns[sid]
+		var on := _plan_skills.has(sid)
+		btn.disabled = (not on) and _plan_skills.size() >= D.MAX_ACTIVE_SKILLS
+		btn.self_modulate = Color(1.0, 0.94, 0.74) if on else Color(0.78, 0.85, 0.93)
+		btn.button_pressed = on
+	for pid in _plan_passive_btns.keys():
+		var btn2: Button = _plan_passive_btns[pid]
+		var on2 := _plan_passives.has(pid)
+		btn2.disabled = (not on2) and _plan_passives.size() >= D.MAX_PASSIVES
+		btn2.self_modulate = Color(0.82, 1.0, 0.94) if on2 else Color(0.78, 0.85, 0.93)
+		btn2.button_pressed = on2
+
+
+func _on_plan_skill_toggled(pressed: bool, sid: String) -> void:
+	if pressed:
+		if not _plan_skills.has(sid):
+			if _plan_skills.size() >= D.MAX_ACTIVE_SKILLS:
+				if _plan_skill_btns.has(sid):
+					(_plan_skill_btns[sid] as Button).set_pressed_no_signal(false)
+				_refresh_plan_buttons()
+				return
+			_plan_skills.append(sid)
+	elif _plan_skills.has(sid):
+		if _plan_skills.size() <= 1:
+			if _plan_skill_btns.has(sid):
+				(_plan_skill_btns[sid] as Button).set_pressed_no_signal(true)
+			return
+		_plan_skills.erase(sid)
+	_refresh_plan_buttons()
+
+
+func _on_plan_passive_toggled(pressed: bool, pid: String) -> void:
+	if pressed:
+		if not _plan_passives.has(pid):
+			if _plan_passives.size() >= D.MAX_PASSIVES:
+				if _plan_passive_btns.has(pid):
+					(_plan_passive_btns[pid] as Button).set_pressed_no_signal(false)
+				_refresh_plan_buttons()
+				return
+			_plan_passives.append(pid)
+	elif _plan_passives.has(pid):
+		_plan_passives.erase(pid)
+	_refresh_plan_buttons()
+
+
+func _on_plan_cancel_pressed() -> void:
+	_plan_overlay.visible = false
+	_show_class_overlay(true)
+
+
+func _on_plan_start_pressed() -> void:
+	if _plan_class_id == "":
+		return
+	_plan_overlay.visible = false
+	_start_class(_plan_class_id)
+
 
 
 func _on_bag_pressed() -> void:
@@ -602,6 +847,75 @@ func _on_reward_choice(index: int) -> void:
 		queue_redraw()
 
 
+func _on_relic_choice(index: int) -> void:
+	if sim.choose_relic(index) == "":
+		return
+	_relic_overlay.visible = false
+	_sync_controls()
+	_last_state = ""
+	_sync_state_ui()
+	queue_redraw()
+
+
+func _show_relic_overlay() -> void:
+	for c in _relic_list.get_children():
+		_relic_list.remove_child(c)
+		c.queue_free()
+	_relic_title.text = "第 %d 波清空！选择一枚古遗物" % int(sim.wave)
+	var names: Array = []
+	for rid in sim.relics:
+		var rel := D.relic_by_id(String(rid))
+		if not rel.is_empty():
+			names.append(String(rel.get("name", rid)))
+	_relic_sub.text = "本局已有：%s ｜ 碎片：%d" % ["、".join(names) if not names.is_empty() else "无", _stored_shards]
+	for i in sim.relic_options.size():
+		_relic_list.add_child(_make_relic_card(i))
+	_relic_overlay.visible = true
+	_relic_overlay.move_to_front()
+
+
+func _make_relic_card(index: int) -> PanelContainer:
+	var rid := String(sim.relic_options[index])
+	var relic := D.relic_by_id(rid)
+	var rinfo := D.relic_rarity_info(relic)
+	var rar_color := Color(String(rinfo.get("color", "c8d2de")))
+	var panel := GameTheme.make_panel(Color(0.06, 0.10, 0.14, 0.96), 6)
+	panel.custom_minimum_size = Vector2(264, 0)
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var edge := StyleBoxFlat.new()
+	edge.bg_color = Color(0.06, 0.10, 0.14, 0.96)
+	edge.border_color = rar_color
+	edge.set_border_width_all(2)
+	edge.set_corner_radius_all(6)
+	edge.content_margin_left = 14
+	edge.content_margin_right = 14
+	edge.content_margin_top = 12
+	edge.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", edge)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	panel.add_child(col)
+	var title := GameTheme.label("[%s] %s" % [String(rinfo.get("name", "普通")), String(relic.get("name", "?"))], 18, rar_color)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(title)
+	col.add_child(GameTheme.label("古遗物", 11, DIM))
+	var desc := GameTheme.label(String(relic.get("desc", "")), 13, TEXT)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size = Vector2(0, 86)
+	col.add_child(desc)
+	var own := sim.has_relic(rid)
+	col.add_child(GameTheme.label("已拥有 · 重复获得转碎片 +%d" % int(relic.get("shard", 10)) if own else "重复获得转碎片 +%d" % int(relic.get("shard", 10)),
+		12, GOLD if own else DIM))
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(spacer)
+	var pick := GameTheme.make_button("选择遗物", Color("#3f6b52"), 14, 14)
+	pick.name = "RelicPick_%d" % index
+	pick.pressed.connect(_on_relic_choice.bind(index))
+	col.add_child(pick)
+	return panel
+
+
 func _process(delta: float) -> void:
 	_sync_state_ui()
 	if String(sim.state) == "playing":
@@ -634,6 +948,9 @@ func _drain_events() -> void:
 				var color := RED if (kind == "enemy" or kind == "base") else (CYAN if bool(ev.get("skill", false)) else GOLD)
 				var txt := "-%d" % int(round(float(ev.get("amount", 1.0))))
 				var fsize := 15 if kind != "enemy" else 16
+				if kind == "erosion":
+					color = Color("#c78cff")
+					fsize = 12
 				if kind == "base":
 					fsize = 15
 				elif kind == "enemy" and bool(ev.get("blocked", false)):
@@ -666,6 +983,21 @@ func _drain_events() -> void:
 					_add_floater(slots[idx] + Vector2(0, -32), "已放置", CYAN, 12)
 			"refine":
 				_add_floater(Vector2(D.HERO_X, D.HERO_Y - 60), "洗练完成", CYAN, 13)
+			"status":
+				var sid := String(ev.get("status", ""))
+				var sinfo: Dictionary = D.STATUSES.get(sid, {})
+				var applied := bool(ev.get("applied", false))
+				var stxt := String(sinfo.get("name", sid)) if applied else "抵抗"
+				var scol := Color(String(sinfo.get("color", "ffffff"))) if applied else DIM
+				_add_floater(Vector2(float(ev.get("x", 0.0)), float(ev.get("y", 0.0))), stxt, scol, 13)
+			"relic":
+				var gained := int(ev.get("shards", 0))
+				if bool(ev.get("duplicate", false)):
+					_stored_shards = store.add_relic_shards(gained)
+					_add_floater(Vector2(D.HERO_X, D.HERO_Y - 62), "重复【%s】 +%d 碎片" % [String(ev.get("name", "")), gained], GOLD, 14)
+					_refresh_warehouse()
+				else:
+					_add_floater(Vector2(D.HERO_X, D.HERO_Y - 62), "获得【%s】" % String(ev.get("name", "")), GOLD, 14)
 			"extracted":
 				_add_floater(Vector2(D.HERO_X, D.HERO_Y - 60), "带出 %d 件装备" % int(ev.get("count", 0)), GOLD, 14)
 
@@ -687,6 +1019,8 @@ func _sync_state_ui() -> void:
 		match st:
 			"reward":
 				_show_reward_overlay()
+			"relic_reward":
+				_show_relic_overlay()
 			"leave_choice":
 				_show_leave_overlay()
 			"victory", "extracted", "defeat":
@@ -768,6 +1102,8 @@ func _make_item_card(item: Dictionary, index: int) -> PanelContainer:
 func _show_leave_overlay() -> void:
 	if _reward_overlay != null:
 		_reward_overlay.visible = false
+	if _relic_overlay != null:
+		_relic_overlay.visible = false
 	var count: int = sim._run_items().size()
 	_leave_title.text = "第 %d 波清空！继续还是离开？" % int(sim.wave)
 	_leave_info.text = "当前本局共有 %d 件装备（已装备 + 背包）。离开后全部存入仓库；继续则进入第 %d 波。" % [
@@ -800,6 +1136,8 @@ func _show_result_overlay() -> void:
 			int(sim.lost_items.size())]
 	if _leave_overlay != null:
 		_leave_overlay.visible = false
+	if _relic_overlay != null:
+		_relic_overlay.visible = false
 	_result_overlay.visible = true
 	_result_overlay.move_to_front()
 
@@ -876,8 +1214,8 @@ func _rebuild_bag() -> void:
 		return
 	_clear_list(_bag_equip_list)
 	_clear_list(_bag_backpack_list)
-	_bag_resource_lbl.text = "免费洗练次数：%d（每清一波 +%d） · 背包 %d 件 · 本局装备合计 %d 件" % [
-		int(sim.free_refines), D.FREE_REFINES_PER_WAVE, sim.backpack.size(), sim._run_items().size()]
+	_bag_resource_lbl.text = "免费洗练次数：%d（每清一波 +%d） · 背包 %d 件 · 本局装备合计 %d 件 · 遗物碎片 %d" % [
+		int(sim.free_refines), D.FREE_REFINES_PER_WAVE, sim.backpack.size(), sim._run_items().size(), _stored_shards]
 	if String(sim.class_id) == "":
 		_bag_equip_list.add_child(GameTheme.label("尚未选择英雄。", 13, DIM))
 	else:
@@ -900,7 +1238,7 @@ func _refresh_warehouse() -> void:
 	if _warehouse_list == null:
 		return
 	_clear_list(_warehouse_list)
-	_warehouse_info.text = "仓库中共有 %d 件装备（跨局保留）。" % _warehouse_items.size()
+	_warehouse_info.text = "仓库中共有 %d 件装备（跨局保留） · 古遗物碎片：%d" % [_warehouse_items.size(), _stored_shards]
 	if _warehouse_items.is_empty():
 		_warehouse_list.add_child(GameTheme.label("仓库里还没有装备。通关或主动离开残卷时带出的装备会自动存进来。", 13, DIM))
 	else:
@@ -1123,6 +1461,16 @@ func _draw_board() -> void:
 		var by := pos.y - radius - 11.0
 		draw_rect(Rect2(pos.x - bw * 0.5, by, bw, 4.0), Color(0.05, 0.06, 0.08, 0.9), true)
 		draw_rect(Rect2(pos.x - bw * 0.5, by, bw * ratio, 4.0), Color("#e05656"), true)
+		var tags: Array = e.get("statuses", [])
+		var tag_y := pos.y + radius + 14.0
+		for ti in tags.size():
+			var stag := String((tags[ti] as Dictionary).get("id", ""))
+			var tinfo: Dictionary = D.STATUSES.get(stag, {})
+			if tinfo.is_empty():
+				continue
+			var tcol := Color(String(tinfo.get("color", "ffffff")))
+			draw_string(_font, Vector2(pos.x - 14.0 + ti * 14.0, tag_y), String(tinfo.get("short", "?")),
+				HORIZONTAL_ALIGNMENT_LEFT, 16.0, 11, tcol)
 
 	# 英雄。
 	if not sim.hero_class.is_empty():
@@ -1138,13 +1486,31 @@ func _draw_board() -> void:
 		if float(sim.shield) > 0.0:
 			var sratio := clampf(float(sim.shield) / maxf(1.0, float(sim.max_hp)), 0.0, 1.0)
 			draw_rect(Rect2(hero_screen.x - hbw * 0.5, hby + 7.0, hbw * sratio, 3.0), Color("#8fd3e8"), true)
-		var skill_left := float(sim.skill_cd)
-		var skill_txt := "技能就绪" if skill_left <= 0.01 else "技能 %.1fs" % skill_left
-		draw_string(_font, Vector2(hero_screen.x - 34.0, hby - 8.0), skill_txt, HORIZONTAL_ALIGNMENT_LEFT, 110.0, 12,
-			CYAN if skill_left <= 0.01 else Color(0.62, 0.74, 0.84, 0.8))
+		var ready_count := 0
+		var min_left := 999.0
+		for i in sim.active_skills.size():
+			var left_cd := float(sim.skill_cds[i]) if i < sim.skill_cds.size() else 0.0
+			if left_cd <= 0.01:
+				ready_count += 1
+			else:
+				min_left = minf(min_left, left_cd)
+		var skill_txt := "战技就绪×%d" % ready_count if ready_count > 0 else "战技 %.1fs" % min_left
+		draw_string(_font, Vector2(hero_screen.x - 42.0, hby - 8.0), skill_txt, HORIZONTAL_ALIGNMENT_LEFT, 120.0, 12,
+			CYAN if ready_count > 0 else Color(0.62, 0.74, 0.84, 0.8))
 		var hero_label := "%s · 阻挡%d" % [String(sim.hero_class.get("short", "")), int(sim.stats().get("block", 1))]
 		draw_string(_font, Vector2(hero_screen.x - 42.0, hero_screen.y + hr + 16.0), hero_label,
 			HORIZONTAL_ALIGNMENT_LEFT, 120.0, 12, hcol.lightened(0.35))
+		if not sim.hero_statuses.is_empty():
+			var htags: Array = sim.hero_statuses
+			for hi in htags.size():
+				var hid := String((htags[hi] as Dictionary).get("id", ""))
+				var hinfo: Dictionary = D.STATUSES.get(hid, {})
+				if hinfo.is_empty():
+					continue
+				var hcol2 := Color(String(hinfo.get("color", "ffffff")))
+				draw_string(_font, Vector2(hero_screen.x - 44.0 + hi * 46.0, hero_screen.y + hr + 30.0),
+					"%s %.1f" % [String(hinfo.get("short", "?")), float((htags[hi] as Dictionary).get("time", 0.0))],
+					HORIZONTAL_ALIGNMENT_LEFT, 46.0, 10, hcol2)
 
 	# 基地：未被阻挡的小怪会绕过英雄攻击它。
 	if float(sim.base_max_hp) > 0.0:
@@ -1237,54 +1603,69 @@ func _draw_sidebar() -> void:
 	draw_string(_font, Vector2(x, y), "属性", HORIZONTAL_ALIGNMENT_LEFT, w, 12, GOLD)
 	y += 7.0
 	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.62, 0.74, 0.84, 0.18), 1.0)
-	y += 17.0
+	y += 16.0
 	var defense := float(st.get("def", 0.0))
 	var dr := defense / (defense + 100.0) * 100.0
 	_draw_kv(x, y, w, "攻击力", "%d" % int(round(float(st.get("atk", 0.0)))), TEXT)
-	y += 18.0
+	y += 17.0
 	_draw_kv(x, y, w, "攻速", "%.2f 秒 · +%.1f%%" % [float(st.get("atk_interval", 1.0)), float(st.get("atkspd_pct", 0.0))], Color("#b8c8da"))
-	y += 18.0
+	y += 17.0
 	_draw_kv(x, y, w, "防御", "%d（减伤 %.1f%%）" % [int(round(defense)), dr], TEXT)
-	y += 18.0
+	y += 17.0
 	_draw_kv(x, y, w, "生命", "%d / %d" % [int(round(float(sim.hp))), int(round(float(sim.max_hp)))], TEXT)
-	y += 18.0
+	y += 17.0
 	_draw_kv(x, y, w, "自回血", "%.1f / 秒" % float(st.get("regen", 0.0)), TEXT)
-	y += 18.0
-	_draw_kv(x, y, w, "技能冷却", "%.2f 秒（%s）" % [float(st.get("skill_cd", 5.0)), String(cls.get("skill_name", ""))], TEXT)
-	y += 18.0
-	_draw_kv(x, y, w, "阻挡值", "%d" % int(st.get("block", 1)), Color("#e0b45a"))
-	y += 18.0
+	y += 17.0
+	_draw_kv(x, y, w, "阻挡值", "%d" % int(st.get("block", 1)) + "   兵/马 %d/%d" % [int(st.get("soldiers", 0)), int(st.get("horses", 0))], Color("#e0b45a"))
+	y += 17.0
 	_draw_kv(x, y, w, "会心", "率 %.1f%% / 伤 %.0f%%" % [float(st.get("crit_rate", 0.0)), float(st.get("crit_dmg", 150.0))], Color("#ffe08a"))
-	y += 18.0
+	y += 17.0
 	_draw_kv(x, y, w, "格挡", "率 %.1f%% / 减 %.0f%%" % [float(st.get("block_rate", 0.0)), float(st.get("block_resist", 0.0))], Color("#9fd8ff"))
-	y += 18.0
+	y += 17.0
 	_draw_kv(x, y, w, "精准", "%.1f%%" % float(st.get("accuracy", 0.0)), Color("#b8f0e0"))
-	y += 18.0
+	y += 17.0
+	_draw_kv(x, y, w, "效果", "命中 %.0f%% / 抵抗 %.0f%%" % [float(st.get("effect_hit", 0.0)), float(st.get("effect_resist", 0.0))], Color("#f0b8e0"))
+	y += 17.0
 	_draw_kv(x, y, w, "精通", "物 %d / 元 %d" % [int(round(float(st.get("phys_mastery", 0.0)))), int(round(float(st.get("elem_mastery", 0.0))))], Color("#ffcf9e"))
-	y += 18.0
+	y += 17.0
 	_draw_kv(x, y, w, "抵抗", "物 %d / 元 %d" % [int(round(float(st.get("phys_resist", 0.0)))), int(round(float(st.get("elem_resist", 0.0))))], Color("#c7b4ff"))
-	y += 18.0
-	_draw_kv(x, y, w, "兵/马", "兵×%d +%d%% · 马×%d +%d%%" % [
-		int(st.get("soldiers", 0)), int(round(D.SOLDIER_BUFF_DMG * 100.0 * int(st.get("soldiers", 0)))),
-		int(st.get("horses", 0)), int(round(D.HORSE_BUFF_HASTE * int(st.get("horses", 0))))], CYAN)
-	y += 21.0
+	y += 17.0
 	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.62, 0.74, 0.84, 0.18), 1.0)
-	y += 16.0
-	draw_string(_font, Vector2(x, y), "技能：%s" % String(cls.get("skill_name", "")), HORIZONTAL_ALIGNMENT_LEFT, w, 12, GOLD)
-	y += 14.0
-	y = _draw_wrapped(String(cls.get("skill_desc", "")), x, y, w, 10, DIM, 13.0)
-	y += 3.0
-	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.62, 0.74, 0.84, 0.18), 1.0)
+	y += 13.0
+	draw_string(_font, Vector2(x, y), "战技（自动施放）", HORIZONTAL_ALIGNMENT_LEFT, w, 12, GOLD)
 	y += 15.0
+	for i in sim.active_skills.size():
+		var sk := D.skill_by_id(String(sim.class_id), String(sim.active_skills[i]))
+		if sk.is_empty():
+			continue
+		var left_cd := float(sim.skill_cds[i]) if i < sim.skill_cds.size() else 0.0
+		var cd_txt := "就绪" if left_cd <= 0.01 else "%.1fs" % left_cd
+		_draw_kv(x, y, w, "· " + String(sk.get("name", "")), cd_txt, CYAN if left_cd <= 0.01 else Color(0.62, 0.74, 0.84, 0.85))
+		y += 15.0
+	if sim.active_passives.is_empty():
+		draw_string(_font, Vector2(x, y), "· 无秘法", HORIZONTAL_ALIGNMENT_LEFT, w, 10, DIM)
+		y += 13.0
+	else:
+		draw_string(_font, Vector2(x, y), "秘法（被动）", HORIZONTAL_ALIGNMENT_LEFT, w, 12, CYAN)
+		y += 14.0
+		for pid in sim.active_passives:
+			var ps := D.passive_by_id(String(sim.class_id), String(pid))
+			if ps.is_empty():
+				continue
+			y = _draw_wrapped("· %s：%s" % [String(ps.get("name", "")), String(ps.get("desc", ""))],
+				x, y, w, 10, Color("#b8c8da"), 12.0)
+		y += 3.0
+	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.62, 0.74, 0.84, 0.18), 1.0)
+	y += 13.0
 	draw_string(_font, Vector2(x, y), "装备（5 槽 · 详情看背包）", HORIZONTAL_ALIGNMENT_LEFT, w, 12, GOLD)
-	y += 15.0
+	y += 14.0
 	var short_slot := {"weapon": "主", "offhand": "副", "armor": "防", "helmet": "头", "boots": "鞋"}
 	var equip_w := (w - 8.0) * 0.5
 	for i in D.EQUIP_SLOTS.size():
 		var slot := String(D.EQUIP_SLOTS[i])
 		var item: Dictionary = sim.equipment.get(slot, {})
 		var cx := x + float(i % 2) * (equip_w + 8.0)
-		var cy := y + float(i / 2) * 15.0
+		var cy := y + float(i / 2) * 14.0
 		var prefix := String(short_slot.get(slot, slot))
 		if item.is_empty():
 			draw_string(_font, Vector2(cx, cy), "%s：空" % prefix, HORIZONTAL_ALIGNMENT_LEFT, equip_w, 10, DIM)
@@ -1294,8 +1675,8 @@ func _draw_sidebar() -> void:
 				HORIZONTAL_ALIGNMENT_LEFT, equip_w, 10, color)
 	var bottom_y := size.y - 50.0
 	draw_line(Vector2(x, bottom_y - 12.0), Vector2(x + w, bottom_y - 12.0), Color(0.62, 0.74, 0.84, 0.18), 1.0)
-	draw_string(_font, Vector2(x, bottom_y), "棋子 %d · 洗练 %d · 背包 %d 件" % [
-		int(sim.piece_tokens), int(sim.free_refines), sim.backpack.size()], HORIZONTAL_ALIGNMENT_LEFT, w, 11, CYAN)
+	draw_string(_font, Vector2(x, bottom_y), "棋子 %d · 洗练 %d · 背包 %d 件 · 碎片 %d" % [
+		int(sim.piece_tokens), int(sim.free_refines), sim.backpack.size(), _stored_shards], HORIZONTAL_ALIGNMENT_LEFT, w, 11, CYAN)
 	draw_string(_font, Vector2(x, bottom_y + 16.0), "击破 %d · 总伤害 %d · 1 码 = 1 像素" % [
 		int(sim.total_kills), int(round(sim.total_damage))], HORIZONTAL_ALIGNMENT_LEFT, w, 10, Color(0.5, 0.58, 0.66, 0.9))
 
@@ -1391,8 +1772,31 @@ func debug_to_leave() -> void:
 	debug_start("triangle", true, true)
 	if String(sim.state) == "reward":
 		sim.choose_reward(0)
+	if String(sim.state) == "relic_reward":
+		sim.choose_relic(0)
 	if _reward_overlay != null:
 		_reward_overlay.visible = false
 	_last_state = ""
 	_sync_state_ui()
+	queue_redraw()
+
+
+func debug_to_relic() -> void:
+	debug_start("triangle", true, true)
+	if String(sim.state) == "reward":
+		sim.choose_reward(0)
+	if _reward_overlay != null:
+		_reward_overlay.visible = false
+	_last_state = ""
+	_sync_state_ui()
+	queue_redraw()
+
+
+func debug_open_plan(cid: String = "triangle") -> void:
+	_open_plan_overlay(cid)
+
+
+func debug_seed_shards(amount: int = 60) -> void:
+	_stored_shards = store.add_relic_shards(amount)
+	_refresh_warehouse()
 	queue_redraw()

@@ -57,6 +57,7 @@ const CLASSES := [
 		"color": "e07b2f", "hp": 140.0, "atk": 16.0, "atk_interval": 0.85, "attack_range": 130.0,
 		"def": 2.0, "damage_type": "physical", "block": 2,
 		"crit_rate": 6.0, "crit_dmg": 150.0, "block_rate": 5.0, "block_resist": 30.0, "accuracy": 5.0,
+		"effect_hit": 5.0, "effect_resist": 5.0,
 		"phys_mastery": 60.0, "elem_mastery": 0.0, "phys_resist": 10.0, "elem_resist": 5.0,
 		"skill_name": "回旋斩", "skill_cd": 5.5, "skill_dmg": 1.9, "skill_radius": 125.0,
 		"skill_desc": "横扫 125 码内的全部敌人，造成 190% 攻击伤害。",
@@ -65,6 +66,7 @@ const CLASSES := [
 		"color": "5b9bd5", "hp": 230.0, "atk": 11.0, "atk_interval": 1.05, "attack_range": 110.0,
 		"def": 10.0, "damage_type": "physical", "block": 3,
 		"crit_rate": 3.0, "crit_dmg": 150.0, "block_rate": 15.0, "block_resist": 40.0, "accuracy": 3.0,
+		"effect_hit": 5.0, "effect_resist": 15.0,
 		"phys_mastery": 40.0, "elem_mastery": 0.0, "phys_resist": 20.0, "elem_resist": 10.0,
 		"skill_name": "盾击", "skill_cd": 7.0, "skill_dmg": 1.5, "skill_radius": 115.0,
 		"skill_desc": "震荡 115 码内的敌人，造成 150% 伤害并获得 35 点护盾。",
@@ -73,6 +75,7 @@ const CLASSES := [
 		"color": "b07cff", "hp": 115.0, "atk": 12.0, "atk_interval": 1.15, "attack_range": 190.0,
 		"def": 1.0, "damage_type": "elemental", "block": 1,
 		"crit_rate": 8.0, "crit_dmg": 160.0, "block_rate": 3.0, "block_resist": 20.0, "accuracy": 5.0,
+		"effect_hit": 15.0, "effect_resist": 5.0,
 		"phys_mastery": 0.0, "elem_mastery": 70.0, "phys_resist": 5.0, "elem_resist": 15.0,
 		"skill_name": "陨火", "skill_cd": 5.0, "skill_dmg": 2.0, "skill_radius": 165.0,
 		"skill_desc": "在 165 码范围降下陨火，造成 200% 攻击伤害。",
@@ -81,6 +84,7 @@ const CLASSES := [
 		"color": "5fc9b8", "hp": 120.0, "atk": 13.0, "atk_interval": 0.62, "attack_range": 220.0,
 		"def": 1.0, "damage_type": "physical", "block": 1,
 		"crit_rate": 10.0, "crit_dmg": 160.0, "block_rate": 2.0, "block_resist": 20.0, "accuracy": 15.0,
+		"effect_hit": 10.0, "effect_resist": 5.0,
 		"phys_mastery": 70.0, "elem_mastery": 0.0, "phys_resist": 5.0, "elem_resist": 5.0,
 		"skill_name": "穿云箭", "skill_cd": 5.0, "skill_dmg": 2.4, "skill_radius": 180.0,
 		"skill_desc": "连射 180 码内最多 3 名敌人，每箭造成 240% 攻击伤害。",
@@ -123,6 +127,7 @@ const MAIN_RANGES := {
 const STATS := [
 	"atk", "def", "hp", "atkspd_pct", "regen",
 	"crit_rate", "crit_dmg", "block_rate", "block_resist", "accuracy",
+	"effect_hit", "effect_resist",
 	"phys_mastery", "elem_mastery", "phys_resist", "elem_resist",
 ]
 const STAT_LABEL := {
@@ -130,14 +135,16 @@ const STAT_LABEL := {
 	"atkspd_pct": "攻击速度", "regen": "自回血",
 	"crit_rate": "会心率", "crit_dmg": "会心伤害",
 	"block_rate": "格挡率", "block_resist": "格挡伤害抵抗", "accuracy": "精准",
+	"effect_hit": "效果命中", "effect_resist": "效果抵抗",
 	"phys_mastery": "物理精通", "elem_mastery": "元素精通",
 	"phys_resist": "物理抵抗", "elem_resist": "元素抵抗",
 }
-const PCT_STATS := ["atkspd_pct", "regen", "crit_rate", "crit_dmg", "block_rate", "block_resist", "accuracy"]
+const PCT_STATS := ["atkspd_pct", "regen", "crit_rate", "crit_dmg", "block_rate", "block_resist", "accuracy", "effect_hit", "effect_resist"]
 const POINT_STATS := ["phys_mastery", "elem_mastery", "phys_resist", "elem_resist"]
 const AFFIX_WEIGHTS := {
 	"atk": 4.75, "def": 4.75, "hp": 4.75, "atkspd_pct": 4.75, "regen": 4.75,
 	"crit_rate": 4.75, "crit_dmg": 4.75, "block_rate": 4.75, "block_resist": 4.75, "accuracy": 4.75,
+	"effect_hit": 4.75, "effect_resist": 4.75,
 	"phys_mastery": 4.75, "elem_mastery": 4.75, "phys_resist": 4.75, "elem_resist": 4.75,
 }
 ## 副词条/子词条数值范围：按品质 白/蓝/紫/橙。
@@ -153,6 +160,8 @@ const AFFIX_RANGES := {
 	"block_rate": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
 	"block_resist": [[8.0, 12.0], [12.0, 17.0], [17.0, 23.0], [23.0, 30.0]],
 	"accuracy": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
+	"effect_hit": [[4.0, 6.0], [6.0, 9.0], [9.0, 13.0], [13.0, 18.0]],
+	"effect_resist": [[4.0, 6.0], [6.0, 9.0], [9.0, 13.0], [13.0, 18.0]],
 	"phys_mastery": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
 	"elem_mastery": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
 	"phys_resist": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
@@ -187,6 +196,154 @@ const UNIVERSAL_NAMES := {
 }
 
 const ENEMY_COLORS := ["b04534", "8a3b4f", "a06bb0", "3d6cb0"]
+
+## 技能方案：每个职业 3 个战技（主动自动施放）+ 4 个秘法（被动），战前/战中最多各带 2 个。
+const MAX_ACTIVE_SKILLS := 2
+const MAX_PASSIVES := 2
+const SHIELD_CAP := 120.0
+
+## 异常状态：破甲（受伤提高）、眩晕（无法行动）、侵蚀（持续伤害）。
+const STATUSES := {
+	"armor_break": {"name": "破甲", "short": "破", "color": "ff9e5e",
+		"desc": "受到的伤害提高 25%（持续期间刷新时长）"},
+	"stun": {"name": "眩晕", "short": "晕", "color": "ffe36e",
+		"desc": "无法移动、普通攻击和施放战技"},
+	"erosion": {"name": "侵蚀", "short": "蚀", "color": "c78cff",
+		"desc": "每秒受到持续伤害，可被效果抵抗抵消"},
+}
+const ARMOR_BREAK_TAKEN := 1.25
+
+## 战技：技能 id 在职业内唯一；effect 中的 chance 为效果命中判定前的基础概率。
+const SKILLS_BY_CLASS := {
+	"triangle": [
+		{"id": "whirl", "name": "回旋斩", "cd": 5.5, "dmg": 1.9, "radius": 125.0, "max_targets": 0, "shield": 0.0,
+			"effect": {"status": "armor_break", "chance": 0.75, "duration": 4.0},
+			"desc": "横扫 125 码内全部敌人，造成 190% 攻击伤害并尝试破甲 4 秒。"},
+		{"id": "quake", "name": "裂地重斩", "cd": 8.0, "dmg": 2.6, "radius": 110.0, "max_targets": 0, "shield": 0.0,
+			"effect": {"status": "stun", "chance": 0.55, "duration": 1.6},
+			"desc": "重斩 110 码内敌人，造成 260% 攻击伤害，并尝试眩晕 1.6 秒。"},
+		{"id": "bladestorm", "name": "旋风连斩", "cd": 6.5, "dmg": 1.15, "radius": 140.0, "max_targets": 3, "shield": 0.0,
+			"effect": {"status": "armor_break", "chance": 0.5, "duration": 3.5},
+			"desc": "斩击 140 码内最多 3 名敌人，各受 115% 攻击伤害并尝试破甲 3.5 秒。"},
+	],
+	"square": [
+		{"id": "shield_bash", "name": "盾击", "cd": 7.0, "dmg": 1.5, "radius": 115.0, "max_targets": 0, "shield": 35.0,
+			"effect": {"status": "stun", "chance": 0.6, "duration": 1.5},
+			"desc": "震荡 115 码内敌人，造成 150% 攻击伤害，获得 35 点护盾并尝试眩晕 1.5 秒。"},
+		{"id": "shield_wall", "name": "盾墙冲撞", "cd": 9.0, "dmg": 1.2, "radius": 130.0, "max_targets": 0, "shield": 25.0,
+			"effect": {"status": "armor_break", "chance": 0.8, "duration": 4.0},
+			"desc": "冲撞 130 码内敌人，造成 120% 攻击伤害，获得 25 点护盾并尝试破甲 4 秒。"},
+		{"id": "holy_burst", "name": "圣盾爆裂", "cd": 8.0, "dmg": 2.0, "radius": 120.0, "max_targets": 0, "shield": 20.0,
+			"effect": {"status": "stun", "chance": 0.45, "duration": 1.3},
+			"desc": "引爆圣盾，对 120 码内敌人造成 200% 攻击伤害，获得 20 点护盾并尝试眩晕 1.3 秒。"},
+	],
+	"circle": [
+		{"id": "meteor", "name": "陨火", "cd": 5.0, "dmg": 2.0, "radius": 165.0, "max_targets": 0, "shield": 0.0,
+			"effect": {"status": "erosion", "chance": 0.8, "duration": 4.0, "value": 0.45},
+			"desc": "在 165 码范围降下陨火，造成 200% 攻击伤害并尝试施加侵蚀 4 秒。"},
+		{"id": "frost_nova", "name": "冰霜新星", "cd": 7.5, "dmg": 1.4, "radius": 150.0, "max_targets": 0, "shield": 0.0,
+			"effect": {"status": "stun", "chance": 0.6, "duration": 1.5},
+			"desc": "冻结 150 码内敌人，造成 140% 攻击伤害并尝试眩晕 1.5 秒。"},
+		{"id": "arcane_barrage", "name": "奥术弹幕", "cd": 6.0, "dmg": 1.2, "radius": 190.0, "max_targets": 4, "shield": 0.0,
+			"effect": {"status": "armor_break", "chance": 0.5, "duration": 3.5},
+			"desc": "弹幕攻击 190 码内最多 4 名敌人，各受 120% 攻击伤害并尝试破甲 3.5 秒。"},
+	],
+	"diamond": [
+		{"id": "pierce", "name": "穿云箭", "cd": 5.0, "dmg": 2.4, "radius": 180.0, "max_targets": 3, "shield": 0.0,
+			"effect": {"status": "armor_break", "chance": 0.6, "duration": 4.0},
+			"desc": "连射 180 码内最多 3 名敌人，每箭造成 240% 攻击伤害并尝试破甲 4 秒。"},
+		{"id": "shock_arrow", "name": "震荡箭", "cd": 7.5, "dmg": 1.8, "radius": 200.0, "max_targets": 1, "shield": 0.0,
+			"effect": {"status": "stun", "chance": 0.65, "duration": 1.6},
+			"desc": "射击 200 码内最近的一名敌人，造成 180% 攻击伤害并尝试眩晕 1.6 秒。"},
+		{"id": "arrow_rain", "name": "箭雨", "cd": 6.5, "dmg": 1.1, "radius": 170.0, "max_targets": 5, "shield": 0.0,
+			"effect": {"status": "erosion", "chance": 0.5, "duration": 4.0, "value": 0.35},
+			"desc": "箭雨覆盖 170 码内最多 5 名敌人，各受 110% 攻击伤害并尝试侵蚀 4 秒。"},
+	],
+}
+
+## 秘法：被动效果；effects 中 type 与 roguelike_sim.gd _collect_mods 对应。
+const PASSIVES_BY_CLASS := {
+	"triangle": [
+		{"id": "bloodlust", "name": "嗜战", "desc": "攻击力 +8%。",
+			"effects": [{"type": "atk_pct", "value": 8.0}]},
+		{"id": "keen_edge", "name": "锋刃", "desc": "会心伤害 +25%。",
+			"effects": [{"type": "crit_dmg_add", "value": 25.0}]},
+		{"id": "battle_trance", "name": "战意", "desc": "战技伤害 +15%。",
+			"effects": [{"type": "skill_dmg_pct", "value": 15.0}]},
+		{"id": "tough", "name": "坚韧", "desc": "防御 +12%。",
+			"effects": [{"type": "def_pct", "value": 12.0}]},
+	],
+	"square": [
+		{"id": "bulwark", "name": "壁垒", "desc": "防御 +15%。",
+			"effects": [{"type": "def_pct", "value": 15.0}]},
+		{"id": "retribution", "name": "反击", "desc": "格挡率 +8%。",
+			"effects": [{"type": "block_rate_add", "value": 8.0}]},
+		{"id": "last_guard", "name": "守护", "desc": "生命上限 +12%。",
+			"effects": [{"type": "hp_pct", "value": 12.0}]},
+		{"id": "shield_mastery", "name": "盾术", "desc": "护盾获取 +25%，每波开始获得 10 点护盾。",
+			"effects": [{"type": "shield_gain_pct", "value": 25.0}, {"type": "wave_shield", "value": 10.0}]},
+	],
+	"circle": [
+		{"id": "arcane", "name": "奥术", "desc": "元素精通 +40。",
+			"effects": [{"type": "mastery_add", "stat": "elem_mastery", "value": 40.0}]},
+		{"id": "frostbite", "name": "霜寒", "desc": "效果命中 +15%。",
+			"effects": [{"type": "effect_hit_add", "value": 15.0}]},
+		{"id": "mana_surge", "name": "法力涌动", "desc": "战技冷却 -10%。",
+			"effects": [{"type": "skill_haste", "value": 10.0}]},
+		{"id": "fire_heart", "name": "炎心", "desc": "战技伤害 +18%。",
+			"effects": [{"type": "skill_dmg_pct", "value": 18.0}]},
+	],
+	"diamond": [
+		{"id": "precision_shot", "name": "精准射击", "desc": "精准 +10%。",
+			"effects": [{"type": "accuracy_add", "value": 10.0}]},
+		{"id": "rapid", "name": "连射", "desc": "攻击速度 +10%。",
+			"effects": [{"type": "atkspd_pct", "value": 10.0}]},
+		{"id": "weakspot", "name": "弱点", "desc": "会心伤害 +20%。",
+			"effects": [{"type": "crit_dmg_add", "value": 20.0}]},
+		{"id": "venom", "name": "淬毒", "desc": "效果命中 +15%。",
+			"effects": [{"type": "effect_hit_add", "value": 15.0}]},
+	],
+}
+
+## 局内古遗物：每清一波可在三选一里拿一个；当局再次拿到同名遗物会转为碎片。
+const RELIC_RARITY := [
+	{"name": "普通", "color": "c8d2de"},
+	{"name": "稀有", "color": "5aa9ff"},
+	{"name": "史诗", "color": "b78cff"},
+]
+const RELICS := [
+	{"id": "war_banner", "name": "战旗", "rarity": 0, "shard": 10,
+		"desc": "攻击力 +12%。", "effect": {"type": "atk_pct", "value": 12.0}},
+	{"id": "swift_feather", "name": "疾风羽", "rarity": 0, "shard": 10,
+		"desc": "攻击速度 +12%。", "effect": {"type": "atkspd_pct", "value": 12.0}},
+	{"id": "iron_heart", "name": "铁心", "rarity": 0, "shard": 10,
+		"desc": "防御 +15%。", "effect": {"type": "def_pct", "value": 15.0}},
+	{"id": "giant_blood", "name": "巨人血", "rarity": 0, "shard": 10,
+		"desc": "生命上限 +20%。", "effect": {"type": "hp_pct", "value": 20.0}},
+	{"id": "spring_tear", "name": "泉泪", "rarity": 0, "shard": 10,
+		"desc": "自回血 +0.8/秒。", "effect": {"type": "regen_add", "value": 0.8}},
+	{"id": "crit_eye", "name": "会心之眼", "rarity": 1, "shard": 20,
+		"desc": "会心率 +8%。", "effect": {"type": "crit_rate_add", "value": 8.0}},
+	{"id": "heavy_strike", "name": "重击符", "rarity": 1, "shard": 20,
+		"desc": "会心伤害 +25%。", "effect": {"type": "crit_dmg_add", "value": 25.0}},
+	{"id": "wave_ward", "name": "守护符", "rarity": 1, "shard": 20,
+		"desc": "每波开始时获得 20 点护盾。", "effect": {"type": "wave_shield", "value": 20.0}},
+	{"id": "echo_stone", "name": "回响石", "rarity": 1, "shard": 20,
+		"desc": "全体战技冷却缩短 15%。", "effect": {"type": "skill_haste", "value": 15.0}},
+	{"id": "soldier_flag", "name": "兵势旗", "rarity": 1, "shard": 20,
+		"desc": "每枚小兵棋子的增伤额外 +5%。", "effect": {"type": "soldier_bonus_pct", "value": 5.0}},
+	{"id": "horseshoe", "name": "马蹄铁", "rarity": 1, "shard": 20,
+		"desc": "每枚马棋子的技能急速额外 +5%。", "effect": {"type": "horse_bonus_pct", "value": 5.0}},
+	{"id": "venom_core", "name": "玄毒珠", "rarity": 2, "shard": 40,
+		"desc": "效果命中 +20%。", "effect": {"type": "effect_hit_add", "value": 20.0}},
+	{"id": "calm_jade", "name": "静心玉", "rarity": 2, "shard": 40,
+		"desc": "效果抵抗 +20%。", "effect": {"type": "effect_resist_add", "value": 20.0}},
+	{"id": "blood_edge", "name": "血刃", "rarity": 2, "shard": 40,
+		"desc": "对处于破甲或侵蚀的敌人伤害 +15%。", "effect": {"type": "afflicted_dmg_pct", "value": 15.0}},
+	{"id": "arcane_core", "name": "奥术核", "rarity": 2, "shard": 40,
+		"desc": "战技伤害 +20%。", "effect": {"type": "skill_dmg_pct", "value": 20.0}},
+]
+
 
 
 static func class_by_id(class_id: String) -> Dictionary:
@@ -374,3 +531,55 @@ static func item_lines(item: Dictionary) -> Array:
 	for s in item.get("subs", []):
 		out.append("子｜" + stat_value_text(String(s.get("stat", "")), float(s.get("value", 0.0))))
 	return out
+
+
+static func skills_of(class_id: String) -> Array:
+	return SKILLS_BY_CLASS.get(class_id, SKILLS_BY_CLASS["triangle"])
+
+
+static func passives_of(class_id: String) -> Array:
+	return PASSIVES_BY_CLASS.get(class_id, PASSIVES_BY_CLASS["triangle"])
+
+
+static func default_skills_for(class_id: String) -> Array:
+	var out: Array = []
+	for sk in skills_of(class_id):
+		out.append(String(sk.get("id", "")))
+		if out.size() >= MAX_ACTIVE_SKILLS:
+			break
+	return out
+
+
+static func default_passives_for(class_id: String) -> Array:
+	var out: Array = []
+	for ps in passives_of(class_id):
+		out.append(String(ps.get("id", "")))
+		if out.size() >= MAX_PASSIVES:
+			break
+	return out
+
+
+static func skill_by_id(class_id: String, skill_id: String) -> Dictionary:
+	for sk in skills_of(class_id):
+		if String(sk.get("id", "")) == skill_id:
+			return sk
+	return {}
+
+
+static func passive_by_id(class_id: String, passive_id: String) -> Dictionary:
+	for ps in passives_of(class_id):
+		if String(ps.get("id", "")) == passive_id:
+			return ps
+	return {}
+
+
+static func relic_by_id(relic_id: String) -> Dictionary:
+	for r in RELICS:
+		if String(r.get("id", "")) == relic_id:
+			return r
+	return {}
+
+
+static func relic_rarity_info(relic: Dictionary) -> Dictionary:
+	var idx := clampi(int(relic.get("rarity", 0)), 0, RELIC_RARITY.size() - 1)
+	return RELIC_RARITY[idx]

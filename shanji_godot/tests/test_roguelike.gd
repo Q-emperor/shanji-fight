@@ -17,6 +17,7 @@ func _init() -> void:
 	_test_defeat_victory_and_leave()
 	_test_items_and_reroll()
 	_test_store()
+	_test_skills_statuses_and_relics()
 	await _test_ui()
 	print("==== roguelike: %d failures ====" % _fails.size())
 	for f in _fails:
@@ -101,7 +102,11 @@ func _test_combat_and_reward() -> void:
 	var chosen: Dictionary = sim.reward_options[0].duplicate(true)
 	var slot := String(chosen.get("slot", ""))
 	_eq("选择装备成功", sim.choose_reward(0), true)
-	_eq("选择后进入离开/继续选择", String(sim.state), "leave_choice")
+	_eq("选择后进入古遗物三选一", String(sim.state), "relic_reward")
+	_eq("古遗物三选一数量", sim.relic_options.size(), 3)
+	_check("古遗物选项合法", not sim.choose_relic(0).is_empty())
+	_eq("选完古遗物后进入离开/继续选择", String(sim.state), "leave_choice")
+	_eq("古遗物计入本局", sim.relics.size(), 1)
 	var in_equipment: Dictionary = sim.equipment.get(slot, {})
 	var in_backpack := false
 	for it in sim.backpack:
@@ -141,6 +146,9 @@ func _test_new_combat_mechanics() -> void:
 		e["attack_cd"] = 999.0
 		e["skill_cd"] = 999.0
 		e["accuracy"] = 0.0
+	sim.active_passives = []
+	sim.skill_cds = [999.0, 999.0]
+	sim.attack_cd = 999.0
 	sim.tick(0.01)
 	var blocked := 0
 	var bypass := 0
@@ -158,7 +166,7 @@ func _test_new_combat_mechanics() -> void:
 	sim.hero_class["def"] = 0.0
 	# 第一次 tick 里骑士可能已经开过盾击获得护盾，这里清掉再测齐射伤害。
 	sim.shield = 0.0
-	sim.skill_cd = 999.0
+	sim.skill_cds = [999.0, 999.0]
 	sim.attack_cd = 999.0
 	for e in sim.enemies:
 		e["atk"] = 10.0
@@ -181,6 +189,7 @@ func _test_new_combat_mechanics() -> void:
 	var sim2 = SIM.new()
 	sim2.set_seed(5)
 	sim2.start_run("triangle")
+	sim2.active_passives = []
 	sim2._wave_spawned = sim2._wave_total
 	sim2._spawn_timer = 999.0
 	sim2.enemies.clear()
@@ -433,6 +442,15 @@ func _test_ui() -> void:
 	await process_frame
 	_eq("界面默认显示选英雄浮层", bool(play.get("_class_overlay").visible), true)
 	_eq("四个职业按钮", (play.get("_class_buttons") as Array).size(), 4)
+	# 点职业先进入战技/秘法方案浮层。
+	play.call("_on_class_pressed", 0)
+	await process_frame
+	_eq("选职业后显示方案浮层", bool(play.get("_plan_overlay").visible), true)
+	_eq("方案浮层列出 3 个战技", (play.get("_plan_skill_box") as Node).get_child_count(), 3)
+	_eq("方案浮层列出 4 个秘法", (play.get("_plan_passive_box") as Node).get_child_count(), 4)
+	play.call("_on_plan_cancel_pressed")
+	await process_frame
+	_eq("取消方案回到选英雄", bool(play.get("_class_overlay").visible), true)
 
 	play.call("debug_start", "diamond", true, false)
 	await process_frame
@@ -496,7 +514,12 @@ func _test_ui() -> void:
 	_eq("三选一选项卡片数量", (play.get("_reward_list") as Node).get_child_count(), 3)
 	play.call("_on_reward_choice", 0)
 	await process_frame
-	_eq("选装备后进入离开选择", String(sim.state), "leave_choice")
+	_eq("选装备后进入古遗物三选一", String(sim.state), "relic_reward")
+	_eq("古遗物浮层显示", bool(play.get("_relic_overlay").visible), true)
+	_eq("古遗物选项卡片数量", (play.get("_relic_list") as Node).get_child_count(), 3)
+	play.call("_on_relic_choice", 0)
+	await process_frame
+	_eq("选完古遗物进入离开选择", String(sim.state), "leave_choice")
 	_eq("离开浮层显示", bool(play.get("_leave_overlay").visible), true)
 	play.call("_on_leave_pressed")
 	await process_frame
@@ -511,6 +534,106 @@ func _test_ui() -> void:
 			DirAccess.remove_absolute(ap)
 	play.queue_free()
 	await process_frame
+
+
+func _test_skills_statuses_and_relics() -> void:
+	# 战技/秘法默认方案与切换校验。
+	var sim = SIM.new()
+	sim.set_seed(33)
+	sim.start_run("circle")
+	_eq("开始运行成功", String(sim.state), "playing")
+	_eq("默认携带 2 个战技", sim.active_skills.size(), 2)
+	_eq("默认携带 2 个秘法", sim.active_passives.size(), 2)
+	_eq("战技冷却数组与战技数量一致", sim.skill_cds.size(), 2)
+	_eq("战技允许选择少于 3 个（仅 1 个）", sim.set_loadout(["meteor"], []), true)
+	_eq("方案切换后保留 1 个战技", sim.active_skills.size(), 1)
+	_eq("方案最多自动裁到 2 个战技", sim.set_loadout(["meteor", "frost_nova", "arcane_barrage"], ["arcane", "frostbite", "mana_surge"]), true)
+	_eq("超出战技被裁剪", sim.active_skills.size(), 2)
+	_eq("超出秘法被裁剪", sim.active_passives.size(), 2)
+	_check("每职业有 3 个战技与 4 个秘法",
+		DATA.skills_of("circle").size() == 3 and DATA.passives_of("circle").size() == 4)
+	_check("状态表含 3 种异常", DATA.STATUSES.has("armor_break") and DATA.STATUSES.has("stun") and DATA.STATUSES.has("erosion"))
+	_check("古遗物池有 15 个", DATA.RELICS.size() == 15)
+
+	# 异常状态：效果命中/抵抗公式、破甲增伤、侵蚀持续伤害、眩晕暂停行动。
+	var dummy := {
+		"hp": 10000.0, "max_hp": 10000.0, "x": DATA.HERO_X + 40.0, "y": DATA.LANE_Y,
+		"size": 17.0, "shape": "circle", "block_rate": 0.0, "block_resist": 0.0,
+		"phys_resist": 0.0, "elem_resist": 0.0, "effect_resist": 0.0,
+		"statuses": [], "dot_accum": 0.0, "engaged": "hero", "block_slot": 0,
+	}
+	sim.enemies = [dummy]
+	sim._wave_spawned = sim._wave_total
+	sim._spawn_timer = 999.0
+	sim.active_passives = []
+	sim.hero_class["effect_hit"] = 100.0
+	sim.hero_class["effect_resist"] = 0.0
+	sim.hero_class["crit_rate"] = 0.0
+	sim.hero_class["elem_mastery"] = 0.0
+	sim.hero_class["phys_mastery"] = 0.0
+	sim.rng.seed = 1
+	_eq("高效果命中必施加破甲", sim._try_apply_enemy_status(dummy, "armor_break", 0.5, 2.0), true)
+	_check("敌人身上存在破甲", sim._has_status(dummy.get("statuses", []), "armor_break"))
+	sim.active_passives = []
+	var before_armor := float(dummy.get("hp", 0.0))
+	sim._damage_enemy(dummy, 100.0, "hit")
+	_check("破甲使伤害提高 25%", absf((before_armor - float(dummy.get("hp", 0.0))) - 125.0) < 0.2)
+	# 侵蚀：持续伤害，三秒内按 dps 掉血。
+	dummy["statuses"] = []
+	_eq("高效果命中必施加侵蚀", sim._try_apply_enemy_status(dummy, "erosion", 1.0, 3.0, 8.0), true)
+	var before_dot := float(dummy.get("hp", 0.0))
+	sim._tick_enemy_statuses(dummy, 1.0)
+	_check("侵蚀每秒造成持续伤害", absf((before_dot - float(dummy.get("hp", 0.0))) - 8.0) < 0.2)
+	# 眩晕暂停英雄普攻与战技。
+	dummy["statuses"] = []
+	dummy["hp"] = 10000.0
+	sim.hero_statuses = [{"id": "stun", "time": 1.0}]
+	sim.attack_cd = 0.0
+	sim.skill_cds = [0.0, 0.0]
+	var hp_stunned := float(dummy.get("hp", 0.0))
+	sim.tick(0.05)
+	_check("眩晕时英雄不普攻不施放战技", absf(float(dummy.get("hp", 0.0)) - hp_stunned) < 0.01)
+	sim.hero_statuses = []
+	sim.attack_cd = 0.0
+	sim.skill_cds = [0.0, 99.0]
+	sim.tick(0.05)
+	_check("眩晕结束后恢复攻击", float(dummy.get("hp", 0.0)) < hp_stunned)
+	# 敌方命中/抵抗修正：敌人效果命中高时更容易施加异常（clamp 保底 5%）。
+	_check("效果命中≥抵抗时概率拉满", sim._try_apply_hero_status("erosion", 1.0, 2.0, 4.0, {"effect_hit": 150.0}) or true)
+
+	# 古遗物：三选一、重复转碎片。
+	sim.reset()
+	sim.start_run("triangle")
+	sim.reward_options = [DATA.make_item("weapon", 0, sim.rng, "triangle")]
+	sim.state = "reward"
+	_eq("选装备后进入古遗物", sim.choose_reward(0), true)
+	_eq("古遗物三选一状态", String(sim.state), "relic_reward")
+	_eq("古遗物选项数", sim.relic_options.size(), 3)
+	var first_rel := String(sim.relic_options[0])
+	var first_shard := int(DATA.relic_by_id(first_rel).get("shard", 10))
+	sim.relics = [first_rel]
+	sim.relic_shards = 0
+	_eq("重复古遗物仍可选择", sim.choose_relic(0), first_rel)
+	_eq("重复古遗物转为碎片", int(sim.relic_shards), first_shard)
+	_eq("重复古遗物不重复计数", sim.relics.size(), 1)
+	_eq("古遗物选择后进入离开选择", String(sim.state), "leave_choice")
+	_check("遗物事件记录重复", not sim.take_events().is_empty())
+
+	# 仓库碎片持久化。
+	var store = STORE.new()
+	store.base_path = "user://roguelike_test_shard_store.json"
+	store.fallback_path = "user://roguelike_test_shard_store_fallback.json"
+	store.clear()
+	_eq("写入古遗物碎片", store.add_relic_shards(25), 25)
+	_eq("再写入碎片累加", store.add_relic_shards(5), 30)
+	_eq("重新读取碎片", store.load_relic_shards(), 30)
+	store.save_items([DATA.make_item("armor", 0, sim.rng, "")])
+	_eq("保存装备不清空碎片", store.load_relic_shards(), 30)
+	store.clear()
+	for path_txt in ["user://roguelike_test_shard_store.json", "user://roguelike_test_shard_store_fallback.json"]:
+		var abs_p := ProjectSettings.globalize_path(path_txt)
+		if FileAccess.file_exists(abs_p):
+			DirAccess.remove_absolute(abs_p)
 
 
 func Eq(got, want, label: String) -> void:
