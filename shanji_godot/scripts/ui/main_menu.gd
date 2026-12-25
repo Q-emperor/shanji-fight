@@ -11,6 +11,7 @@ const ONLINE_LOBBY_SCENE := "res://scenes/ui/online_lobby.tscn"
 const MENU_BG_NODE := "MenuBg"
 const MENU_VIDEO := preload("res://assets/campus_clouds.ogv")
 const REPLAY_VIEWER := preload("res://scripts/ui/replay_viewer.gd")
+const ROGUELIKE_PLAY := preload("res://scripts/ui/roguelike_play.gd")
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
 
 ## 左侧栏宽度 = 屏幕宽度 × 黄金分割的一半（0.618 / 2 ≈ 0.309）。
@@ -32,7 +33,7 @@ const MODES := [
 ## 三个大模式：第一个就是现在的三国杀规则框架，另外两个先占位。
 const GRAND_MODES := [
 		{"key": "paper", "title": "纸上谈兵", "en": "GRAND · 01", "desc": "身份局 · 2V2 · 大乱斗，三国杀规则框架下的全部玩法。", "enabled": true},
-		{"key": "grand_2", "title": "山鸡往事·残卷", "en": "GRAND · 02", "desc": "《山鸡往事》的残卷章节，内容筹备中。", "enabled": false},
+		{"key": "grand_2", "title": "山鸡往事·残卷", "en": "GRAND · 02", "desc": "肉鸽塔防雏形：几何英雄自动战斗、路旁棋子、清波三选一装备。", "enabled": true},
 		{"key": "grand_3", "title": "筹备中", "en": "GRAND · 03", "desc": "第三大模式，以后开放。", "enabled": false},
 ]
 
@@ -817,12 +818,26 @@ func _open_grand_page() -> void:
 	body.add_child(intro)
 	for i in GRAND_MODES.size():
 		var m: Dictionary = GRAND_MODES[i]
+		var mkey := String(m.get("key", ""))
+		var on_press := func():
+			if mkey == "grand_2":
+				_open_roguelike_page()
+			else:
+				_open_platform_page()
 		body.add_child(_battle_card(
 				String(m.get("title", "")), String(m.get("en", "")),
 				String(m.get("desc", "")),
 				"可用" if bool(m.get("enabled", false)) else "筹备中",
-				"grand", bool(m.get("enabled", false)),
-				func(): _open_platform_page()))
+				"grand", bool(m.get("enabled", false)), on_press))
+
+
+func _open_roguelike_page() -> void:
+	var body := _make_page("roguelike", "山鸡往事·残卷", "ROGUELIKE · PROTOTYPE", "大模式", _open_grand_page)
+	var play := ROGUELIKE_PLAY.new()
+	play.name = "RoguelikePlay"
+	play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	play.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(play)
 
 
 func _open_platform_page() -> void:
@@ -1721,12 +1736,14 @@ func _fill_profile() -> void:
 	stats_row.add_child(_stat_block("治疗量", str(int(total.get("healing", 0)))))
 
 	var roles: Dictionary = total.get("wins_by_role", {})
-	_profile_box.add_child(_section_title("身份胜场（合计）"))
+	var losses: Dictionary = total.get("losses_by_role", {})
+	_profile_box.add_child(_section_title("身份胜负（合计）"))
 	var role_row := HBoxContainer.new()
-	role_row.add_theme_constant_override("separation", 34)
+	role_row.add_theme_constant_override("separation", 26)
 	_profile_box.add_child(role_row)
 	for role in ["主公", "忠臣", "反贼", "内奸"]:
-		role_row.add_child(_stat_block(role, str(int(roles.get(role, 0))), 24))
+		role_row.add_child(_stat_block(role,
+				"胜 %d / 负 %d" % [int(roles.get(role, 0)), int(losses.get(role, 0))], 20))
 
 	_profile_box.add_child(_section_title("各模式战绩"))
 	var grid := GridContainer.new()
@@ -1805,10 +1822,14 @@ func _fill_profile() -> void:
 			res_lbl.custom_minimum_size = Vector2(24, 0)
 			rr.add_child(res_lbl)
 			var title_lbl := Label.new()
-			title_lbl.text = "%s · %s · 武将 %s" % [
+			var role_txt := String(item.get("role", ""))
+			if role_txt == "":
+				role_txt = "无身份" if String(item.get("mode", "")) == "brawl" else "身份未知"
+			title_lbl.text = "%s · %s · 武将 %s · 身份 %s" % [
 				String(item.get("time", "")),
 				String(item.get("mode_label", "")),
 				String(item.get("hero", "")),
+				role_txt,
 			]
 			title_lbl.add_theme_font_size_override("font_size", 13)
 			title_lbl.add_theme_color_override("font_color", TEXT)
@@ -2169,6 +2190,13 @@ func _maybe_shot() -> void:
 			_open_history_page()
 		"profile":
 			_open_profile_page()
+		"roguelike":
+			_open_roguelike_page()
+			if args.has("--rl-class") and is_instance_valid(_page):
+				var play_node := _page.find_child("RoguelikePlay", true, false)
+				if play_node != null:
+					play_node.call("debug_start", _str_arg(args, "--rl-class", "triangle"),
+						not args.has("--rl-empty"), args.has("--rl-reward"))
 	if args.has("--detail"):
 		_open_hero_detail(_str_arg(args, "--detail", "刘备"))
 		if args.has("--tilt") and is_instance_valid(_detail_overlay) and _detail_overlay.get("_card") != null:

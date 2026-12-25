@@ -164,15 +164,17 @@ func _check_reel(table: Control) -> void:
 	await process_frame
 	var reel := table.get("_judge_reel") as Control
 	var zone := table.get("_play_zone") as Control
-	if reel.visible or reel.size != Vector2(36, 73):
-		_fails.append("滚轮应为 36×73 且默认隐藏")
+	if reel.visible or reel.size != Vector2(64, 73):
+		_fails.append("滚轮应为 64×73 且默认隐藏")
 	for suit in 4:
-		reel.call("sync", suit, 1.49)
-		if reel.get("stopped"):
-			_fails.append("滚轮过早停止")
-		reel.call("sync", suit, 1.5)
-		if not reel.get("stopped") or reel.get("center_suit") != suit:
-			_fails.append("停下的花色与判定不一致")
+		for number in [1, 7, 13]:
+			reel.call("sync", suit, number, 1.49)
+			if reel.get("stopped"):
+				_fails.append("滚轮过早停止")
+			reel.call("sync", suit, number, 1.5)
+			if not reel.get("stopped") or reel.get("center_suit") != suit \
+					or int(reel.get("center_number")) != number:
+				_fails.append("停下的花色/数字与判定不一致")
 	var r := reel.get_global_rect()
 	var z := zone.get_global_rect()
 	if not is_equal_approx(z.position.x - r.end.x, 16.0) or r.get_center().y != z.get_center().y:

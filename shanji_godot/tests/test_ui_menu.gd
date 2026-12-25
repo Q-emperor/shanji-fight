@@ -587,7 +587,7 @@ func _check_profile_page(menu: Node) -> void:
 		replay_store.call("clear_all")
 		replay_store.call("save_replay", {
 			"mode": "identity", "mode_label": "身份局", "hero": "刘备",
-			"player_name": "山鸡测试", "won": true, "turns": 1,
+			"player_name": "山鸡测试", "role": "反贼", "won": true, "turns": 1,
 			"time": "2026-12-24 12:00:00", "viewer": "local_player",
 			"states": [
 				{"phase": 1, "turn_phase_name": "PLAY", "current_player_id": "",
@@ -601,6 +601,12 @@ func _check_profile_page(menu: Node) -> void:
 		await process_frame
 		var replay_list := menu.find_child("ReplayList", true, false)
 		_eq("档案页显示回放列表", replay_list != null, true)
+		var has_role := false
+		if replay_list != null:
+			for n in replay_list.find_children("*", "Label", true, false):
+				if (n as Label).text.contains("身份 反贼"):
+					has_role = true
+		_eq("回放列表显示该局身份", has_role, true)
 		var watch: Button = null
 		if replay_list != null:
 			for n in replay_list.find_children("*", "Button", true, false):
@@ -764,7 +770,7 @@ func _check_settings(menu: Node) -> void:
 	await process_frame
 
 
-## 大模式独立页：纸上谈兵（现役，唯一可点）+ 山鸡往事·残卷（筹备占位）。
+## 大模式独立页：纸上谈兵 + 山鸡往事·残卷（肉鸽雏形）可点，第三模式筹备占位。
 func _check_grand_modes(menu: Node) -> void:
 	menu.call("_open_grand_page")
 	var page := menu.get("_page") as Control
@@ -797,10 +803,24 @@ func _check_grand_modes(menu: Node) -> void:
 			var b := node as Button
 			if b.text == "":
 				card_btns.append(b)
-	_eq("大模式：只有现役那张能点", card_btns.size(), 1)
-	if card_btns.size() == 1:
+	_eq("大模式：两张现役模式都能点", card_btns.size(), 2)
+	if card_btns.size() >= 1:
 		(card_btns[0] as Button).pressed.emit()
 	_eq("点纸上谈兵进入单机/联机层", String(menu.get("_page_kind")), "platform")
+	menu.call("_open_grand_page")
+	var card_btns2: Array = []
+	var page2 := menu.get("_page") as Control
+	if page2 != null:
+		for node in page2.find_children("*", "Button", true, false):
+			var b2 := node as Button
+			if b2.text == "":
+				card_btns2.append(b2)
+	if card_btns2.size() >= 2:
+		(card_btns2[1] as Button).pressed.emit()
+	_eq("点山鸡往事·残卷进入肉鸽雏形", String(menu.get("_page_kind")), "roguelike")
+	var rl_page := menu.get("_page") as Control
+	_eq("肉鸽雏形页已挂出 RoguelikePlay",
+			rl_page != null and rl_page.find_child("RoguelikePlay", true, false) != null, true)
 	menu.call("_open_grand_page")
 	_eq("大模式页不改变具体玩法", String(menu.get("_mode")), "identity")
 	menu.call("_close_page")

@@ -291,10 +291,14 @@ func _render() -> void:
 func _render_meta() -> void:
 	var mode_label := String(_replay.get("mode_label", ""))
 	var won := bool(_replay.get("won", false))
-	_meta_label.text = "%s · %s · %s · %s · %s" % [
+	var role_txt := String(_replay.get("role", ""))
+	if role_txt == "":
+		role_txt = "无身份" if String(_replay.get("mode", "")) == "brawl" else "身份未知"
+	_meta_label.text = "%s · %s · %s · 身份 %s · %s · %s" % [
 		mode_label,
 		String(_replay.get("hero", "")),
 		String(_replay.get("player_name", "")),
+		role_txt,
 		"胜利" if won else "失利",
 		String(_replay.get("time", "")),
 	]

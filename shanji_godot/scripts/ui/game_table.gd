@@ -1229,7 +1229,8 @@ func _build_card_zones(main: Control) -> void:
 
 func _sync_judge_reel() -> void:
 	if engine.is_judging() and engine.phase == GameEngine.GamePhase.PLAYING:
-		_judge_reel.sync(int(engine.pending_action["suit"]), engine.judge_elapsed)
+		_judge_reel.sync(int(engine.pending_action["suit"]),
+				int(engine.pending_action.get("number", 0)), engine.judge_elapsed)
 	else:
 		_judge_reel.hide()
 
@@ -1977,8 +1978,10 @@ func _show_hero_intro(hero: String) -> void:
 		var row := VBoxContainer.new()
 		row.add_theme_constant_override("separation", 2)
 		var kind := "锁定技" if bool(skill.get("is_passive", false)) else "主动技"
-		row.add_child(GameTheme.label("【%s】%s" % [String(skill.get("name", "")), kind],
-				GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD))
+		var name_lbl := GameTheme.label("【%s】%s" % [String(skill.get("name", "")), kind],
+				GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD)
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(name_lbl)
 		var desc := GameTheme.label(String(skill.get("description", "")),
 				GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2471,7 +2474,10 @@ func _hero_slot(hero_name: String) -> Control:
 
 
 ## 技能角标：主动技蓝、锁定/被动灰，一个字说明类型，全称和说明放 tooltip。
-## 说明正文排在手牌区上方那一行（这里宽度不够，硬塞会把座位行拉变形）。
+## 名字超过阈值就固定宽度换行，免得长技能名把信息栏撑宽。
+const SKILL_CHIP_WRAP_CHARS := 5
+const SKILL_CHIP_WRAP_WIDTH := 78.0
+const TOOLTIP_WRAP_CHARS := 18
 func _skill_chip(sd: Dictionary) -> PanelContainer:
 	var skill_name := String(sd.get("name", ""))
 	var passive := bool(sd.get("is_passive", false))
@@ -2480,10 +2486,36 @@ func _skill_chip(sd: Dictionary) -> PanelContainer:
 	## 同名兄弟会被 Godot 自动改名成 @PanelContainer@N，前缀匹配就漏数了。
 	## 拿技能名当后缀，一个武将两颗角标也各不重复。
 	var chip := _chip("%s·%s" % [skill_name, mark], bg, "SkillChip_" + skill_name)
-	## 牌位那一列是 VBox：不声明起始对齐，角标会被拉成整列宽。
+	## 牌位那一列是 VBox/HFlow：不声明起始对齐，角标会被拉成整列宽。
 	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	chip.tooltip_text = "【%s】%s技：%s" % [skill_name, mark, String(sd.get("description", ""))]
+	if skill_name.length() > SKILL_CHIP_WRAP_CHARS:
+		var lbl := chip.get_child(0) as Label
+		if lbl != null:
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lbl.custom_minimum_size.x = SKILL_CHIP_WRAP_WIDTH
+			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chip.tooltip_text = _wrap_tooltip("【%s】%s技：%s" % [
+			skill_name, mark, String(sd.get("description", ""))], TOOLTIP_WRAP_CHARS)
 	return chip
+
+
+## 悬停说明按字数插入换行（原生 tooltip 不会自动折行）。
+func _wrap_tooltip(text: String, per_line: int = TOOLTIP_WRAP_CHARS) -> String:
+	if text == "" or per_line <= 0:
+		return text
+	var out := ""
+	var lines := text.split("\n")
+	for li in lines.size():
+		if li > 0:
+			out += "\n"
+		var line := String(lines[li])
+		var off := 0
+		while off < line.length():
+			if off > 0:
+				out += "\n"
+			out += line.substr(off, per_line)
+			off += per_line
+	return out
 
 
 ## 小色块标签。Label 不画主题样式盒，所以套一层 PanelContainer 上底色。
@@ -2681,9 +2713,10 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 
 	## 牌位上只摆技能名，说明正文铺在下方手牌区那一整行——这里宽度不够，
 	## 硬塞两行说明会把最后一个座位挤出可视区。
-	var skill_row := HBoxContainer.new()
+	var skill_row := HFlowContainer.new()
 	skill_row.name = "OwnSkillRow"
-	skill_row.add_theme_constant_override("separation", 4)
+	skill_row.add_theme_constant_override("h_separation", 4)
+	skill_row.add_theme_constant_override("v_separation", 3)
 	for s in HeroData.skills(hero):
 		skill_row.add_child(_skill_chip(s as Dictionary))
 	col.add_child(skill_row)
@@ -3601,8 +3634,13 @@ func _on_card_double_clicked(card_id: int) -> void:
 	_borrow_holder = ""
 	_halberd_targets.clear()
 	_shen_as = _shen_convert(card)
-	targeting_mode = not _zone_card(card)
-	_hint_self_cast(card)
+	## 能直接从出牌区打出的牌，双击就是直接打出；要指定目标的牌只进入瞄准。
+	if _zone_card(card):
+		targeting_mode = false
+		_play_selected([])
+		return
+	targeting_mode = true
+	_show_toast("已选中【%s】：再点一名角色就打出去" % String(card.get("name", "")))
 	_refresh()
 
 
@@ -5211,6 +5249,7 @@ func _save_replay(full_state: Dictionary) -> void:
 		"mode_label": Profile.mode_label(mode_key),
 		"hero": String(_setup.get("hero", "")),
 		"player_name": String(_setup.get("name", "")),
+		"role": _my_role(full_state),
 		"won": _i_won(full_state),
 		"turns": int(full_state.get("turn_number", 0)),
 		"time": Time.get_datetime_string_from_system().replace("T", " "),
@@ -5221,6 +5260,16 @@ func _save_replay(full_state: Dictionary) -> void:
 	ReplayStore.save_replay(data)
 
 
+func _my_role(state: Dictionary) -> String:
+	for info in state.get("players", []):
+		if String(info.get("player_id", "")) == player_id:
+			var role := String(info.get("role", ""))
+			if role == "??" or role == "-":
+				return ""
+			return role
+	return ""
+
+
 func _record_single_result(state: Dictionary) -> void:
 	## 把这一局的模式、胜负、身份、伤害、治疗写进个人档案。
 	var mode_key := "identity"
@@ -5228,13 +5277,7 @@ func _record_single_result(state: Dictionary) -> void:
 		mode_key = "brawl"
 	elif engine.team_mode:
 		mode_key = "team_open" if engine.team_open else "team_hidden"
-	var role := ""
-	for info in state.get("players", []):
-		if String(info.get("player_id", "")) == player_id:
-			role = String(info.get("role", ""))
-			if role == "??" or role == "-":
-				role = ""
-			break
+	var role := _my_role(state)
 	var me = engine.players.get(player_id)
 	var dmg := int(me.damage_dealt) if me != null else 0
 	var heal := int(me.healing_done) if me != null else 0

@@ -127,8 +127,10 @@ func save_profile() -> bool:
 		cfg.set_value(sec, "damage", int(m.get("damage", 0)))
 		cfg.set_value(sec, "healing", int(m.get("healing", 0)))
 		var roles: Dictionary = m.get("wins_by_role", {})
+		var losses: Dictionary = m.get("losses_by_role", {})
 		for role in ROLE_ORDER:
 			cfg.set_value(sec, "win_" + String(role), int(roles.get(role, 0)))
+			cfg.set_value(sec, "lose_" + String(role), int(losses.get(role, 0)))
 	last_save_attempted = true
 	var err := cfg.save(PATH)
 	if err == OK:
@@ -229,7 +231,8 @@ func set_avatar_image(image: Image) -> bool:
 
 
 func _empty_mode() -> Dictionary:
-	return {"matches": 0, "wins": 0, "damage": 0, "healing": 0, "wins_by_role": {}}
+	return {"matches": 0, "wins": 0, "damage": 0, "healing": 0,
+			"wins_by_role": {}, "losses_by_role": {}}
 
 
 func _read_mode(cfg: ConfigFile, key: String) -> Dictionary:
@@ -240,9 +243,12 @@ func _read_mode(cfg: ConfigFile, key: String) -> Dictionary:
 	out["damage"] = maxi(0, int(cfg.get_value(sec, "damage", 0)))
 	out["healing"] = maxi(0, int(cfg.get_value(sec, "healing", 0)))
 	var roles := {}
+	var losses := {}
 	for role in ROLE_ORDER:
 		roles[role] = maxi(0, int(cfg.get_value(sec, "win_" + String(role), 0)))
+		losses[role] = maxi(0, int(cfg.get_value(sec, "lose_" + String(role), 0)))
 	out["wins_by_role"] = roles
+	out["losses_by_role"] = losses
 	return out
 
 
@@ -262,10 +268,11 @@ func record_single_game(mode_key: String, won: bool, role: String,
 	m["matches"] = int(m.get("matches", 0)) + 1
 	if won:
 		m["wins"] = int(m.get("wins", 0)) + 1
-		if ROLE_ORDER.has(role):
-			var roles: Dictionary = m.get("wins_by_role", {})
-			roles[role] = int(roles.get(role, 0)) + 1
-			m["wins_by_role"] = roles
+	if ROLE_ORDER.has(role):
+		var bucket := "wins_by_role" if won else "losses_by_role"
+		var roles: Dictionary = m.get(bucket, {})
+		roles[role] = int(roles.get(role, 0)) + 1
+		m[bucket] = roles
 	m["damage"] = int(m.get("damage", 0)) + maxi(0, damage)
 	m["healing"] = int(m.get("healing", 0)) + maxi(0, healing)
 	_modes[mode_key] = m
@@ -276,8 +283,10 @@ func record_single_game(mode_key: String, won: bool, role: String,
 func totals() -> Dictionary:
 	var out := _empty_mode()
 	var total_roles := {}
+	var total_losses := {}
 	for role in ROLE_ORDER:
 		total_roles[role] = 0
+		total_losses[role] = 0
 	for key in MODE_ORDER:
 		var m: Dictionary = _modes.get(key, _empty_mode())
 		out["matches"] = int(out["matches"]) + int(m.get("matches", 0))
@@ -287,5 +296,9 @@ func totals() -> Dictionary:
 		var roles: Dictionary = m.get("wins_by_role", {})
 		for role in ROLE_ORDER:
 			total_roles[role] = int(total_roles.get(role, 0)) + int(roles.get(role, 0))
+		var losses: Dictionary = m.get("losses_by_role", {})
+		for role in ROLE_ORDER:
+			total_losses[role] = int(total_losses.get(role, 0)) + int(losses.get(role, 0))
 	out["wins_by_role"] = total_roles
+	out["losses_by_role"] = total_losses
 	return out

@@ -16,6 +16,8 @@ const EXTENSIONS := ["ogg", "wav", "mp3"]
 const KEYS := ["menu", "battle", "last_stand", "rain", "underground", "victory", "defeat"]
 ## 雨爱就是绝境那首：素材只放一份 last_stand.ogg，两个曲位共用它。
 const FILE_ALIAS := {"rain": "last_stand"}
+## 个别曲目从指定秒数开始播放（胜利曲《die for you》跳片头）。
+const TRACK_START := {"victory": 46.0}
 const SAMPLE_RATE := 22050
 ## 满音量时的电平：背景音乐不能盖过出牌音效。
 const TOP_DB := -14.0
@@ -81,7 +83,7 @@ func play_track(key: String) -> void:
 	var incoming := _players[_active]
 	incoming.stream = stream
 	incoming.volume_db = -80.0
-	incoming.play()
+	incoming.play(float(TRACK_START.get(key, 0.0)))
 	_fade_to(incoming, target_db(), FADE)
 	_fade_to(_players[outgoing], -80.0, FADE, true)
 

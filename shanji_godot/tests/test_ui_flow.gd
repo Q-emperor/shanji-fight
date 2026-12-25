@@ -1310,15 +1310,9 @@ func _check_double_click_play() -> void:
 	solo.set("_tap_msec", Time.get_ticks_msec())
 	if not _press_hand_card(solo, 980):
 		_fails.append("第一下之后手牌重建，第二下的牌控件找不到了")
-	_eq("双击不直接装备", me.hand_cards.size(), 1)
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = true
-	solo.call("_on_player_row_clicked", click, HUMAN)
-	_eq("点本人不直接装备", me.hand_cards.size(), 1)
-	_eq("出牌区可以确认装备", zone.mouse_filter, Control.MOUSE_FILTER_STOP)
-	zone.gui_input.emit(click)
-	_eq("主动出牌仅记录一次", eng.recent_plays.size(), 1)
+	_eq("双击直接打出装备", me.hand_cards.size(), 0)
+	_eq("双击后选中状态清掉", int(solo.get("selected_card_id")), -1)
+	_eq("双击直接出牌仅记录一次", eng.recent_plays.size(), 1)
 	var flight := solo.find_child("ActivePlay_1", true, false)
 	if flight == null:
 		_fails.append("没有出现装备平移动画")
@@ -1338,10 +1332,26 @@ func _check_double_click_play() -> void:
 			_eq("落地缩放至装备槽尺寸", view.get_global_rect().is_equal_approx(slot.get_global_rect()), true)
 	var weapon: Dictionary = me.equipment["weapon"]
 	if String(weapon.get("name", "")) != "青龙偃月刀" or me.hand_cards.size() != 0:
-		_fails.append("出牌区确认后未装备（手里还剩 %d 张）" % me.hand_cards.size())
+		_fails.append("双击出牌后未装备（手里还剩 %d 张）" % me.hand_cards.size())
 	if int(solo.get("selected_card_id")) != -1:
 		_fails.append("牌都装上身了，手里那张还挂着选中态")
-	_eq("出牌后恢复灰色", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
+	_eq("双击出牌后恢复灰色", zone.get_theme_stylebox("panel"), solo.get("_zone_idle"))
+
+	## 单击选中 + 出牌区确认仍然可用。
+	me.hand_cards = [_equip_card(982, "青釭剑", CardData.EquipKind.WEAPON, 2)]
+	solo.call("_refresh")
+	if not _press_hand_card(solo, 982):
+		_fails.append("找不到第二张装备牌")
+	_eq("单击装备仍激活出牌区", zone.mouse_filter, Control.MOUSE_FILTER_STOP)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	solo.call("_on_player_row_clicked", click, HUMAN)
+	_eq("单击装备点本人不直接打出", me.hand_cards.size(), 1)
+	zone.gui_input.emit(click)
+	if me.hand_cards.size() != 0 or String((me.equipment["weapon"] as Dictionary).get("name", "")) != "青釭剑":
+		_fails.append("出牌区确认后未装备青釭剑（手里还剩 %d 张）" % me.hand_cards.size())
+	_eq("出牌区确认也记录主动出牌", eng.recent_plays.size() >= 2, true)
 
 	## 要点人的牌：双击只选中、瞄准，不许替玩家挑目标。
 	me.attack_used = 0
@@ -1532,6 +1542,8 @@ func _check_indulgence_discard_click() -> void:
 	solo.call("_tick_judge", 1.5)
 	if not eng.is_judging() or not reel.get("stopped") or reel.get("center_suit") != CardData.Suit.DIAMONDS:
 		_fails.append("【音游】滚动 1.5 秒后应停在方块上等待结算")
+	elif int(reel.get("center_number")) != int(eng.pending_action.get("number", -1)):
+		_fails.append("【音游】滚轮显示的数字与判定牌不一致")
 	solo.call("_tick_judge", 0.5)
 	if reel.visible or eng.is_judging():
 		_fails.append("【音游】结果展示结束后滚轮应隐藏")

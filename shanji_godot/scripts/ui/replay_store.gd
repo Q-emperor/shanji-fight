@@ -191,6 +191,7 @@ func save_replay(replay: Dictionary) -> String:
 		"mode_label": String(data.get("mode_label", "")),
 		"hero": String(data.get("hero", "")),
 		"player_name": String(data.get("player_name", "")),
+		"role": String(data.get("role", "")),
 		"won": bool(data.get("won", false)),
 		"turns": int(data.get("turns", 0)),
 		"steps": (data.get("states", []) as Array).size(),

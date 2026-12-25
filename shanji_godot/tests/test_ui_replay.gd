@@ -23,6 +23,7 @@ func _run() -> void:
 	await process_frame
 	_test_store()
 	_test_store_fallback()
+	_test_profile_roles()
 	await _test_viewer()
 	print("\n==== ui replay: %d failures ====" % _fails.size())
 	quit(0 if _fails.is_empty() else 1)
@@ -54,7 +55,8 @@ func _fake_replay(tag: String = "测试局") -> Dictionary:
 	(s1["players"] as Array)[0]["hp"] = 3
 	return {
 		"version": 1, "mode": "identity", "mode_label": "身份局", "hero": "刘备",
-		"player_name": "测试玩家", "won": true, "turns": 2, "time": "2026-12-24 12:00:00",
+		"player_name": "测试玩家", "role": "主公", "won": true, "turns": 2,
+		"time": "2026-12-24 12:00:00",
 		"viewer": "p0", "states": [s0, s1], "log": ["开局", tag],
 	}
 
@@ -137,6 +139,26 @@ func _test_store_fallback() -> void:
 		DirAccess.remove_absolute(blocker_abs)
 
 
+func _test_profile_roles() -> void:
+	var profile := root.get_node("Profile")
+	var old_modes: Dictionary = (profile.get("_modes") as Dictionary).duplicate(true)
+	var before: Dictionary = profile.call("mode_data", "identity")
+	var before_win := int((before.get("wins_by_role", {}) as Dictionary).get("主公", 0))
+	var before_lose := int((before.get("losses_by_role", {}) as Dictionary).get("主公", 0))
+	profile.call("record_single_game", "identity", true, "主公", 2, 1)
+	profile.call("record_single_game", "identity", false, "主公", 1, 0)
+	var after: Dictionary = profile.call("mode_data", "identity")
+	check(int((after.get("wins_by_role", {}) as Dictionary).get("主公", 0)) == before_win + 1,
+			"身份胜场按主公累计")
+	check(int((after.get("losses_by_role", {}) as Dictionary).get("主公", 0)) == before_lose + 1,
+			"身份负场按主公累计")
+	var totals: Dictionary = profile.call("totals")
+	check((totals.get("losses_by_role", {}) as Dictionary).has("主公"),
+			"身份胜负合计里有主公")
+	profile.set("_modes", old_modes)
+	profile.call("save_profile")
+
+
 func _test_viewer() -> void:
 	var viewer_script = load("res://scripts/ui/replay_viewer.gd")
 	var host := Control.new()
@@ -151,6 +173,8 @@ func _test_viewer() -> void:
 	check(viewer.find_child("ReplayPrev", true, false) != null, "回放查看器有上一步按钮")
 	check(viewer.find_child("ReplayClose", true, false) != null, "回放查看器有关闭按钮")
 	check(int(viewer.get("_step")) == 0, "回放默认从第 1 步开始")
+	var meta_lbl := viewer.get("_meta_label") as Label
+	check(meta_lbl != null and meta_lbl.text.contains("身份 主公"), "回放查看器显示本局身份")
 	viewer.call("_set_step", 1)
 	check(int(viewer.get("_step")) == 1, "下一步切到第 2 步")
 	viewer.call("_set_step", 0)
