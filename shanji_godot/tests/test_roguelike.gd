@@ -13,6 +13,7 @@ func _init() -> void:
 	await process_frame
 	_test_start_and_pieces()
 	_test_combat_and_reward()
+	_test_new_combat_mechanics()
 	_test_defeat_victory_and_leave()
 	_test_items_and_reroll()
 	_test_store()
@@ -111,6 +112,156 @@ func _test_combat_and_reward() -> void:
 	_eq("继续挑战成功", sim.continue_run(), true)
 	_eq("继续后回到战斗", String(sim.state), "playing")
 	_eq("进入下一波", int(sim.wave), 2)
+
+
+func _test_new_combat_mechanics() -> void:
+	# 小怪数值为原本 30%，Boss 保持原数值；骑士阻挡 3 只，多出的 2 只绕过英雄攻击基地。
+	var sim = SIM.new()
+	sim.set_seed(21)
+	sim.start_run("square")
+	sim._wave_spawned = sim._wave_total
+	sim._spawn_timer = 999.0
+	sim.enemies.clear()
+	sim._spawn_enemy(false)
+	var mob: Dictionary = sim.enemies[0]
+	_check("小怪生命为原本30%", absf(float(mob.get("hp", 0.0)) - (26.0 + 12.0) * DATA.ENEMY_WEAK_SCALE) < 0.01)
+	_check("小怪攻击为原本30%", absf(float(mob.get("atk", 0.0)) - (5.0 + 2.0) * DATA.ENEMY_WEAK_SCALE) < 0.01)
+	sim.enemies.clear()
+	sim._spawn_enemy(true)
+	_check("Boss数值未被削弱", float(sim.enemies[0].get("hp", 0.0)) > 100.0)
+	sim.enemies.clear()
+	for i in 5:
+		sim._spawn_enemy(false)
+	for i in sim.enemies.size():
+		var e: Dictionary = sim.enemies[i]
+		e["x"] = DATA.HERO_X - DATA.ENEMY_MIN_STOP + 1.0
+		e["speed"] = 0.0
+		e["hp"] = 500.0
+		e["max_hp"] = 500.0
+		e["attack_cd"] = 999.0
+		e["skill_cd"] = 999.0
+		e["dodge"] = 0.0
+	sim.tick(0.01)
+	var blocked := 0
+	var bypass := 0
+	for e in sim.enemies:
+		if String(e.get("engaged", "")) == "hero":
+			blocked += 1
+		elif String(e.get("engaged", "")) == "base":
+			bypass += 1
+	_eq("骑士阻挡3只小怪", blocked, 3)
+	_eq("多余的2只绕过英雄", bypass, 2)
+	# 被阻挡的 3 只一起攻击英雄；绕过的小怪前往攻击基地。
+	sim.hero_class["block_rate"] = 0.0
+	sim.hero_class["phys_resist"] = 0.0
+	sim.hero_class["elem_resist"] = 0.0
+	sim.hero_class["def"] = 0.0
+	# 第一次 tick 里骑士可能已经开过盾击获得护盾，这里清掉再测齐射伤害。
+	sim.shield = 0.0
+	sim.skill_cd = 999.0
+	sim.attack_cd = 999.0
+	for e in sim.enemies:
+		e["atk"] = 10.0
+		e["attack_cd"] = 0.0
+		e["skill_cd"] = 999.0
+		e["attack_interval"] = 99.0
+		if String(e.get("engaged", "")) == "base":
+			e["speed"] = 2000.0
+	var hp_before := float(sim.hp)
+	var base_before := float(sim.base_hp)
+	sim.tick(0.05)
+	var taken := hp_before - float(sim.hp)
+	_check("多只被阻挡小怪一起攻击英雄", taken > 20.0 and taken < 35.0)
+	_eq("绕过的小怪还没到基地时基地不掉血", float(sim.base_hp), base_before)
+	for i in 8:
+		sim.tick(0.1)
+	_check("绕过的小怪会攻击基地", float(sim.base_hp) < base_before)
+
+	# 会心、精准/闪避、精通/抵抗、格挡。
+	var sim2 = SIM.new()
+	sim2.set_seed(5)
+	sim2.start_run("triangle")
+	sim2._wave_spawned = sim2._wave_total
+	sim2._spawn_timer = 999.0
+	sim2.enemies.clear()
+	sim2._spawn_enemy(false)
+	var target: Dictionary = sim2.enemies[0]
+	target["hp"] = 10000.0
+	target["max_hp"] = 10000.0
+	target["dodge"] = 0.0
+	target["phys_resist"] = 0.0
+	target["elem_resist"] = 0.0
+	sim2.hero_class["crit_rate"] = 100.0
+	sim2.hero_class["crit_dmg"] = 200.0
+	sim2.hero_class["phys_mastery"] = 0.0
+	sim2.hero_class["accuracy"] = 100.0
+	var before_crit := float(target.get("hp", 0.0))
+	sim2._damage_enemy(target, 10.0, "hit")
+	_check("会心伤害倍率生效", absf((before_crit - float(target.get("hp", 0.0))) - 20.0) < 0.01)
+	sim2.hero_class["crit_rate"] = 0.0
+	sim2.hero_class["phys_mastery"] = 100.0
+	target["phys_resist"] = 50.0
+	var before_mastery := float(target.get("hp", 0.0))
+	sim2._damage_enemy(target, 1000.0, "hit")
+	var mastery_diff := before_mastery - float(target.get("hp", 0.0))
+	_check("精通-抵抗每100点加减1%", absf(mastery_diff - 1005.0) < 0.2)
+	_check("精通抵抗公式与 100 点 1% 一致", absf(float(sim2._mastery_mult(100.0, 0.0)) - 1.01) < 0.0001 and absf(float(sim2._mastery_mult(0.0, 100.0)) - 0.99) < 0.0001)
+	sim2.hero_class["phys_mastery"] = 0.0
+	target["phys_resist"] = 0.0
+	target["dodge"] = 0.5
+	sim2.hero_class["accuracy"] = 0.0
+	sim2.events.clear()
+	for i in 200:
+		sim2._damage_enemy(target, 1.0, "hit")
+	var hits := 0
+	var misses := 0
+	for ev in sim2.events:
+		if String(ev.get("type", "")) == "miss":
+			misses += 1
+		elif String(ev.get("type", "")) == "hit":
+			hits += 1
+	_check("闪避与精准参与命中判定", hits > 0 and misses > 0)
+	sim2.events.clear()
+	sim2.hero_class["accuracy"] = 50.0
+	target["dodge"] = 0.2
+	for i in 20:
+		sim2._damage_enemy(target, 1.0, "hit")
+	var hit_after_accuracy := 0
+	for ev in sim2.events:
+		if String(ev.get("type", "")) == "hit":
+			hit_after_accuracy += 1
+	_eq("精准抵消闪避后必中", hit_after_accuracy, 20)
+	sim2.hero_class["block_rate"] = 100.0
+	sim2.hero_class["block_resist"] = 50.0
+	sim2.hero_class["phys_resist"] = 0.0
+	sim2.hero_class["elem_resist"] = 0.0
+	sim2.hero_class["def"] = 0.0
+	sim2.hp = 100.0
+	sim2.max_hp = 100.0
+	sim2.shield = 0.0
+	sim2.events.clear()
+	sim2._damage_hero(20.0, 0.0, {"damage_type": "physical", "phys_mastery": 0.0, "elem_mastery": 0.0})
+	_check("格挡率与格挡减伤生效", absf(float(sim2.hp) - 90.0) < 0.01)
+	_check("格挡事件标记", not sim2.events.is_empty() and bool(sim2.events[0].get("blocked", false)))
+	_check("新词条进入词条池", DATA.STATS.has("crit_rate") and DATA.STATS.has("block_rate") and DATA.STATS.has("phys_mastery") and DATA.STATS.has("elem_resist"))
+	# 基地被摧毁也会失败。
+	var sim3 = SIM.new()
+	sim3.set_seed(3)
+	sim3.start_run("circle")
+	sim3._wave_spawned = sim3._wave_total
+	sim3._spawn_timer = 999.0
+	sim3.enemies.clear()
+	sim3._spawn_enemy(false)
+	var e3: Dictionary = sim3.enemies[0]
+	e3["engaged"] = "base"
+	e3["x"] = DATA.BASE_X - DATA.BASE_STOP_GAP
+	e3["y"] = DATA.LANE_Y
+	e3["atk"] = 99999.0
+	e3["attack_cd"] = 0.0
+	e3["skill_cd"] = 999.0
+	sim3.base_hp = 5.0
+	sim3.tick(0.05)
+	_eq("基地被摧毁进入失败", String(sim3.state), "defeat")
 
 
 func _test_defeat_victory_and_leave() -> void:

@@ -26,6 +26,25 @@ const FREE_REFINES_PER_WAVE := 1
 const PIECE_SLOW_SCALE := 0.1
 const SLOT_HALF := 24.0
 
+## 战斗：小怪只有原数值的 30%，并可以一起攻击；多出的敌人绕过英雄攻击基地。
+const ENEMY_WEAK_SCALE := 0.3
+const ENEMY_DODGE := 0.10
+const ENEMY_BOSS_DODGE := 0.15
+const ENEMY_MASTERY_BASE := 10.0
+const ENEMY_MASTERY_PER_WAVE := 10.0
+const BASE_MAX_HP := 100.0
+const BASE_X := 900.0
+const BASE_STOP_GAP := 54.0
+const BASE_RADIUS := 22.0
+## 阻挡：敌人被英雄挡住后排列在英雄左侧弧形位置的偏移（最多显示 4 个）。
+const BLOCK_ARC_RADIUS := 54.0
+const BLOCK_ARC_ANGLES := {
+	1: [0.0],
+	2: [-0.45, 0.45],
+	3: [0.0, -0.55, 0.55],
+	4: [-0.28, 0.28, -0.62, 0.62],
+}
+
 ## 棋子：全局收益，不再有影响范围。
 const SOLDIER_BUFF_DMG := 0.15
 const HORSE_BUFF_HASTE := 15.0
@@ -34,22 +53,34 @@ const HORSE_BUFF_HASTE := 15.0
 const CLASSES := [
 	{"id": "triangle", "name": "战士", "short": "战士", "role": "近战", "shape": "triangle",
 		"color": "e07b2f", "hp": 140.0, "atk": 16.0, "atk_interval": 0.85, "attack_range": 130.0,
-		"def": 2.0, "skill_name": "回旋斩", "skill_cd": 5.5, "skill_dmg": 1.9, "skill_radius": 125.0,
+		"def": 2.0, "damage_type": "physical", "block": 2,
+		"crit_rate": 6.0, "crit_dmg": 150.0, "block_rate": 5.0, "block_resist": 30.0, "accuracy": 5.0,
+		"phys_mastery": 60.0, "elem_mastery": 0.0, "phys_resist": 10.0, "elem_resist": 5.0,
+		"skill_name": "回旋斩", "skill_cd": 5.5, "skill_dmg": 1.9, "skill_radius": 125.0,
 		"skill_desc": "横扫 125 码内的全部敌人，造成 190% 攻击伤害。",
 		"desc": "高攻击的近战职业，站在路中间顶怪。", "weapon_type": "剑", "offhand_type": "拳套"},
 	{"id": "square", "name": "骑士", "short": "骑士", "role": "坦克", "shape": "square",
 		"color": "5b9bd5", "hp": 230.0, "atk": 11.0, "atk_interval": 1.05, "attack_range": 110.0,
-		"def": 10.0, "skill_name": "盾击", "skill_cd": 7.0, "skill_dmg": 1.5, "skill_radius": 115.0,
+		"def": 10.0, "damage_type": "physical", "block": 3,
+		"crit_rate": 3.0, "crit_dmg": 150.0, "block_rate": 15.0, "block_resist": 40.0, "accuracy": 3.0,
+		"phys_mastery": 40.0, "elem_mastery": 0.0, "phys_resist": 20.0, "elem_resist": 10.0,
+		"skill_name": "盾击", "skill_cd": 7.0, "skill_dmg": 1.5, "skill_radius": 115.0,
 		"skill_desc": "震荡 115 码内的敌人，造成 150% 伤害并获得 35 点护盾。",
 		"desc": "血厚防高的坦克，容错率最高。", "weapon_type": "剑", "offhand_type": "盾牌"},
 	{"id": "circle", "name": "法师", "short": "法师", "role": "法师", "shape": "circle",
 		"color": "b07cff", "hp": 115.0, "atk": 12.0, "atk_interval": 1.15, "attack_range": 190.0,
-		"def": 1.0, "skill_name": "陨火", "skill_cd": 5.0, "skill_dmg": 2.0, "skill_radius": 165.0,
+		"def": 1.0, "damage_type": "elemental", "block": 1,
+		"crit_rate": 8.0, "crit_dmg": 160.0, "block_rate": 3.0, "block_resist": 20.0, "accuracy": 5.0,
+		"phys_mastery": 0.0, "elem_mastery": 70.0, "phys_resist": 5.0, "elem_resist": 15.0,
+		"skill_name": "陨火", "skill_cd": 5.0, "skill_dmg": 2.0, "skill_radius": 165.0,
 		"skill_desc": "在 165 码范围降下陨火，造成 200% 攻击伤害。",
 		"desc": "远程范围法师，清小怪很快。", "weapon_type": "法杖", "offhand_type": "法球"},
 	{"id": "diamond", "name": "射手", "short": "射手", "role": "射手", "shape": "diamond",
 		"color": "5fc9b8", "hp": 120.0, "atk": 13.0, "atk_interval": 0.62, "attack_range": 220.0,
-		"def": 1.0, "skill_name": "穿云箭", "skill_cd": 5.0, "skill_dmg": 2.4, "skill_radius": 180.0,
+		"def": 1.0, "damage_type": "physical", "block": 1,
+		"crit_rate": 10.0, "crit_dmg": 160.0, "block_rate": 2.0, "block_resist": 20.0, "accuracy": 15.0,
+		"phys_mastery": 70.0, "elem_mastery": 0.0, "phys_resist": 5.0, "elem_resist": 5.0,
+		"skill_name": "穿云箭", "skill_cd": 5.0, "skill_dmg": 2.4, "skill_radius": 180.0,
 		"skill_desc": "连射 180 码内最多 3 名敌人，每箭造成 240% 攻击伤害。",
 		"desc": "攻速极快的远程职业。", "weapon_type": "弓", "offhand_type": "箭囊"},
 ]
@@ -85,23 +116,45 @@ const MAIN_RANGES := {
 	"boots": [[5.0, 7.0], [7.0, 9.0], [9.0, 12.0], [12.0, 16.0]],
 }
 
-## 副词条 / 子词条池：5 种基础词条。
-## 原表（杖剑传说）基础词条概率均为 4.750%，这里保留同权重（归一化后各 20%）。
-const STATS := ["atk", "def", "hp", "atkspd_pct", "regen"]
+## 副词条 / 子词条池：战斗基础属性 + 会心/格挡/精准/精通/抵抗。
+## 原表（杖剑传说）普通基础词条权重均为 4.750%，这里 14 种全部同权重（归一化后各约 7.14%）。
+const STATS := [
+	"atk", "def", "hp", "atkspd_pct", "regen",
+	"crit_rate", "crit_dmg", "block_rate", "block_resist", "accuracy",
+	"phys_mastery", "elem_mastery", "phys_resist", "elem_resist",
+]
 const STAT_LABEL := {
 	"atk": "攻击", "def": "防御", "hp": "生命",
 	"atkspd_pct": "攻击速度", "regen": "自回血",
+	"crit_rate": "会心率", "crit_dmg": "会心伤害",
+	"block_rate": "格挡率", "block_resist": "格挡伤害抵抗", "accuracy": "精准",
+	"phys_mastery": "物理精通", "elem_mastery": "元素精通",
+	"phys_resist": "物理抵抗", "elem_resist": "元素抵抗",
 }
+const PCT_STATS := ["atkspd_pct", "regen", "crit_rate", "crit_dmg", "block_rate", "block_resist", "accuracy"]
+const POINT_STATS := ["phys_mastery", "elem_mastery", "phys_resist", "elem_resist"]
 const AFFIX_WEIGHTS := {
 	"atk": 4.75, "def": 4.75, "hp": 4.75, "atkspd_pct": 4.75, "regen": 4.75,
+	"crit_rate": 4.75, "crit_dmg": 4.75, "block_rate": 4.75, "block_resist": 4.75, "accuracy": 4.75,
+	"phys_mastery": 4.75, "elem_mastery": 4.75, "phys_resist": 4.75, "elem_resist": 4.75,
 }
 ## 副词条/子词条数值范围：按品质 白/蓝/紫/橙。
+## 精通/抵抗为点数：每 100 点对同等级目标 ±1% 伤害（精通 - 抵抗，加减关系）。
 const AFFIX_RANGES := {
 	"atk": [[1.0, 2.0], [2.0, 3.0], [3.0, 4.0], [4.0, 6.0]],
 	"def": [[1.0, 2.0], [2.0, 3.0], [3.0, 4.0], [4.0, 6.0]],
 	"hp": [[8.0, 14.0], [14.0, 22.0], [22.0, 32.0], [32.0, 46.0]],
 	"atkspd_pct": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
 	"regen": [[0.5, 0.9], [0.9, 1.4], [1.4, 2.0], [2.0, 2.8]],
+	"crit_rate": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
+	"crit_dmg": [[6.0, 9.0], [9.0, 12.5], [12.5, 17.0], [17.0, 23.0]],
+	"block_rate": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
+	"block_resist": [[8.0, 12.0], [12.0, 17.0], [17.0, 23.0], [23.0, 30.0]],
+	"accuracy": [[3.0, 4.5], [4.5, 6.5], [6.5, 9.0], [9.0, 12.0]],
+	"phys_mastery": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
+	"elem_mastery": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
+	"phys_resist": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
+	"elem_resist": [[20.0, 36.0], [36.0, 56.0], [56.0, 84.0], [84.0, 120.0]],
 }
 
 ## 品质：白 1 / 蓝 2 / 紫 3 / 橙 4 个子词条；副词条恒为 1 条。
@@ -157,13 +210,20 @@ static func slot_positions() -> Array:
 
 static func stat_value_text(stat: String, value: float) -> String:
 	var label := String(STAT_LABEL.get(stat, stat))
-	if stat == "atkspd_pct":
-		return "%s +%.1f%%" % [label, value]
 	if stat == "regen":
 		return "%s +%.1f/秒" % [label, value]
-	if stat in ["atk", "def", "hp"]:
+	if stat in PCT_STATS:
+		return "%s +%.1f%%" % [label, value]
+	if stat in ["atk", "def", "hp"] or stat in POINT_STATS:
 		return "%s +%d" % [label, int(round(value))]
 	return "%s +%s" % [label, str(value)]
+
+
+static func enemy_block_slot_offset(index: int, total: int) -> Vector2:
+	var n := clampi(total, 1, 4)
+	var angles: Array = BLOCK_ARC_ANGLES.get(n, BLOCK_ARC_ANGLES[1])
+	var a := float(angles[posmod(index, angles.size())])
+	return Vector2(-cos(a) * BLOCK_ARC_RADIUS, sin(a) * BLOCK_ARC_RADIUS)
 
 
 static func empty_equipment() -> Dictionary:
@@ -187,7 +247,7 @@ static func roll_rarity(rng: RandomNumberGenerator) -> int:
 
 
 static func _round_stat(stat: String, value: float) -> float:
-	if stat in ["atkspd_pct", "regen"]:
+	if stat in PCT_STATS:
 		return roundf(value * 10.0) / 10.0
 	return roundf(value)
 
@@ -196,7 +256,7 @@ static func _roll_range(rng: RandomNumberGenerator, stat: String, pair: Array) -
 	var lo := float(pair[0]) if pair.size() > 0 else 1.0
 	var hi := float(pair[1]) if pair.size() > 1 else lo
 	var v := rng.randf_range(lo, hi)
-	return maxf(1.0, _round_stat(stat, v)) if stat in ["atk", "def", "hp"] else maxf(0.1, _round_stat(stat, v))
+	return maxf(0.1 if stat in PCT_STATS else 1.0, _round_stat(stat, v))
 
 
 static func roll_affix(rng: RandomNumberGenerator, rarity: int) -> Dictionary:

@@ -24,6 +24,8 @@ var lost_items: Array = []
 var last_reward_item: Dictionary = {}
 var hp := 0.0
 var max_hp := 0.0
+var base_hp := 0.0
+var base_max_hp := 0.0
 var shield := 0.0
 var attack_cd := 0.0
 var skill_cd := 0.0
@@ -72,6 +74,8 @@ func _reset_run_state() -> void:
 	last_reward_item = {}
 	hp = 0.0
 	max_hp = 0.0
+	base_hp = 0.0
+	base_max_hp = 0.0
 	shield = 0.0
 	attack_cd = 0.0
 	skill_cd = 0.0
@@ -97,11 +101,15 @@ func start_run(cid: String) -> void:
 	var st := stats()
 	max_hp = float(st.get("max_hp", 100.0))
 	hp = max_hp
+	base_max_hp = D.BASE_MAX_HP
+	base_hp = base_max_hp
 	_start_wave()
 
 
 func stats() -> Dictionary:
-	var flat := {"atk": 0.0, "def": 0.0, "hp": 0.0, "atkspd_pct": 0.0, "regen": 0.0}
+	var flat: Dictionary = {}
+	for stat in D.STATS:
+		flat[stat] = 0.0
 	for slot in D.EQUIP_SLOTS:
 		var item: Dictionary = equipment.get(slot, {})
 		if item.is_empty():
@@ -125,6 +133,17 @@ func stats() -> Dictionary:
 		"regen": float(flat.get("regen", 0.0)), "atkspd_pct": float(flat.get("atkspd_pct", 0.0)),
 		"skill_cd": scd, "atk_interval": interval,
 		"soldiers": soldier, "horses": horses,
+		"block": maxi(0, int(hero_class.get("block", 1))),
+		"damage_type": String(hero_class.get("damage_type", "physical")),
+		"crit_rate": clampf(float(hero_class.get("crit_rate", 0.0)) + float(flat.get("crit_rate", 0.0)), 0.0, 100.0),
+		"crit_dmg": maxf(100.0, float(hero_class.get("crit_dmg", 150.0)) + float(flat.get("crit_dmg", 0.0))),
+		"block_rate": clampf(float(hero_class.get("block_rate", 0.0)) + float(flat.get("block_rate", 0.0)), 0.0, 100.0),
+		"block_resist": clampf(float(hero_class.get("block_resist", 0.0)) + float(flat.get("block_resist", 0.0)), 0.0, 100.0),
+		"accuracy": maxf(0.0, float(hero_class.get("accuracy", 0.0)) + float(flat.get("accuracy", 0.0))),
+		"phys_mastery": float(hero_class.get("phys_mastery", 0.0)) + float(flat.get("phys_mastery", 0.0)),
+		"elem_mastery": float(hero_class.get("elem_mastery", 0.0)) + float(flat.get("elem_mastery", 0.0)),
+		"phys_resist": float(hero_class.get("phys_resist", 0.0)) + float(flat.get("phys_resist", 0.0)),
+		"elem_resist": float(hero_class.get("elem_resist", 0.0)) + float(flat.get("elem_resist", 0.0)),
 	}
 
 
@@ -309,11 +328,16 @@ func _start_wave() -> void:
 
 func _spawn_enemy(is_boss: bool) -> void:
 	var w := float(wave)
-	var base_hp := 26.0 + 12.0 * w
-	var base_atk := 5.0 + 2.0 * w
+	# 小怪数值削弱到原来的 30%；Boss 保持原数值作为波次首领。
+	var weak := 1.0 if is_boss else D.ENEMY_WEAK_SCALE
+	var base_hp := (26.0 + 12.0 * w) * weak
+	var base_atk := (5.0 + 2.0 * w) * weak
 	var shape_idx := int(rng.randi_range(0, 3))
 	var shapes := ["triangle", "square", "circle", "diamond"]
 	var color_idx := int(rng.randi_range(0, D.ENEMY_COLORS.size() - 1))
+	var mastery := D.ENEMY_MASTERY_BASE + D.ENEMY_MASTERY_PER_WAVE * w
+	var dtype := "elemental" if shape_idx == 2 else "physical"
+	var dodge := D.ENEMY_BOSS_DODGE if is_boss else D.ENEMY_DODGE
 	var enemy := {
 		"id": _next_id, "x": D.ENEMY_SPAWN_X, "y": D.LANE_Y,
 		"hp": base_hp, "max_hp": base_hp, "atk": base_atk,
@@ -323,6 +347,10 @@ func _spawn_enemy(is_boss: bool) -> void:
 		"skill_cd": float(rng.randf_range(2.4, 4.2)), "skill_interval": 4.2,
 		"shape": String(shapes[shape_idx]), "color": String(D.ENEMY_COLORS[color_idx]),
 		"size": 17.0, "boss": false,
+		"wave": wave, "engaged": "", "block_slot": -1,
+		"damage_type": dtype, "dodge": dodge,
+		"phys_mastery": mastery, "elem_mastery": mastery,
+		"phys_resist": mastery, "elem_resist": mastery,
 	}
 	if is_boss:
 		enemy["hp"] = base_hp * 4.2
@@ -333,6 +361,7 @@ func _spawn_enemy(is_boss: bool) -> void:
 		enemy["shape"] = "square"
 		enemy["color"] = "c41e33"
 		enemy["speed"] = 42.0
+		enemy["damage_type"] = "elemental"
 	enemies.append(enemy)
 	_next_id += 1
 
@@ -363,26 +392,81 @@ func tick(dt: float) -> void:
 	var attack_range := float(hero_class.get("attack_range", 120.0))
 	var skill_radius := float(hero_class.get("skill_radius", 120.0))
 
-	# 敌人按离英雄最近（x 最大）排名，依次停在英雄前方。
+	# 敌人移动与阻挡：最多 block 只被英雄挡住并一起攻击英雄；多余的小怪绕过英雄攻击基地。
 	enemies.sort_custom(func(a, b): return float(a.get("x", 0.0)) > float(b.get("x", 0.0)))
-	var hero_pos := Vector2(D.HERO_X, D.HERO_Y)
-	for rank in enemies.size():
-		var e: Dictionary = enemies[rank]
-		var stop_x := maxf(D.LANE_LEFT + 12.0, D.HERO_X - D.ENEMY_MIN_STOP - float(rank) * D.ENEMY_RANK_GAP)
-		e["x"] = minf(stop_x, float(e.get("x", 0.0)) + float(e.get("speed", 70.0)) * dt)
+	var st_block := int(st.get("block", 1))
+	var occupied: Dictionary = {}
+	for e in enemies:
+		if float(e.get("hp", 0.0)) <= 0.0:
+			continue
+		if String(e.get("engaged", "")) == "hero":
+			var slot0 := int(e.get("block_slot", -1))
+			if slot0 >= 0 and slot0 < st_block:
+				occupied[slot0] = true
+	for idx in enemies.size():
+		var e: Dictionary = enemies[idx]
+		if float(e.get("hp", 0.0)) <= 0.0:
+			continue
 		e["attack_cd"] = maxf(0.0, float(e.get("attack_cd", 0.0)) - dt)
 		e["skill_cd"] = maxf(0.0, float(e.get("skill_cd", 0.0)) - dt)
+		var engaged := String(e.get("engaged", ""))
+		var ex := float(e.get("x", 0.0))
+		var ey := float(e.get("y", D.LANE_Y))
+		if engaged == "":
+			ex = minf(ex + float(e.get("speed", 70.0)) * dt, D.BASE_X - D.BASE_STOP_GAP)
+			if ex >= D.HERO_X - D.ENEMY_MIN_STOP and state == "playing":
+				var free_slot := -1
+				for i in st_block:
+					if not occupied.has(i):
+						free_slot = i
+						break
+				if free_slot >= 0:
+					var off := D.enemy_block_slot_offset(free_slot, st_block)
+					ex = D.HERO_X + off.x
+					ey = D.HERO_Y + off.y
+					e["engaged"] = "hero"
+					e["block_slot"] = free_slot
+					occupied[free_slot] = true
+					engaged = "hero"
+				else:
+					e["engaged"] = "base"
+					engaged = "base"
+			e["x"] = ex
+			e["y"] = ey
+		elif engaged == "hero":
+			var off2 := D.enemy_block_slot_offset(int(e.get("block_slot", 0)), st_block)
+			ex = D.HERO_X + off2.x
+			ey = D.HERO_Y + off2.y
+			e["x"] = ex
+			e["y"] = ey
+		if engaged == "base":
+			ex = minf(ex + float(e.get("speed", 70.0)) * dt, D.BASE_X - D.BASE_STOP_GAP)
+			ey = D.LANE_Y
+			e["x"] = ex
+			e["y"] = ey
 		var pos := Vector2(float(e.get("x", 0.0)), float(e.get("y", D.LANE_Y)))
-		var dist := pos.distance_to(hero_pos)
-		if dist > float(e.get("attack_range", D.ENEMY_ATTACK_RANGE)):
+		var target := ""
+		if engaged == "hero" and state == "playing":
+			target = "hero"
+		elif engaged == "base" and float(e.get("x", 0.0)) >= D.BASE_X - D.BASE_STOP_GAP - 0.5:
+			target = "base"
+		if target == "":
 			continue
 		if float(e.get("skill_cd", 0.0)) <= 0.0:
 			e["skill_cd"] = float(e.get("skill_interval", 4.2))
-			_emit({"type": "enemy_skill", "x": pos.x, "y": pos.y - 34.0})
-			_damage_hero(float(e.get("atk", 5.0)) * 1.75, defense)
+			var evx := pos.x if target == "hero" else D.BASE_X
+			var evy := (pos.y - 34.0) if target == "hero" else (D.LANE_Y - 40.0)
+			_emit({"type": "enemy_skill", "x": evx, "y": evy, "target": target})
+			if target == "hero":
+				_damage_hero(float(e.get("atk", 5.0)) * 1.75, defense, e)
+			else:
+				_damage_base(float(e.get("atk", 5.0)) * 1.75, e)
 		elif float(e.get("attack_cd", 0.0)) <= 0.0:
 			e["attack_cd"] = float(e.get("attack_interval", 1.6))
-			_damage_hero(float(e.get("atk", 5.0)), defense)
+			if target == "hero":
+				_damage_hero(float(e.get("atk", 5.0)), defense, e)
+			else:
+				_damage_base(float(e.get("atk", 5.0)), e)
 		if state != "playing":
 			return
 
@@ -461,30 +545,90 @@ func _cast_skill(atk: float, targets: Array) -> void:
 			_damage_enemy(e, atk * mult, "skill")
 
 
+## 精通与抵抗为加减关系：每 100 点精通对同等级目标 +1% 伤害，抵抗反向抵消。
+func _mastery_mult(attack_value: float, resist_value: float) -> float:
+	return maxf(0.2, 1.0 + (attack_value - resist_value) / 10000.0)
+
+
+func _enemy_mastery_of(enemy: Dictionary, dtype: String) -> float:
+	return float(enemy.get("phys_mastery" if dtype == "physical" else "elem_mastery", 0.0))
+
+
+func _enemy_resist_of(enemy: Dictionary, dtype: String) -> float:
+	return float(enemy.get("phys_resist" if dtype == "physical" else "elem_resist", 0.0))
+
+
 func _damage_enemy(enemy: Dictionary, amount: float, kind: String) -> void:
 	if float(enemy.get("hp", 0.0)) <= 0.0:
 		return
-	var dmg := maxf(1.0, amount)
+	var st := stats()
+	var pos_y := float(enemy.get("y", D.LANE_Y)) - float(enemy.get("size", 17.0)) - 16.0
+	var pos_x := float(enemy.get("x", 0.0))
+	# 精准抵消闪避。
+	var miss_chance := clampf(float(enemy.get("dodge", D.ENEMY_DODGE)) - float(st.get("accuracy", 0.0)) / 100.0, 0.0, 0.6)
+	if rng.randf() < miss_chance:
+		_emit({"type": "miss", "kind": kind, "x": pos_x, "y": pos_y, "skill": kind == "skill"})
+		return
+	# 会心。
+	var critical := rng.randf() * 100.0 < float(st.get("crit_rate", 0.0))
+	var dmg := amount * (float(st.get("crit_dmg", 150.0)) / 100.0 if critical else 1.0)
+	# 精通 vs 抵抗（按英雄伤害类型取对应数值）。
+	var dtype := String(st.get("damage_type", "physical"))
+	var mastery := float(st.get("phys_mastery" if dtype == "physical" else "elem_mastery", 0.0))
+	dmg *= _mastery_mult(mastery, _enemy_resist_of(enemy, dtype))
+	dmg = maxf(1.0, dmg)
 	enemy["hp"] = float(enemy.get("hp", 0.0)) - dmg
 	total_damage += dmg
-	_emit({"type": "hit", "kind": kind, "x": float(enemy.get("x", 0.0)),
-		"y": float(enemy.get("y", D.LANE_Y)) - float(enemy.get("size", 17.0)) - 16.0,
-		"amount": dmg, "target": String(enemy.get("shape", "circle")), "skill": kind == "skill"})
+	_emit({"type": "hit", "kind": kind, "x": pos_x, "y": pos_y,
+		"amount": dmg, "target": String(enemy.get("shape", "circle")),
+		"skill": kind == "skill", "crit": critical, "damage_type": dtype})
 
 
-func _damage_hero(raw: float, defense: float) -> void:
-	var dmg := raw * (1.0 - defense / (defense + 100.0))
+func _damage_hero(raw: float, defense: float, attacker: Dictionary = {}) -> void:
+	var st := stats()
+	var dtype := String(attacker.get("damage_type", "physical")) if not attacker.is_empty() else "physical"
+	var mult := 1.0
+	if not attacker.is_empty():
+		var resist := float(st.get("phys_resist" if dtype == "physical" else "elem_resist", 0.0))
+		mult = _mastery_mult(_enemy_mastery_of(attacker, dtype), resist)
+	var dmg := raw * mult * (1.0 - defense / (defense + 100.0))
+	var blocked := false
+	if rng.randf() * 100.0 < float(st.get("block_rate", 0.0)):
+		blocked = true
+		dmg *= 1.0 - clampf(float(st.get("block_resist", 0.0)) / 100.0, 0.0, 1.0)
+	var absorbed := 0.0
 	if shield > 0.0:
-		var absorbed := minf(shield, dmg)
+		absorbed = minf(shield, dmg)
 		shield -= absorbed
 		dmg -= absorbed
 	if dmg > 0.0:
 		hp = maxf(0.0, hp - dmg)
-	_emit({"type": "hit", "kind": "enemy", "x": D.HERO_X, "y": D.HERO_Y - 34.0, "amount": maxf(1.0, raw - (raw - dmg))})
+	_emit({"type": "hit", "kind": "enemy", "x": D.HERO_X, "y": D.HERO_Y - 34.0,
+		"amount": dmg + absorbed, "blocked": blocked, "absorbed": absorbed > 0.0})
 	if hp <= 0.0 and state == "playing":
-		lost_items = _clear_run_items()
-		state = "defeat"
-		_emit({"type": "defeat", "lost": lost_items.duplicate(true), "count": lost_items.size()})
+		_defeat()
+
+
+func _damage_base(raw: float, attacker: Dictionary) -> void:
+	if state != "playing":
+		return
+	var mult := 1.0
+	if not attacker.is_empty():
+		var dtype := String(attacker.get("damage_type", "physical"))
+		mult = _mastery_mult(_enemy_mastery_of(attacker, dtype), 0.0)
+	var dmg := maxf(1.0, raw * mult)
+	base_hp = maxf(0.0, base_hp - dmg)
+	_emit({"type": "hit", "kind": "base", "x": D.BASE_X, "y": D.LANE_Y - 38.0, "amount": dmg})
+	if base_hp <= 0.0:
+		_defeat()
+
+
+func _defeat() -> void:
+	if state != "playing":
+		return
+	lost_items = _clear_run_items()
+	state = "defeat"
+	_emit({"type": "defeat", "lost": lost_items.duplicate(true), "count": lost_items.size()})
 
 
 func _cleanup_dead() -> void:

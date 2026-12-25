@@ -135,7 +135,7 @@ func _build_class_overlay() -> void:
 	var class_title := GameTheme.label("选一个英雄，进入残卷", 26, Color("#f2f5f9"))
 	class_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	class_col.add_child(class_title)
-	var class_sub := GameTheme.label("肉鸽塔防 · 自动攻击与技能 · 棋子全局增益 · 5 槽装备 · 背包与仓库", 13, DIM)
+	var class_sub := GameTheme.label("肉鸽塔防 · 自动攻击与技能 · 棋子全局增益 · 5 槽装备 · 阻挡/会心/格挡/精准/精通", 13, DIM)
 	class_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	class_col.add_child(class_sub)
 	var class_row := HBoxContainer.new()
@@ -145,16 +145,21 @@ func _build_class_overlay() -> void:
 		var cls: Dictionary = D.CLASSES[i]
 		var color := Color(String(cls.get("color", "e07b2f")))
 		var btn := GameTheme.make_button(
-				"%s · %s\n生命 %d · 攻击 %d · 防御 %d\n攻速 %.2f 秒 · 射程 %d\n技能：%s（%d 秒）\n武器：%s / %s" % [
+				"%s · %s\n生命 %d · 攻击 %d · 防御 %d · 阻挡 %d\n攻速 %.2f 秒 · 射程 %d\n会心 %.1f%%/%.0f%% · 格挡 %.1f%% · 精准 %.1f%%\n技能：%s（%d 秒）\n武器：%s / %s" % [
 					String(cls.get("name", "")), String(cls.get("role", "")),
-					int(cls.get("hp", 0)), int(cls.get("atk", 0)), int(cls.get("def", 0)),
+					int(cls.get("hp", 0)), int(cls.get("atk", 0)), int(cls.get("def", 0)), int(cls.get("block", 1)),
 					float(cls.get("atk_interval", 1.0)), int(cls.get("attack_range", 100)),
+					float(cls.get("crit_rate", 0.0)), float(cls.get("crit_dmg", 150.0)),
+					float(cls.get("block_rate", 0.0)), float(cls.get("accuracy", 0.0)),
 					String(cls.get("skill_name", "")), int(cls.get("skill_cd", 5)),
 					String(cls.get("weapon_type", "")), String(cls.get("offhand_type", ""))],
-				Color(color.r * 0.35, color.g * 0.35, color.b * 0.35, 1.0), 14, 14)
-		btn.custom_minimum_size = Vector2(218, 176)
-		btn.tooltip_text = "%s\n%s\n技能：%s" % [String(cls.get("name", "")),
-			String(cls.get("desc", "")), String(cls.get("skill_desc", ""))]
+				Color(color.r * 0.35, color.g * 0.35, color.b * 0.35, 1.0), 13, 12)
+		btn.custom_minimum_size = Vector2(218, 196)
+		btn.tooltip_text = "%s\n%s\n技能：%s\n伤害类型：%s\n精通 物%d/元%d · 抵抗 物%d/元%d" % [String(cls.get("name", "")),
+			String(cls.get("desc", "")), String(cls.get("skill_desc", "")),
+			("物理" if String(cls.get("damage_type", "physical")) == "physical" else "元素"),
+			int(cls.get("phys_mastery", 0)), int(cls.get("elem_mastery", 0)),
+			int(cls.get("phys_resist", 0)), int(cls.get("elem_resist", 0))]
 		btn.name = "ClassCard_" + String(cls.get("id", ""))
 		btn.pressed.connect(_on_class_pressed.bind(i))
 		class_row.add_child(btn)
@@ -624,11 +629,23 @@ func _time_scale() -> float:
 func _drain_events() -> void:
 	for ev in sim.take_events():
 		match String(ev.get("type", "")):
+			"miss":
+				_add_floater(Vector2(float(ev.get("x", 0.0)), float(ev.get("y", 0.0))), "闪避", Color("#b8c4d0"), 13)
 			"hit":
 				var kind := String(ev.get("kind", ""))
-				var color := RED if kind == "enemy" else (CYAN if bool(ev.get("skill", false)) else GOLD)
+				var color := RED if (kind == "enemy" or kind == "base") else (CYAN if bool(ev.get("skill", false)) else GOLD)
 				var txt := "-%d" % int(round(float(ev.get("amount", 1.0))))
-				_add_floater(Vector2(float(ev.get("x", 0.0)), float(ev.get("y", 0.0))), txt, color, 15 if kind != "enemy" else 16)
+				var fsize := 15 if kind != "enemy" else 16
+				if kind == "base":
+					fsize = 15
+				elif kind == "enemy" and bool(ev.get("blocked", false)):
+					color = CYAN
+					txt = "格挡 " + txt if float(ev.get("amount", 0.0)) >= 0.5 else "格挡"
+				elif kind != "enemy" and kind != "base" and bool(ev.get("crit", false)):
+					txt = "会心 " + txt
+					color = Color("#ffe08a")
+					fsize = 17
+				_add_floater(Vector2(float(ev.get("x", 0.0)), float(ev.get("y", 0.0))), txt, color, fsize)
 			"skill":
 				var p := Vector2(float(ev.get("x", D.HERO_X)), float(ev.get("y", D.HERO_Y)))
 				_add_floater(p + Vector2(0, -46), String(ev.get("name", "技能")), Color(String(ev.get("color", "f0c040"))), 17)
@@ -1123,8 +1140,25 @@ func _draw_board() -> void:
 		var skill_txt := "技能就绪" if skill_left <= 0.01 else "技能 %.1fs" % skill_left
 		draw_string(_font, Vector2(hero_screen.x - 34.0, hby - 8.0), skill_txt, HORIZONTAL_ALIGNMENT_LEFT, 110.0, 12,
 			CYAN if skill_left <= 0.01 else Color(0.62, 0.74, 0.84, 0.8))
-		draw_string(_font, Vector2(hero_screen.x - 26.0, hero_screen.y + hr + 16.0), String(sim.hero_class.get("short", "")),
-			HORIZONTAL_ALIGNMENT_LEFT, 70.0, 12, hcol.lightened(0.35))
+		var hero_label := "%s · 阻挡%d" % [String(sim.hero_class.get("short", "")), int(sim.stats().get("block", 1))]
+		draw_string(_font, Vector2(hero_screen.x - 42.0, hero_screen.y + hr + 16.0), hero_label,
+			HORIZONTAL_ALIGNMENT_LEFT, 120.0, 12, hcol.lightened(0.35))
+
+	# 基地：未被阻挡的小怪会绕过英雄攻击它。
+	if float(sim.base_max_hp) > 0.0:
+		var base_screen := _world_to_screen(Vector2(D.BASE_X, D.LANE_Y))
+		var base_col := Color("#c9a35a")
+		_draw_shape(base_screen, D.BASE_RADIUS * s, "square", base_col)
+		_draw_shape(base_screen, D.BASE_RADIUS * 0.48 * s, "diamond", base_col.darkened(0.25))
+		var bbw := 88.0 * s
+		var bby := base_screen.y - D.BASE_RADIUS * s - 18.0 * s
+		var bratio := clampf(float(sim.base_hp) / maxf(1.0, float(sim.base_max_hp)), 0.0, 1.0)
+		draw_rect(Rect2(base_screen.x - bbw * 0.5, bby, bbw, 6.0), Color(0.04, 0.05, 0.07, 0.95), true)
+		draw_rect(Rect2(base_screen.x - bbw * 0.5, bby, bbw * bratio, 6.0), Color("#e0b45a"), true)
+		draw_string(_font, Vector2(base_screen.x - 36.0, bby - 7.0), "基地 %d" % int(round(float(sim.base_hp))),
+			HORIZONTAL_ALIGNMENT_LEFT, 100.0, 11, base_col.lightened(0.2))
+		draw_string(_font, Vector2(base_screen.x - 18.0, base_screen.y + D.BASE_RADIUS * s + 14.0), "基地",
+			HORIZONTAL_ALIGNMENT_LEFT, 60.0, 11, base_col.lightened(0.15))
 
 	# 飘字。
 	for f in _floaters:
@@ -1169,15 +1203,17 @@ func _draw_top_hud() -> void:
 	var wave_txt := "第 %d / %d 波" % [int(sim.wave), D.MAX_WAVE]
 	var remain := int(sim.enemies.size()) + maxi(0, int(sim._wave_total) - int(sim._wave_spawned))
 	var hp_txt := "生命 %d / %d" % [int(round(float(sim.hp))), int(round(float(sim.max_hp)))] if not sim.hero_class.is_empty() else "未选择英雄"
+	var base_txt := "基地 %d / %d" % [int(round(float(sim.base_hp))), int(round(float(sim.base_max_hp)))]
 	var token_txt := "棋子 ×%d" % int(sim.piece_tokens)
 	var refine_txt := "洗练 ×%d" % int(sim.free_refines)
-	var hint := "点击空格弹出棋子选择（减速90%）· 兵增伤 / 马加速（全局）"
-	draw_string(_font, Vector2(8.0, 21.0), wave_txt, HORIZONTAL_ALIGNMENT_LEFT, 140.0, 16, GOLD)
-	draw_string(_font, Vector2(142.0, 21.0), "剩余 %d" % remain, HORIZONTAL_ALIGNMENT_LEFT, 90.0, 13, DIM)
-	draw_string(_font, Vector2(236.0, 21.0), hp_txt, HORIZONTAL_ALIGNMENT_LEFT, 150.0, 13, TEXT)
-	draw_string(_font, Vector2(392.0, 21.0), token_txt, HORIZONTAL_ALIGNMENT_LEFT, 90.0, 13, CYAN)
-	draw_string(_font, Vector2(482.0, 21.0), refine_txt, HORIZONTAL_ALIGNMENT_LEFT, 90.0, 13, Color("#c7a9ff"))
-	draw_string(_font, Vector2(578.0, 21.0), hint, HORIZONTAL_ALIGNMENT_LEFT, maxf(100.0, size.x - SIDE_W - 592.0), 11, DIM)
+	var hint := "点空格放棋子(减速90%)·兵增伤/马加速(全局)"
+	draw_string(_font, Vector2(8.0, 21.0), wave_txt, HORIZONTAL_ALIGNMENT_LEFT, 120.0, 16, GOLD)
+	draw_string(_font, Vector2(118.0, 21.0), "剩余 %d" % remain, HORIZONTAL_ALIGNMENT_LEFT, 72.0, 12, DIM)
+	draw_string(_font, Vector2(196.0, 21.0), hp_txt, HORIZONTAL_ALIGNMENT_LEFT, 130.0, 12, TEXT)
+	draw_string(_font, Vector2(326.0, 21.0), base_txt, HORIZONTAL_ALIGNMENT_LEFT, 130.0, 12, Color("#e0b45a"))
+	draw_string(_font, Vector2(458.0, 21.0), token_txt, HORIZONTAL_ALIGNMENT_LEFT, 80.0, 12, CYAN)
+	draw_string(_font, Vector2(538.0, 21.0), refine_txt, HORIZONTAL_ALIGNMENT_LEFT, 80.0, 12, Color("#c7a9ff"))
+	draw_string(_font, Vector2(622.0, 21.0), hint, HORIZONTAL_ALIGNMENT_LEFT, maxf(120.0, size.x - SIDE_W - 636.0), 10, DIM)
 
 
 func _draw_sidebar() -> void:
@@ -1186,7 +1222,7 @@ func _draw_sidebar() -> void:
 	draw_rect(Rect2(sx, 0, 1.0, size.y), Color(0.62, 0.74, 0.84, 0.22), true)
 	var x := sx + 10.0
 	var w := SIDE_W - 20.0
-	var y := 98.0
+	var y := 102.0
 	if sim.hero_class.is_empty():
 		draw_string(_font, Vector2(x, y + 10.0), "选择英雄后开始战斗。", HORIZONTAL_ALIGNMENT_LEFT, w, 13, DIM)
 		return
@@ -1195,53 +1231,65 @@ func _draw_sidebar() -> void:
 	var hcol := Color(String(cls.get("color", "f0c040")))
 	draw_string(_font, Vector2(x, y), "%s · %s" % [String(cls.get("name", "")), String(cls.get("role", ""))],
 		HORIZONTAL_ALIGNMENT_LEFT, w, 18, hcol.lightened(0.15))
-	y += 22.0
+	y += 21.0
 	draw_string(_font, Vector2(x, y), "属性", HORIZONTAL_ALIGNMENT_LEFT, w, 12, GOLD)
 	y += 7.0
 	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.62, 0.74, 0.84, 0.18), 1.0)
-	y += 19.0
+	y += 17.0
 	var defense := float(st.get("def", 0.0))
 	var dr := defense / (defense + 100.0) * 100.0
 	_draw_kv(x, y, w, "攻击力", "%d" % int(round(float(st.get("atk", 0.0)))), TEXT)
-	y += 20.0
-	_draw_kv(x, y, w, "攻击间隔", "%.2f 秒" % float(st.get("atk_interval", 1.0)), TEXT)
-	y += 20.0
-	_draw_kv(x, y, w, "防御", "%d（减伤 %.1f%%）" % [int(round(defense)), dr], TEXT)
-	y += 20.0
-	_draw_kv(x, y, w, "生命", "%d / %d" % [int(round(float(sim.hp))), int(round(float(sim.max_hp)))], TEXT)
-	y += 20.0
-	_draw_kv(x, y, w, "自回血", "%.1f / 秒" % float(st.get("regen", 0.0)), TEXT)
-	y += 20.0
-	_draw_kv(x, y, w, "技能冷却", "%.2f 秒（%s）" % [float(st.get("skill_cd", 5.0)), String(cls.get("skill_name", ""))], TEXT)
-	y += 20.0
-	_draw_kv(x, y, w, "攻击速度", "+%.1f%%" % float(st.get("atkspd_pct", 0.0)), Color("#b8c8da"))
-	y += 20.0
-	_draw_kv(x, y, w, "兵（全局增伤）", "×%d → +%d%%" % [
-		int(st.get("soldiers", 0)), int(round(D.SOLDIER_BUFF_DMG * 100.0 * int(st.get("soldiers", 0))))], CYAN)
-	y += 20.0
-	_draw_kv(x, y, w, "马（全局急速）", "×%d → +%d%%" % [
-		int(st.get("horses", 0)), int(round(D.HORSE_BUFF_HASTE * int(st.get("horses", 0))))], CYAN)
-	y += 10.0
-	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.62, 0.74, 0.84, 0.18), 1.0)
 	y += 18.0
-	draw_string(_font, Vector2(x, y), "技能：%s" % String(cls.get("skill_name", "")), HORIZONTAL_ALIGNMENT_LEFT, w, 12, GOLD)
-	y += 16.0
-	y = _draw_wrapped(String(cls.get("skill_desc", "")), x, y, w, 10, DIM, 14.0)
-	y += 8.0
+	_draw_kv(x, y, w, "攻速", "%.2f 秒 · +%.1f%%" % [float(st.get("atk_interval", 1.0)), float(st.get("atkspd_pct", 0.0))], Color("#b8c8da"))
+	y += 18.0
+	_draw_kv(x, y, w, "防御", "%d（减伤 %.1f%%）" % [int(round(defense)), dr], TEXT)
+	y += 18.0
+	_draw_kv(x, y, w, "生命", "%d / %d" % [int(round(float(sim.hp))), int(round(float(sim.max_hp)))], TEXT)
+	y += 18.0
+	_draw_kv(x, y, w, "自回血", "%.1f / 秒" % float(st.get("regen", 0.0)), TEXT)
+	y += 18.0
+	_draw_kv(x, y, w, "技能冷却", "%.2f 秒（%s）" % [float(st.get("skill_cd", 5.0)), String(cls.get("skill_name", ""))], TEXT)
+	y += 18.0
+	_draw_kv(x, y, w, "阻挡值", "%d" % int(st.get("block", 1)), Color("#e0b45a"))
+	y += 18.0
+	_draw_kv(x, y, w, "会心", "率 %.1f%% / 伤 %.0f%%" % [float(st.get("crit_rate", 0.0)), float(st.get("crit_dmg", 150.0))], Color("#ffe08a"))
+	y += 18.0
+	_draw_kv(x, y, w, "格挡", "率 %.1f%% / 减 %.0f%%" % [float(st.get("block_rate", 0.0)), float(st.get("block_resist", 0.0))], Color("#9fd8ff"))
+	y += 18.0
+	_draw_kv(x, y, w, "精准", "%.1f%%" % float(st.get("accuracy", 0.0)), Color("#b8f0e0"))
+	y += 18.0
+	_draw_kv(x, y, w, "精通", "物 %d / 元 %d" % [int(round(float(st.get("phys_mastery", 0.0)))), int(round(float(st.get("elem_mastery", 0.0))))], Color("#ffcf9e"))
+	y += 18.0
+	_draw_kv(x, y, w, "抵抗", "物 %d / 元 %d" % [int(round(float(st.get("phys_resist", 0.0)))), int(round(float(st.get("elem_resist", 0.0))))], Color("#c7b4ff"))
+	y += 18.0
+	_draw_kv(x, y, w, "兵/马", "兵×%d +%d%% · 马×%d +%d%%" % [
+		int(st.get("soldiers", 0)), int(round(D.SOLDIER_BUFF_DMG * 100.0 * int(st.get("soldiers", 0)))),
+		int(st.get("horses", 0)), int(round(D.HORSE_BUFF_HASTE * int(st.get("horses", 0))))], CYAN)
+	y += 21.0
 	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.62, 0.74, 0.84, 0.18), 1.0)
-	y += 17.0
+	y += 16.0
+	draw_string(_font, Vector2(x, y), "技能：%s" % String(cls.get("skill_name", "")), HORIZONTAL_ALIGNMENT_LEFT, w, 12, GOLD)
+	y += 14.0
+	y = _draw_wrapped(String(cls.get("skill_desc", "")), x, y, w, 10, DIM, 13.0)
+	y += 3.0
+	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.62, 0.74, 0.84, 0.18), 1.0)
+	y += 15.0
 	draw_string(_font, Vector2(x, y), "装备（5 槽 · 详情看背包）", HORIZONTAL_ALIGNMENT_LEFT, w, 12, GOLD)
-	y += 17.0
-	for slot in D.EQUIP_SLOTS:
+	y += 15.0
+	var short_slot := {"weapon": "主", "offhand": "副", "armor": "防", "helmet": "头", "boots": "鞋"}
+	var equip_w := (w - 8.0) * 0.5
+	for i in D.EQUIP_SLOTS.size():
+		var slot := String(D.EQUIP_SLOTS[i])
 		var item: Dictionary = sim.equipment.get(slot, {})
-		var slot_name := String(D.EQUIP_SLOT_NAMES.get(slot, slot))
+		var cx := x + float(i % 2) * (equip_w + 8.0)
+		var cy := y + float(i / 2) * 15.0
+		var prefix := String(short_slot.get(slot, slot))
 		if item.is_empty():
-			draw_string(_font, Vector2(x, y), "%s：空" % slot_name, HORIZONTAL_ALIGNMENT_LEFT, w, 11, DIM)
+			draw_string(_font, Vector2(cx, cy), "%s：空" % prefix, HORIZONTAL_ALIGNMENT_LEFT, equip_w, 10, DIM)
 		else:
 			var color := Color(String(item.get("color", "e8eef5")))
-			draw_string(_font, Vector2(x, y), "%s：[%s] %s" % [slot_name, String(item.get("rarity_name", "白")), String(item.get("name", "?"))],
-				HORIZONTAL_ALIGNMENT_LEFT, w, 11, color)
-		y += 17.0
+			draw_string(_font, Vector2(cx, cy), "%s：[%s] %s" % [prefix, String(item.get("rarity_name", "白")), String(item.get("name", "?"))],
+				HORIZONTAL_ALIGNMENT_LEFT, equip_w, 10, color)
 	var bottom_y := size.y - 50.0
 	draw_line(Vector2(x, bottom_y - 12.0), Vector2(x + w, bottom_y - 12.0), Color(0.62, 0.74, 0.84, 0.18), 1.0)
 	draw_string(_font, Vector2(x, bottom_y), "棋子 %d · 洗练 %d · 背包 %d 件" % [
