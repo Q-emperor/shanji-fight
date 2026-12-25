@@ -422,20 +422,23 @@ func _check_piles(table: Control, strict := false) -> void:
 		return
 
 	var state: Dictionary = _engine(table).get_game_state(HUMAN)
-	var area := table.get("_table_area") as Control
 	var zone := table.get("_play_zone") as Panel
-	var center := area.size / 2.0
-	_eq("摸牌堆放大到78×104", deck.get("size"), Vector2(78, 104))
+	var board := table.get_global_rect()
+	# 只量布局坐标，排除数字变化时牌堆的临时弹跳缩放。
+	var draw_pos := (deck.get_parent() as Control).global_position + (deck as Control).position
+	var discard_pos := (disc.get_parent() as Control).global_position + (disc as Control).position
+	_eq("摸牌堆尺寸", deck.get("size"), Vector2(78, 104))
 	_eq("弃牌堆与摸牌堆等大", disc.get("size"), deck.get("size"))
-	_eq("两摞牌下沿贴中线", (deck as Control).position.y + (deck as Control).size.y, center.y)
-	_eq("两摞牌齐平", (deck as Control).position.y, (disc as Control).position.y)
-	_eq("两堆整体居中", ((deck as Control).position.x + (disc as Control).position.x + (disc as Control).size.x) / 2, center.x)
-	_eq("出牌区等大", zone.size, deck.get("size"))
-	_eq("出牌区居中且在牌堆下方", zone.get_rect().get_center().x == center.x and zone.position.y > center.y, true)
+	_eq("左下角留白", draw_pos, Vector2(board.position.x + 20, board.end.y - 124))
+	_eq("弃牌堆在右侧且间隔16像素", discard_pos, draw_pos + Vector2(94, 0))
+	_eq("出牌区宽高放大四成", zone.size, Vector2(109, 146))
+	_eq("出牌区居中", zone.get_global_rect().get_center().distance_to(board.get_center()) <= 0.71, true)
 	_eq("出牌区不接管点击", zone.mouse_filter, Control.MOUSE_FILTER_IGNORE)
 	_eq("本人装备只留左侧", table.get("_seat_equip").has(HUMAN), false)
 	var judge := table.get("_seat_judge")[HUMAN] as Control
-	_eq("本人判定在摸牌堆左边", judge.get_rect().end.x < (deck as Control).position.x, true)
+	var plaque := (table.get("_own_hero_box") as Control).get_global_rect()
+	_eq("本人判定右移16像素", judge.global_position.x, plaque.end.x + 16)
+	_eq("本人判定与牌位垂直居中", absf(judge.get_global_rect().get_center().y - plaque.get_center().y) <= 0.5, true)
 	var want_deck := int(state.get("deck_count", -1))
 	var want_disc := int(state.get("discard_count")) if state.has("discard_count") \
 			else (state.get("discard_pile") as Array).size()
@@ -1113,6 +1116,18 @@ func _check_weapon_choice_prompt() -> void:
 		return
 
 	solo.call("_refresh")
+	var attack := solo.find_child("ActivePlay_1", true, false)
+	var dodge := solo.find_child("ActivePlay_2", true, false)
+	if attack == null or dodge == null:
+		_fails.append("同一帧收到【肘】和【闪】时，出牌区应保留两张牌的动画")
+	else:
+		_eq("后出的闪位于肘上方", dodge.get_index() > attack.get_index(), true)
+		dodge.call("_step", 0.45)
+		var face := dodge.get("views")[0] as Control
+		var zone := solo.get("_play_zone") as Control
+		_eq("响应牌停在出牌区内", face.get_global_rect().is_equal_approx(zone.get_global_rect()), true)
+		_eq("响应牌没有额外连线", dodge.get("segments").size(), 0)
+		_eq("闪移入弃牌堆", dodge.get("destination"), "discard")
 	var box := solo.get("_response_box") as Control
 	if box == null or box.get_child_count() == 0:
 		_fails.append("await_weapon_choice 没有生成响应面板")
@@ -1313,6 +1328,14 @@ func _check_double_click_play() -> void:
 		_eq("装备到达前槽位暂不画牌", solo.get("_fx_dir").in_flight.has(980), true)
 		flight.call("_step", 0.45)
 		_eq("装备在出牌区停留", flight.get("segments").size(), 0)
+		var view := flight.get("views")[0] as Control
+		_eq("停留牌面覆盖出牌区", view.get_global_rect().is_equal_approx(zone.get_global_rect()), true)
+		flight.call("_step", 1.6)
+		var slot := (solo.get("_own_hero_box") as Control).get_node_or_null("EquipBar/Tip_weapon") as Control
+		if slot == null:
+			_fails.append("找不到本人武器槽")
+		else:
+			_eq("落地缩放至装备槽尺寸", view.get_global_rect().is_equal_approx(slot.get_global_rect()), true)
 	var weapon: Dictionary = me.equipment["weapon"]
 	if String(weapon.get("name", "")) != "青龙偃月刀" or me.hand_cards.size() != 0:
 		_fails.append("出牌区确认后未装备（手里还剩 %d 张）" % me.hand_cards.size())
@@ -1497,6 +1520,21 @@ func _check_indulgence_discard_click() -> void:
 	eng.pending_action = {}
 	eng.current_player_id = eng.seat_order[(idx - 1 + n) % n]
 	eng._advance_turn()
+	solo.call("_refresh")
+	var reel: Control = solo.get("_judge_reel")
+	if not eng.is_judging() or not reel.visible or float(solo.get("_prompt_left")) > 0:
+		_fails.append("【音游】判定期间应显示滚轮，暂停出牌倒计时")
+	solo.set("_local_paused", true)
+	solo.call("_tick_judge", 1.0)
+	if not is_zero_approx(eng.judge_elapsed):
+		_fails.append("【音游】暂停时滚轮仍在计时")
+	solo.set("_local_paused", false)
+	solo.call("_tick_judge", 1.5)
+	if not eng.is_judging() or not reel.get("stopped") or reel.get("center_suit") != CardData.Suit.DIAMONDS:
+		_fails.append("【音游】滚动 1.5 秒后应停在方块上等待结算")
+	solo.call("_tick_judge", 0.5)
+	if reel.visible or eng.is_judging():
+		_fails.append("【音游】结果展示结束后滚轮应隐藏")
 	if eng.turn_phase != GameEngine.TurnPhase.PLAY:
 		_fails.append("【音乐】方块判定后应进出牌阶段（现在 %d）" % int(eng.turn_phase))
 		solo.queue_free()
@@ -2784,6 +2822,10 @@ func _check_full_game(table: Control) -> void:
 	var guard := 0
 	while eng.phase == GameEngine.GamePhase.PLAYING and guard < 6000:
 		guard += 1
+		if eng.is_judging():
+			# 全局加速测试也走正式的判定结束路径。
+			eng.advance_judge(GameEngine.JUDGE_TOTAL_SEC)
+			continue
 		var pending := eng._blocking_pending() and _waits_for_human(table, eng)
 		if pending:
 			_auto_answer(table, eng)

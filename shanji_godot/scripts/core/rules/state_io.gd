@@ -125,4 +125,7 @@ func _serialize_pending() -> Dictionary:
 	## 导出 pending_action 的深拷贝（卡牌本来就是字典）。
 	if e.pending_action.is_empty():
 		return {}
-	return e.pending_action.duplicate(true)
+	var pending: Dictionary = e.pending_action.duplicate(true)
+	if e.is_judging():
+		pending["elapsed"] = e.judge_elapsed
+	return pending

@@ -153,8 +153,17 @@ var _casting_card: Dictionary = {}
 ## 每条：{player_id, player_name, card, to_discard}；牌在规则上已离开手牌/进入弃牌堆，
 ## 但界面要等等待响应链收完再把它飞进弃牌堆，所以这里单独记一份。
 var resolving_cards: Array = []
-## 只记录已经公开的主动出牌。短历史让联机合并快照时也能还原瞬间结算的牌。
+## 只记录已公开的主动牌和实际打出的响应牌。短历史让联机合并快照时也能还原瞬间结算的牌。
 var recent_plays: Array = []
+
+## 交互牌桌和联机宿主用同一判定时钟。无画面的规则推演仍可同步跑完。
+const JUDGE_SPIN_SEC := 1.5
+const JUDGE_HOLD_SEC := 0.5
+const JUDGE_TOTAL_SEC := JUDGE_SPIN_SEC + JUDGE_HOLD_SEC
+var animate_judges := false
+var judge_elapsed := 0.0
+var _judge_serial := 0
+var _judge_draw: Dictionary = {}
 
 ## 【肘击】用的是技能名额，不占本回合那次出肘
 var _bypass_attack_limit := false
@@ -402,10 +411,20 @@ func _to_discard(card: Dictionary) -> void:
 	_mark_resolving_discarded(card)
 
 
+func play_response(player: PlayerState, card: Dictionary) -> void:
+	# 只在校验通过后调用，弃置代价和虚拟响应不在此列。
+	_discard_hand_card(player, card)
+	_record_play(player.player_id, [card], [], "discard", true)
+
+
 func record_active_play(pid: String, cards: Array, targets: Array, destination := "discard") -> void:
+	_record_play(pid, cards, targets, destination, false)
+
+
+func _record_play(pid: String, cards: Array, targets: Array, destination: String, response: bool) -> void:
 	var serial := 1 if recent_plays.is_empty() else int(recent_plays.back()["seq"]) + 1
 	recent_plays.append({"seq": serial, "player_id": pid, "cards": cards.duplicate(true),
-			"targets": targets.duplicate(), "destination": destination})
+			"targets": targets.duplicate(), "destination": destination, "response": response})
 	if recent_plays.size() > 6:
 		recent_plays.pop_front()
 
@@ -491,6 +510,24 @@ func _check_lianying(player: PlayerState) -> void:
 ## 规则实现见 rules/turn_flow.gd
 func _start_turn() -> void:
 	_turn._start_turn()
+
+
+func is_judging() -> bool:
+	return _pending_type() == "judge_roll"
+
+
+func advance_judge(delta: float) -> bool:
+	if not is_judging() or _judge_draw.is_empty() or phase != GamePhase.PLAYING:
+		return false
+	judge_elapsed += maxf(delta, 0.0)
+	if judge_elapsed < JUDGE_TOTAL_SEC:
+		return false
+	var judged := _judge_draw
+	_judge_draw = {}
+	pending_action = {}
+	judge_elapsed = 0.0
+	_turn.reveal_judge(current_player(), judged)
+	return true
 
 
 func _judge_phase() -> void:

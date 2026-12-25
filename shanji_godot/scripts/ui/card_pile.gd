@@ -1,11 +1,11 @@
 extends Control
 class_name CardPile
 
-## 桌面中央的牌堆 / 弃牌堆：一摞错开的牌 + 底部数字。
+## 桌面左下角的牌堆 / 弃牌堆：一摞错开的牌 + 底部数字。
 ## 数字用 tween 滚动，摸牌时牌堆掉数、弃牌时弃牌堆涨数，
 ## 再配 fx 层的飞牌和落牌那一下，玩家才看得见「牌从哪来、往哪去、最后落在哪儿」。
 
-## 以原弃牌堆的 60×80 为基准放大 30%，两摞和出牌区共用牌面尺寸。
+## 以原弃牌堆的 60×80 为基准放大 30%，摸牌堆与弃牌堆等大。
 const FACE_SIZE := Vector2(78, 104)
 const RADIUS := 5.0
 const DETAIL := 6
@@ -41,6 +41,11 @@ var _settle_t := 0.0
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	custom_minimum_size = FACE_SIZE
+
+
+## 牌堆计数变化时有短暂的弹跳缩放。摸牌和弃牌都按静止时的牌面定位。
+func face_origin() -> Vector2:
+	return get_parent_control().global_position + position
 
 
 func _ready() -> void:

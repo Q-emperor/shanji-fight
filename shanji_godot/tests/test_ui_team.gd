@@ -350,6 +350,10 @@ func _check_full_game(table: Control) -> void:
 	var guard := 0
 	while eng.phase == GameEngine.GamePhase.PLAYING and guard < 8000:
 		guard += 1
+		if eng.is_judging():
+			# 全局加速测试也走正式的判定结束路径。
+			eng.advance_judge(GameEngine.JUDGE_TOTAL_SEC)
+			continue
 		if eng._blocking_pending() and bool(table.call("_pending_waits_for_me", eng.pending_action)):
 			_auto_answer(table, eng)
 		elif eng.current_player_id == HUMAN and not eng._blocking_pending():

@@ -89,8 +89,10 @@ func _check_attack_and_dodge() -> void:
 	check((state.get("resolving_cards", []) as Array).size() == 1, "状态包带出 resolving_cards")
 	var r2: Dictionary = eng.respond_dodge("p1", 901)
 	check(bool(r2.get("success", false)), "打出闪响应成功")
-	check(eng.recent_plays.size() == 1 and eng.recent_plays[0]["targets"] == ["p1"]
-			and eng.recent_plays[0]["cards"][0]["card_id"] == 900, "只记录主动出肘，不记录响应闪")
+	check(eng.recent_plays.size() == 2 and eng.recent_plays[0]["targets"] == ["p1"]
+			and eng.recent_plays[0]["cards"][0]["card_id"] == 900
+			and eng.recent_plays[1]["response"] and eng.recent_plays[1]["targets"].is_empty()
+			and eng.recent_plays[1]["cards"][0]["card_id"] == 901, "先出肘，再叠放不连线的响应闪")
 	check(eng.resolving_cards.is_empty(), "响应结算完清空待结算")
 	check(_has_discard(eng, 900) and _has_discard(eng, 901), "肘和闪都进了弃牌堆")
 	check(not eng.resolving_cards.any(func(rec): return String((rec.get("card", {}) as Dictionary).get("name", "")) == "闪"),
@@ -108,6 +110,8 @@ func _check_duel_and_nullify() -> void:
 	check(_names(eng) == ["垫脚"], "垫脚窗口只挂【垫脚】：%s" % str(_names(eng)))
 	var r2: Dictionary = eng.respond_duel("p1", 951)
 	check(bool(r2.get("success", false)), "p1 打出第一张肘")
+	check(eng.recent_plays.back().get("response", false) and eng.recent_plays.back()["targets"].is_empty(),
+			"决斗出肘只播放响应动画")
 	check(eng._pending_type() == "await_duel" and str(eng.pending_action.get("current", "")) == "p0", "垫脚继续等 p0 响应")
 	check(_names(eng) == ["垫脚"], "响应打出的【肘】不挂到中央：%s" % str(_names(eng)))
 	var r3: Dictionary = eng.respond_duel("p0", -1)
@@ -123,6 +127,8 @@ func _check_duel_and_nullify() -> void:
 	check(_names(eng2) == ["垫脚"], "无懈窗口只挂原锦囊【垫脚】：%s" % str(_names(eng2)))
 	var r5: Dictionary = eng2.respond_nullify("p1", true, 961)
 	check(bool(r5.get("success", false)), "打出烦死了抵消垫脚")
+	check(eng2.recent_plays.back().get("response", false) and eng2.recent_plays.back()["cards"][0].card_id == 961,
+			"无懈实际出牌进入出牌区")
 	check(eng2.resolving_cards.is_empty(), "抵消后清空待结算")
 	check(_has_discard(eng2, 960) and _has_discard(eng2, 961), "被抵消的垫脚和烦死了进弃牌堆")
 

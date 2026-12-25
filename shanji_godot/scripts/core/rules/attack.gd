@@ -250,7 +250,7 @@ func respond_dodge(pid: String, card_id: int = -1) -> Dictionary:
 			return e._fail("你没有这张牌")
 		if not e._can_use_as_dodge(player, card):
 			return e._fail("这张牌不能作为【闪】打出")
-		e._discard_hand_card(player, card)
+		e.play_response(player, card)
 		e._log("%s 打出【闪】，抵消了【肘】" % player.name)
 		return e._attack_dodged(attacker, player, pa)
 
@@ -480,7 +480,7 @@ func _apply_weapon_choice(attacker: PlayerState, target: PlayerState,
 	if weapon == e.CHASE_SWORD:
 		## 追的是新的一刀：手里下一张能当肘的牌照常进弃牌堆，目标重新被问一次闪。
 		var again = e._find_attack_card(attacker)
-		e._discard_hand_card(attacker, again)
+		e.play_response(attacker, again)
 		attacker.attack_used += 1
 		e._log("%s 发动【%s】，再次对 %s 使用【肘】" % [attacker.name, weapon, target.name])
 		var chase_result: Dictionary = e._open_dodge({

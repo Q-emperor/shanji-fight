@@ -50,7 +50,7 @@ func respond_peach(pid: String, play: bool, card_id: int = -1) -> Dictionary:
 		var card = e._find_hand_card(saver, card_id)
 		if card.is_empty() or not e._is_peach_card(saver, card):
 			return e._fail("你没有【大台北】")
-		e._discard_hand_card(saver, card)
+		e.play_response(saver, card)
 		e._heal_player(dying, 1, saver)
 		e._log("%s 对 %s 使用【大台北】（濒死者体力 %d）" % [saver.name, dying.name, dying.hp])
 		if dying.hp >= 1:

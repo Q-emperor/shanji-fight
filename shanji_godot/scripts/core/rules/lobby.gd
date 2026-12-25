@@ -60,6 +60,9 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 	e.pending_action = {}
 	e.resolving_cards = []
 	e.recent_plays.clear()
+	e._judge_serial = 0
+	e._judge_draw = {}
+	e.judge_elapsed = 0.0
 	e.role_distribution = {}
 	e.teams = {}
 	e.team_lords = {}

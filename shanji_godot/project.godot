@@ -8,7 +8,7 @@ config/description="三国杀风格卡牌游戏"
 run/main_scene="res://scenes/ui/main_menu.tscn"
 config/features=PackedStringArray("4.7")
 config/icon="res://assets/icon.svg"
-config/version="0.8.0"
+config/version="0.9.0"
 
 [display]
 
