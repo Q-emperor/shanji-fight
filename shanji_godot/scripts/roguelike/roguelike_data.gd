@@ -619,20 +619,38 @@ static func item_stat_entries(item: Dictionary) -> Array:
 	return out
 
 
+## 词条展示数据：主词条（含强化加成）/副词条/子词条；label 固定为「主词条」「副词条」「子词条」，由界面按层级设字号。
+static func affix_entries(item: Dictionary) -> Array:
+	var out: Array = []
+	if item.is_empty():
+		return out
+	var main: Dictionary = item.get("main", {})
+	if not main.is_empty():
+		var main_stat := String(main.get("stat", ""))
+		out.append({"kind": "main", "label": "主词条", "stat": main_stat,
+			"value": _main_value_with_enhance(item),
+			"text": stat_value_text(main_stat, _main_value_with_enhance(item))})
+	var sub: Dictionary = item.get("sub", {})
+	if not sub.is_empty():
+		var sub_stat := String(sub.get("stat", ""))
+		var sub_val := float(sub.get("value", 0.0))
+		out.append({"kind": "sub", "label": "副词条", "stat": sub_stat, "value": sub_val,
+			"text": stat_value_text(sub_stat, sub_val)})
+	for s in item.get("subs", []):
+		var sdict: Dictionary = s
+		var s_stat := String(sdict.get("stat", ""))
+		var s_val := float(sdict.get("value", 0.0))
+		out.append({"kind": "subs", "label": "子词条", "stat": s_stat, "value": s_val,
+			"text": stat_value_text(s_stat, s_val)})
+	return out
+
+
 static func item_lines(item: Dictionary) -> Array:
 	if item.is_empty():
 		return []
 	var out: Array = [String(item.get("name", "?"))]
-	var main: Dictionary = item.get("main", {})
-	if not main.is_empty():
-		var main_stat := String(main.get("stat", ""))
-		var main_val := _main_value_with_enhance(item)
-		out.append("主｜" + stat_value_text(main_stat, main_val))
-	var sub: Dictionary = item.get("sub", {})
-	if not sub.is_empty():
-		out.append("副｜" + stat_value_text(String(sub.get("stat", "")), float(sub.get("value", 0.0))))
-	for s in item.get("subs", []):
-		out.append("子｜" + stat_value_text(String(s.get("stat", "")), float(s.get("value", 0.0))))
+	for entry in affix_entries(item):
+		out.append("%s｜%s" % [String(entry.get("label", "")), String(entry.get("text", ""))])
 	return out
 
 

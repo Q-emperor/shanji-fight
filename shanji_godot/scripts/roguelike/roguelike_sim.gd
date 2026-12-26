@@ -2,7 +2,7 @@ extends RefCounted
 class_name RoguelikeSim
 
 ## 肉鸽塔防：纯逻辑模拟，界面只负责画和点。
-## 状态：select（选英雄）/ playing / reward（三选一装备）/ leave_choice（离开或继续）/
+## 状态：select（选英雄）/ playing / reward（三选一：2 件装备 + 1 枚古遗物，只选一个）/ leave_choice（离开或继续）/
 ##       victory（通关并带出）/ extracted（主动离开并带出）/ defeat（阵亡，本局装备全丢）。
 
 const D := preload("res://scripts/roguelike/roguelike_data.gd")
@@ -15,8 +15,9 @@ var wave := 0
 var pieces: Array = []
 var piece_tokens := 0
 var free_refines := 0
-var reward_item_chosen := false
-var reward_relic_chosen := false
+var reward_chosen := false
+var reward_choices: Array = []
+var last_reward_choice: Dictionary = {}
 var battle_log: Array = []
 var elapsed := 0.0
 var break_level := 1
@@ -32,7 +33,6 @@ var refine_preview: Dictionary = {}
 var equipment: Dictionary = {}
 var backpack: Array = []
 var enemies: Array = []
-var reward_options: Array = []
 var extracted_items: Array = []
 var lost_items: Array = []
 var last_reward_item: Dictionary = {}
@@ -48,7 +48,6 @@ var active_passives: Array = []
 var skill_cds: Array = []
 var hero_statuses: Array = []
 var relics: Array = []
-var relic_options: Array = []
 var relic_shards := 0
 var last_relic_choice: Dictionary = {}
 var total_kills := 0
@@ -88,8 +87,9 @@ func _reset_run_state() -> void:
 		pieces[i] = ""
 	piece_tokens = 0
 	free_refines = 0
-	reward_item_chosen = false
-	reward_relic_chosen = false
+	reward_chosen = false
+	reward_choices = []
+	last_reward_choice = {}
 	battle_log = []
 	elapsed = 0.0
 	break_level = 1
@@ -104,7 +104,6 @@ func _reset_run_state() -> void:
 	equipment = D.empty_equipment()
 	backpack = []
 	enemies = []
-	reward_options = []
 	extracted_items = []
 	lost_items = []
 	last_reward_item = {}
@@ -120,7 +119,6 @@ func _reset_run_state() -> void:
 	skill_cds = []
 	hero_statuses = []
 	relics = []
-	relic_options = []
 	relic_shards = 0
 	last_relic_choice = {}
 	total_kills = 0
@@ -541,54 +539,67 @@ func refine_item(source: String, key) -> bool:
 	return false
 
 
+## 清波后的统一奖励：三选一（2 件装备 + 1 枚古遗物），只能选其中一个；选完进入继续/离开选择。
 func choose_reward(index: int) -> bool:
-	if state != "reward" or reward_item_chosen:
+	if state != "reward" or reward_chosen:
 		return false
-	if index < 0 or index >= reward_options.size():
+	if index < 0 or index >= reward_choices.size():
 		return false
-	var item: Dictionary = (reward_options[index] as Dictionary).duplicate(true)
-	var old_max := float(stats().get("max_hp", 100.0))
-	backpack.append(item)
-	if D.is_compatible(item, class_id):
-		var slot := String(item.get("slot", ""))
-		if D.EQUIP_SLOTS.has(slot) and (equipment.get(slot, {}) as Dictionary).is_empty():
-			backpack.erase(item)
-			equipment[slot] = item
-	_sync_hp(old_max)
-	last_reward_item = item
-	reward_item_chosen = true
-	_emit({"type": "pick", "slot": String(item.get("slot", "")), "name": String(item.get("name", ""))})
-	if reward_relic_chosen:
-		state = "leave_choice"
-		_emit({"type": "leave_choice"})
+	var choice: Dictionary = reward_choices[index]
+	var kind := String(choice.get("kind", ""))
+	if kind == "relic":
+		var rid := String(choice.get("relic_id", ""))
+		var relic := D.relic_by_id(rid)
+		if relic.is_empty():
+			return false
+		var duplicate := relics.has(rid)
+		var gained := 0
+		if duplicate:
+			gained = int(relic.get("shard", 10))
+			relic_shards += gained
+		else:
+			relics.append(rid)
+		last_relic_choice = {"id": rid, "name": String(relic.get("name", rid)), "duplicate": duplicate,
+			"shards": gained, "rarity": int(relic.get("rarity", 0))}
+		last_reward_choice = {"kind": "relic", "id": rid, "name": String(relic.get("name", rid))}
+		_emit({"type": "relic", "id": rid, "name": String(relic.get("name", rid)),
+			"duplicate": duplicate, "shards": gained})
+	elif kind == "item":
+		var item: Dictionary = (choice.get("item", {}) as Dictionary).duplicate(true)
+		if item.is_empty():
+			return false
+		var old_max := float(stats().get("max_hp", 100.0))
+		backpack.append(item)
+		if D.is_compatible(item, class_id):
+			var slot := String(item.get("slot", ""))
+			if D.EQUIP_SLOTS.has(slot) and (equipment.get(slot, {}) as Dictionary).is_empty():
+				backpack.erase(item)
+				equipment[slot] = item
+		_sync_hp(old_max)
+		last_reward_item = item
+		last_reward_choice = {"kind": "item", "item": item,
+			"slot": String(item.get("slot", "")), "name": String(item.get("name", ""))}
+		_emit({"type": "pick", "slot": String(item.get("slot", "")), "name": String(item.get("name", ""))})
+	else:
+		return false
+	reward_chosen = true
+	state = "leave_choice"
+	_emit({"type": "leave_choice"})
 	return true
 
 
-## 古遗物三选一：与装备同时出现，可先选任意一方；重复获得同一遗物时转为碎片（返回遗物 id；失败返回空串）。
+## 兼容旧调用：只有三选一里那枚古遗物能被 choose_relic 选中；重复获得同一遗物时转为碎片（返回遗物 id；失败返回空串）。
 func choose_relic(index: int) -> String:
-	if state != "reward" or reward_relic_chosen:
+	if state != "reward" or reward_chosen:
 		return ""
-	if index < 0 or index >= relic_options.size():
+	if index < 0 or index >= reward_choices.size():
 		return ""
-	var rid := String(relic_options[index])
-	var relic := D.relic_by_id(rid)
-	if relic.is_empty():
+	var choice: Dictionary = reward_choices[index]
+	if String(choice.get("kind", "")) != "relic":
 		return ""
-	var duplicate := relics.has(rid)
-	var gained := 0
-	if duplicate:
-		gained = int(relic.get("shard", 10))
-		relic_shards += gained
-	else:
-		relics.append(rid)
-	last_relic_choice = {"id": rid, "name": String(relic.get("name", rid)), "duplicate": duplicate,
-		"shards": gained, "rarity": int(relic.get("rarity", 0))}
-	reward_relic_chosen = true
-	_emit({"type": "relic", "id": rid, "name": String(relic.get("name", rid)),
-		"duplicate": duplicate, "shards": gained})
-	if reward_item_chosen:
-		state = "leave_choice"
-		_emit({"type": "leave_choice"})
+	var rid := String(choice.get("relic_id", ""))
+	if not choose_reward(index):
+		return ""
 	return rid
 
 
@@ -601,7 +612,7 @@ func relic_count() -> int:
 
 
 func reward_shown_count() -> int:
-	return 1 if reward_item_chosen else 0
+	return 1 if reward_chosen else 0
 
 
 func _compute_run_shards() -> void:
@@ -898,7 +909,7 @@ func tick(dt: float) -> void:
 		return
 	_cleanup_dead()
 
-	# 清完一波：普通波同时展示三选一装备与三选一古遗物（各选一个），选完后继续/离开；最后一波通关并带出装备。
+	# 清完一波：普通波从「2 件装备 + 1 枚古遗物」里三选一，只能选一个；选完后继续/离开；最后一波通关并带出装备。
 	if _wave_spawned >= _wave_total and enemies.is_empty():
 		run_layers_cleared += 1
 		var shard_gain := D.wave_shard_reward(run_layers_cleared)
@@ -910,12 +921,10 @@ func tick(dt: float) -> void:
 			_finish_run("victory")
 		else:
 			state = "reward"
-			reward_item_chosen = false
-			reward_relic_chosen = false
+			reward_chosen = false
 			piece_tokens += 1
 			free_refines += D.FREE_REFINES_PER_WAVE
-			reward_options = _roll_rewards()
-			relic_options = _roll_relic_options()
+			reward_choices = _roll_reward_choices()
 			_emit({"type": "reward"})
 		return
 
@@ -1217,6 +1226,23 @@ func _roll_relic_options() -> Array:
 	var out: Array = []
 	for i in mini(3, ids.size()):
 		out.append(ids[i])
+	return out
+
+
+## 清波奖励三选一：2 件随机装备 + 1 枚随机古遗物，洗牌后发给玩家只选其一。
+func _roll_reward_choices() -> Array:
+	var out: Array = []
+	var items := _roll_rewards()
+	for i in mini(2, items.size()):
+		out.append({"kind": "item", "item": items[i]})
+	var relic_ids := _roll_relic_options()
+	if not relic_ids.is_empty():
+		out.append({"kind": "relic", "relic_id": String(relic_ids[0])})
+	for i in range(out.size() - 1, 0, -1):
+		var j := int(rng.randi_range(0, i))
+		var tmp = out[i]
+		out[i] = out[j]
+		out[j] = tmp
 	return out
 
 

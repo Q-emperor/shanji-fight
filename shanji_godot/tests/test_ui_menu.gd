@@ -148,6 +148,29 @@ func _check_intro(menu: Node) -> void:
 	await process_frame
 	profile.call("load_profile")
 	_eq("回车提交并记住主动选择的默认名", home.visible and profile.get("nickname_set"), true)
+	menu.call("_show_start_screen")
+	await process_frame
+	var ms := menu.find_child("ModeSwitch", true, false) as Control
+	var start_screen := menu.get_node_or_null("StartScreen") as Control
+	_eq("开始界面模式切换可见", ms != null and ms.visible, true)
+	_eq("开始界面模式切换在开始遮罩之上", ms != null and start_screen != null and ms.get_index() > start_screen.get_index(), true)
+	var start_tab_rogue := menu.find_child("ModeTabRogue", true, false) as Button
+	_eq("开始界面有山鸡往事页签", start_tab_rogue != null, true)
+	if start_tab_rogue != null:
+		start_tab_rogue.pressed.emit()
+	await process_frame
+	_eq("开始界面可直接切到山鸡往事", String(menu.get("_page_kind")), "roguelike_lobby")
+	_eq("切入山鸡往事会关掉开始界面", menu.get_node_or_null("StartScreen") == null, true)
+	ms = menu.find_child("ModeSwitch", true, false) as Control
+	_eq("切换后模式切换仍然可见", ms != null and ms.visible, true)
+	var start_tab_paper := menu.find_child("ModeTabPaper", true, false) as Button
+	if start_tab_paper != null:
+		start_tab_paper.pressed.emit()
+	await process_frame
+	_eq("从开始界面切到山鸡往事后可切回纸上谈兵", String(menu.get("_page_kind")), "")
+	_eq("切回后纸上谈兵大厅可见", home.visible, true)
+	ms = menu.find_child("ModeSwitch", true, false) as Control
+	_eq("回到纸上谈兵后模式切换仍可见", ms != null and ms.visible, true)
 	profile.set("player_name", old_name)
 	profile.emit_signal("profile_changed")
 	profile.set("nickname_set", configured)
@@ -898,15 +921,23 @@ func _check_grand_modes(menu: Node) -> void:
 		upgrade_entry.pressed.emit()
 	_eq("大厅进入强化页", String(menu.get("_page_kind")), "rl_upgrade")
 	var upgrade_page := menu.get("_page") as Control
-	_eq("强化页有横向装备列表", upgrade_page != null and upgrade_page.find_child("RlUpgradeList", true, false) != null, true)
-	var up_item_btn: Button = null
+	_eq("强化页有装备牌轮播", upgrade_page != null and upgrade_page.find_child("RlUpgradeCarousel", true, false) != null, true)
+	var up_card: Button = null
 	if upgrade_page != null:
-		for n in upgrade_page.find_children("RlUpgradeItem_*", "Button", true, false):
-			up_item_btn = n as Button
+		for n in upgrade_page.find_children("RlUpgradeCard_*", "Button", true, false):
+			up_card = n as Button
 			break
-	_eq("强化页列出仓库装备", up_item_btn != null, true)
+	_eq("强化页列出装备牌", up_card != null, true)
+	_eq("轮播页未进详情不显示强化按钮", upgrade_page.find_child("UpgradeEnhance", true, false) == null, true)
+	var upgrade_enter := upgrade_page.find_child("RlUpgradeEnter", true, false) as Button
+	_eq("强化页有进入强化界面按钮", upgrade_enter != null, true)
+	if upgrade_enter != null:
+		upgrade_enter.pressed.emit()
+	_eq("进入强化界面后仍是强化页", String(menu.get("_page_kind")), "rl_upgrade")
+	upgrade_page = menu.get("_page") as Control
+	_eq("强化详情页有装备大牌", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailCard", true, false) != null, true)
 	var enh_btn := upgrade_page.find_child("UpgradeEnhance", true, false) as Button if upgrade_page != null else null
-	_eq("强化页有强化按钮", enh_btn != null, true)
+	_eq("强化详情页有强化按钮", enh_btn != null, true)
 	var shards_before := int(rl_store.load_relic_shards())
 	if enh_btn != null:
 		enh_btn.pressed.emit()
@@ -916,6 +947,13 @@ func _check_grand_modes(menu: Node) -> void:
 			upgraded = true
 	_eq("强化页按钮能强化装备", upgraded, true)
 	_eq("强化页消耗碎片", int(rl_store.load_relic_shards()) < shards_before, true)
+	_eq("强化后仍停留在强化详情", String(menu.get("_page_kind")), "rl_upgrade")
+	var up_back := (menu.get("_page") as Control).find_child("RlUpgradeBack", true, false) as Button
+	_eq("强化详情有返回装备牌按钮", up_back != null, true)
+	if up_back != null:
+		up_back.pressed.emit()
+	upgrade_page = menu.get("_page") as Control
+	_eq("从详情返回轮播列表", upgrade_page != null and upgrade_page.find_child("RlUpgradeCarousel", true, false) != null, true)
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page_brk := menu.get("_page") as Control
 	var brk_entry := lobby_page_brk.find_child("RogueMenu_breakthrough", true, false) as Button if lobby_page_brk != null else null

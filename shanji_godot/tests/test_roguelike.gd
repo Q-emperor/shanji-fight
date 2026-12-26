@@ -92,18 +92,26 @@ func _test_wave_flow() -> void:
 	var refines_before := int(sim.free_refines)
 	sim.tick(0.05)
 	_eq("清波进入三选一", String(sim.state), "reward")
-	_eq("装备三选一数量", sim.reward_options.size(), 3)
-	_eq("古遗物三选一数量", sim.relic_options.size(), 3)
+	_eq("装备与遗物合并为三选一", sim.reward_choices.size(), 3)
+	var item_opts := 0
+	var relic_opts := 0
+	for ch in sim.reward_choices:
+		if String(ch.get("kind", "")) == "item":
+			item_opts += 1
+		elif String(ch.get("kind", "")) == "relic":
+			relic_opts += 1
+	_eq("奖励里有 2 件装备", item_opts, 2)
+	_eq("奖励里有 1 枚古遗物", relic_opts, 1)
 	_eq("清波奖励一枚棋子", int(sim.piece_tokens), tokens_before + 1)
 	_eq("清波奖励免费洗练", int(sim.free_refines), refines_before + DATA.FREE_REFINES_PER_WAVE)
-	var chosen: Dictionary = sim.reward_options[0].duplicate(true)
-	_eq("选装备成功", sim.choose_reward(0), true)
-	_eq("选装备后仍在三选一", String(sim.state), "reward")
-	_eq("重复选装备失败", sim.choose_reward(0), false)
-	var rid := String(sim.relic_options[0])
-	_eq("选古遗物成功", sim.choose_relic(0), rid)
-	_eq("装备与遗物都选完进入离开选择", String(sim.state), "leave_choice")
-	_eq("古遗物计入本局", sim.relic_count(), 1)
+	var pick_item := -1
+	for i in sim.reward_choices.size():
+		if String(sim.reward_choices[i].get("kind", "")) == "item":
+			pick_item = i
+			break
+	_eq("选择装备成功", sim.choose_reward(pick_item), true)
+	_eq("选完直接进入离开选择", String(sim.state), "leave_choice")
+	_eq("奖励只能选一次", sim.choose_reward(pick_item), false)
 	_eq("继续挑战进入中场休息", sim.continue_run(), true)
 	_eq("休息状态", String(sim.state), "rest")
 	_check("休息时长 8 秒", absf(float(sim.rest_time) - DATA.REST_DURATION) < 0.01)
@@ -115,8 +123,13 @@ func _test_wave_flow() -> void:
 	sim.enemies.clear()
 	sim.tick(0.05)
 	_eq("第二波清完再次进入三选一", String(sim.state), "reward")
-	sim.choose_reward(0)
-	sim.choose_relic(0)
+	_eq("第二次奖励也是三选一", sim.reward_choices.size(), 3)
+	var pick_item2 := 0
+	for i in sim.reward_choices.size():
+		if String(sim.reward_choices[i].get("kind", "")) == "item":
+			pick_item2 = i
+			break
+	sim.choose_reward(pick_item2)
 	_eq("离开前处于离开选择", String(sim.state), "leave_choice")
 	_eq("离开成功", sim.leave_run(), true)
 	_eq("离开后结算状态", String(sim.state), "extracted")
@@ -324,22 +337,24 @@ func _test_skills_statuses_relics() -> void:
 		sim.skill_cds[i] = 999.0
 	sim.tick(0.05)
 	_check("眩晕结束后恢复攻击", float(dummy.get("hp", 0.0)) < hp_stunned)
-	# 古遗物：三选一、重复转碎片。
+	# 古遗物：统一三选一、重复转碎片、选完直接离开选择。
 	var sim2 = SIM.new()
 	sim2.set_seed(44)
 	sim2.start_run("triangle")
 	sim2.state = "reward"
-	sim2.reward_options = [DATA.make_item("weapon", 0, sim2.rng, "triangle")]
-	sim2.relic_options = ["war_banner", "swift_feather", "iron_heart"]
-	sim2.reward_item_chosen = false
-	sim2.reward_relic_chosen = false
+	sim2.reward_choices = [
+		{"kind": "relic", "relic_id": "war_banner"},
+		{"kind": "item", "item": DATA.make_item("weapon", 0, sim2.rng, "triangle")},
+		{"kind": "item", "item": DATA.make_item("armor", 0, sim2.rng, "triangle")},
+	]
+	sim2.reward_chosen = false
 	sim2.relics = ["war_banner"]
 	sim2.relic_shards = 0
 	_eq("重复古遗物仍可选择", sim2.choose_relic(0), "war_banner")
 	_eq("重复古遗物转为碎片", int(sim2.relic_shards), int(DATA.relic_by_id("war_banner").get("shard", 10)))
 	_eq("重复古遗物不重复计数", sim2.relic_count(), 1)
-	_eq("再选装备后进入离开选择", sim2.choose_reward(0), true)
 	_eq("古遗物选择后进入离开选择", String(sim2.state), "leave_choice")
+	_eq("奖励只能选一次", sim2.choose_reward(1), false)
 
 
 func _test_items_and_enhance() -> void:
@@ -619,13 +634,10 @@ func _test_ui() -> void:
 	sim = play.get("sim")
 	_eq("界面能弹出三选一", String(sim.state), "reward")
 	_eq("三选一浮层显示", bool(play.get("_reward_overlay").visible), true)
-	_eq("合并奖励卡片数量（3 装备+3 遗物）", (play.get("_reward_list") as Node).get_child_count(), 6)
+	_eq("合并奖励卡片数量为三选一", (play.get("_reward_list") as Node).get_child_count(), 3)
 	play.call("_on_reward_choice", 0)
 	await process_frame
-	_eq("选装备后仍在奖励选择", String(sim.state), "reward")
-	play.call("_on_relic_choice", 0)
-	await process_frame
-	_eq("两项选完进入离开选择", String(sim.state), "leave_choice")
+	_eq("选完一项进入离开选择", String(sim.state), "leave_choice")
 	_eq("离开浮层显示", bool(play.get("_leave_overlay").visible), true)
 	play.call("_on_continue_pressed")
 	await process_frame
@@ -640,8 +652,12 @@ func _test_ui() -> void:
 	sim.enemies.clear()
 	play.call("debug_start", "diamond", true, true)
 	sim = play.get("sim")
-	play.call("_on_reward_choice", 0)
-	play.call("_on_relic_choice", 0)
+	var pick_reward := 0
+	for ri in sim.reward_choices.size():
+		if String(sim.reward_choices[ri].get("kind", "")) == "item":
+			pick_reward = ri
+			break
+	play.call("_on_reward_choice", pick_reward)
 	await process_frame
 	play.call("_on_leave_pressed")
 	await process_frame

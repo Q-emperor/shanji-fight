@@ -44,7 +44,6 @@ var _refine_title: Label
 var _refine_old_box: VBoxContainer
 var _refine_new_box: VBoxContainer
 var _warehouse_overlay: Control
-var _relic_overlay: Control
 var _plan_overlay: Control
 var _rest_overlay: Control
 var _rest_timer_lbl: Label
@@ -67,9 +66,6 @@ var _reward_list: GridContainer
 var _reward_title: Label
 var _leave_title: Label
 var _leave_info: Label
-var _relic_title: Label
-var _relic_sub: Label
-var _relic_list: HBoxContainer
 var _plan_title: Label
 var _plan_skill_box: VBoxContainer
 var _plan_passive_box: VBoxContainer
@@ -154,7 +150,6 @@ func _build_controls() -> void:
 
 	_build_class_overlay()
 	_build_reward_overlay()
-	_build_relic_overlay()
 	_build_plan_overlay()
 	_build_leave_overlay()
 	_build_rest_overlay()
@@ -239,59 +234,19 @@ func _build_reward_overlay() -> void:
 	var reward_col := VBoxContainer.new()
 	reward_col.add_theme_constant_override("separation", 10)
 	reward_panel.add_child(reward_col)
-	_reward_title = GameTheme.label("清空一波！同时选择一件装备与一枚古遗物", 23, GOLD)
+	_reward_title = GameTheme.label("清空一波！三选一：选择一件装备或一枚古遗物", 23, GOLD)
 	_reward_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	reward_col.add_child(_reward_title)
 	_reward_list = GridContainer.new()
 	_reward_list.columns = 3
-	_reward_list.add_theme_constant_override("h_separation", 10)
+	_reward_list.add_theme_constant_override("h_separation", 12)
 	_reward_list.add_theme_constant_override("v_separation", 10)
 	reward_col.add_child(_reward_list)
-	var foot := GameTheme.label("左三件装备（先进背包；对应槽位为空自动装备） · 右三枚古遗物（重复获得转残片）；两边都要选一个才能继续。", 12, DIM)
+	var foot := GameTheme.label("三选一只能拿一个：装备进背包（对应槽位为空自动装备），古遗物本局生效（重复获得转残片）。", 12, DIM)
 	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	reward_col.add_child(foot)
 	add_child(_reward_overlay)
 	_reward_overlay.visible = false
-
-
-func _build_relic_overlay() -> void:
-	_relic_overlay = Control.new()
-	_relic_overlay.name = "RelicOverlay"
-	_relic_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_relic_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	var dim := ColorRect.new()
-	dim.color = Color(0.012, 0.022, 0.036, 0.82)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_relic_overlay.add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_relic_overlay.add_child(center)
-	var panel := GameTheme.make_panel(PANEL_BG, 8)
-	panel.custom_minimum_size = Vector2(900, 0)
-	panel.add_theme_constant_override("margin_left", 22)
-	panel.add_theme_constant_override("margin_right", 22)
-	panel.add_theme_constant_override("margin_top", 18)
-	panel.add_theme_constant_override("margin_bottom", 18)
-	center.add_child(panel)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
-	panel.add_child(col)
-	_relic_title = GameTheme.label("选择一枚古遗物", 24, GOLD)
-	_relic_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(_relic_title)
-	_relic_sub = GameTheme.label("", 13, CYAN)
-	_relic_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_relic_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(_relic_sub)
-	_relic_list = HBoxContainer.new()
-	_relic_list.add_theme_constant_override("separation", 14)
-	_relic_list.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(_relic_list)
-	var foot := GameTheme.label("古遗物在本局内持续生效；再次获得同名古遗物会转化为碎片，碎片跨局保留。", 12, DIM)
-	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(foot)
-	add_child(_relic_overlay)
-	_relic_overlay.visible = false
 
 
 func _build_plan_overlay() -> void:
@@ -820,7 +775,7 @@ func _build_warehouse_overlay() -> void:
 
 
 func _layout_controls() -> void:
-	for overlay in [_class_overlay, _reward_overlay, _relic_overlay, _plan_overlay, _leave_overlay, _rest_overlay, _result_overlay, _piece_overlay, _bag_overlay, _warehouse_overlay]:
+	for overlay in [_class_overlay, _reward_overlay, _plan_overlay, _leave_overlay, _rest_overlay, _result_overlay, _piece_overlay, _bag_overlay, _warehouse_overlay]:
 		if overlay != null:
 			(overlay as Control).set_anchors_preset(Control.PRESET_FULL_RECT)
 	var sx := size.x - SIDE_W
@@ -898,7 +853,7 @@ func _start_class(cid: String) -> void:
 
 
 func _close_all_overlays() -> void:
-	for overlay in [_reward_overlay, _relic_overlay, _plan_overlay, _leave_overlay, _rest_overlay, _result_overlay, _piece_overlay, _bag_overlay, _refine_overlay, _warehouse_overlay]:
+	for overlay in [_reward_overlay, _plan_overlay, _leave_overlay, _rest_overlay, _result_overlay, _piece_overlay, _bag_overlay, _refine_overlay, _warehouse_overlay]:
 		if overlay != null:
 			(overlay as Control).visible = false
 	_chooser_slot = -1
@@ -1091,82 +1046,12 @@ func _on_reward_choice(index: int) -> void:
 		queue_redraw()
 
 
-func _on_relic_choice(index: int) -> void:
-	if sim.choose_relic(index) == "":
-		return
-	_sync_controls()
-	_last_state = ""
-	_sync_state_ui()
-	queue_redraw()
-
-
 func _show_rest_overlay() -> void:
 	if _rest_overlay == null:
 		return
 	_rest_timer_lbl.text = "倒计时 %.1f 秒" % float(sim.rest_time)
 	_rest_overlay.visible = true
 	_rest_overlay.move_to_front()
-
-
-func _show_relic_overlay() -> void:
-	for c in _relic_list.get_children():
-		_relic_list.remove_child(c)
-		c.queue_free()
-	_relic_title.text = "第 %d 波清空！选择一枚古遗物" % int(sim.wave)
-	var names: Array = []
-	for rid in sim.relics:
-		var rel := D.relic_by_id(String(rid))
-		if not rel.is_empty():
-			names.append(String(rel.get("name", rid)))
-	_relic_sub.text = "本局已有：%s ｜ 碎片：%d" % ["、".join(names) if not names.is_empty() else "无", _stored_shards]
-	for i in sim.relic_options.size():
-		_relic_list.add_child(_make_relic_card(i))
-	_relic_overlay.visible = true
-	_relic_overlay.move_to_front()
-
-
-func _make_relic_card(index: int) -> PanelContainer:
-	var rid := String(sim.relic_options[index])
-	var relic := D.relic_by_id(rid)
-	var rinfo := D.relic_rarity_info(relic)
-	var rar_color := Color(String(rinfo.get("color", "c8d2de")))
-	var panel := GameTheme.make_panel(Color(0.06, 0.10, 0.14, 0.96), 6)
-	panel.custom_minimum_size = Vector2(320, 0)
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var edge := StyleBoxFlat.new()
-	edge.bg_color = Color(0.06, 0.10, 0.14, 0.96)
-	edge.border_color = rar_color
-	edge.set_border_width_all(2)
-	edge.set_corner_radius_all(6)
-	edge.content_margin_left = 9
-	edge.content_margin_right = 9
-	edge.content_margin_top = 9
-	edge.content_margin_bottom = 9
-	panel.add_theme_stylebox_override("panel", edge)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 4)
-	panel.add_child(col)
-	var title := GameTheme.label("[%s] %s" % [String(rinfo.get("name", "普通")), String(relic.get("name", "?"))], 14, rar_color)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(title)
-	col.add_child(GameTheme.label("古遗物", 11, DIM))
-	var desc := GameTheme.label(String(relic.get("desc", "")), 12, TEXT)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(0, 90)
-	col.add_child(desc)
-	var own := sim.has_relic(rid)
-	col.add_child(GameTheme.label("重复转残片 +%d" % int(relic.get("shard", 10)), 11, GOLD if own else DIM))
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(spacer)
-	var pick := GameTheme.make_button("选择遗物", Color("#3f6b52"), 13, 12)
-	pick.name = "RelicPick_%d" % index
-	if bool(sim.reward_relic_chosen):
-		pick.disabled = true
-		pick.text = "已选择"
-	pick.pressed.connect(_on_relic_choice.bind(index))
-	col.add_child(pick)
-	return panel
 
 
 func _process(delta: float) -> void:
@@ -1306,12 +1191,12 @@ func _sync_state_ui() -> void:
 		_last_state = st
 		_last_wave = int(sim.wave)
 		_last_class = String(sim.class_id)
-		for ov in [_reward_overlay, _relic_overlay, _leave_overlay, _rest_overlay, _result_overlay]:
+		for ov in [_reward_overlay, _leave_overlay, _rest_overlay, _result_overlay]:
 			if ov != null:
 				(ov as Control).visible = false
 		_sync_controls()
 		match st:
-			"reward", "relic_reward":
+			"reward":
 				_show_reward_overlay()
 			"leave_choice":
 				_show_leave_overlay()
@@ -1349,55 +1234,124 @@ func _show_reward_overlay() -> void:
 	for c in _reward_list.get_children():
 		_reward_list.remove_child(c)
 		c.queue_free()
-	_reward_title.text = "第 %d 层清空！选择一件装备与一枚古遗物（棋子 +1 · 洗练 +1）" % int(sim.wave)
-	for i in sim.reward_options.size():
-		_reward_list.add_child(_make_item_card(sim.reward_options[i], i))
-	for i in sim.relic_options.size():
-		_reward_list.add_child(_make_relic_card(i))
+	_reward_title.text = "第 %d 层清空！三选一（棋子 +1 · 洗练 +1）" % int(sim.wave)
+	var foot := _reward_list.get_parent().get_child(_reward_list.get_parent().get_child_count() - 1) as Label
+	if foot != null:
+		foot.text = "三选一只能拿一个：装备进背包（对应槽位为空自动装备），古遗物本局生效（重复获得转残片）。"
+	for i in sim.reward_choices.size():
+		_reward_list.add_child(_make_reward_card(sim.reward_choices[i], i))
 	_reward_overlay.visible = true
 	_reward_overlay.move_to_front()
-	if bool(sim.reward_item_chosen) and bool(sim.reward_relic_chosen):
+	if bool(sim.reward_chosen):
 		_last_state = ""
 		_sync_state_ui()
 
 
-func _make_item_card(item: Dictionary, index: int) -> PanelContainer:
+func _add_affix_line(parent: VBoxContainer, entry: Dictionary, val_size: int, compact := false) -> void:
+	var kind := String(entry.get("kind", ""))
+	var tag_col := Color(0.84, 0.88, 0.92, 0.62)
+	var tag_size := 10 if not compact else 9
+	if kind == "main":
+		tag_col = Color(0.94, 0.80, 0.50, 0.95)
+	elif kind == "sub":
+		tag_size = maxi(8, tag_size - 1)
+	else:
+		tag_size = maxi(8, tag_size - 2)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var tag := GameTheme.label(String(entry.get("label", "")), tag_size, tag_col)
+	tag.custom_minimum_size = Vector2(44, 0)
+	row.add_child(tag)
+	var val_col := Color("#f0ecdf") if kind == "main" else Color("#c4cfdc")
+	row.add_child(GameTheme.label(String(entry.get("text", "")), val_size, val_col))
+	parent.add_child(row)
+
+
+func _make_reward_card(choice: Dictionary, index: int) -> PanelContainer:
+	var kind := String(choice.get("kind", ""))
+	if kind == "relic":
+		return _make_relic_reward_card(String(choice.get("relic_id", "")), index)
+	var item: Dictionary = choice.get("item", {})
 	var rar_color := Color(String(item.get("color", "e8eef5")))
 	var panel := GameTheme.make_panel(Color(0.06, 0.10, 0.14, 0.96), 6)
-	panel.custom_minimum_size = Vector2(320, 0)
+	panel.custom_minimum_size = Vector2(330, 0)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var edge := StyleBoxFlat.new()
 	edge.bg_color = Color(0.06, 0.10, 0.14, 0.96)
 	edge.border_color = rar_color
 	edge.set_border_width_all(2)
 	edge.set_corner_radius_all(6)
-	edge.content_margin_left = 9
-	edge.content_margin_right = 9
-	edge.content_margin_top = 9
-	edge.content_margin_bottom = 9
+	edge.content_margin_left = 10
+	edge.content_margin_right = 10
+	edge.content_margin_top = 10
+	edge.content_margin_bottom = 10
 	panel.add_theme_stylebox_override("panel", edge)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 3)
+	col.add_theme_constant_override("separation", 4)
 	panel.add_child(col)
-	var title := GameTheme.label("[%s] %s" % [String(item.get("rarity_name", "普通")), String(item.get("name", "?"))], 14, rar_color)
+	var title := GameTheme.label("[%s] %s" % [String(item.get("rarity_name", "普通")), String(item.get("name", "?"))], 16, rar_color)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(title)
 	var cls_txt := "通用"
 	if String(item.get("class_id", "")) != "":
 		cls_txt = D.class_name_of(String(item.get("class_id", "")))
-	col.add_child(GameTheme.label("%s · %s" % [String(item.get("slot_name", "")), cls_txt], 11, DIM))
-	var main: Dictionary = item.get("main", {})
-	col.add_child(GameTheme.label("主｜" + D.stat_value_text(String(main.get("stat", "")), float(main.get("value", 0.0))), 12, TEXT))
-	var sub: Dictionary = item.get("sub", {})
-	col.add_child(GameTheme.label("副｜" + D.stat_value_text(String(sub.get("stat", "")), float(sub.get("value", 0.0))), 11, Color("#b8c8da")))
-	for s2 in item.get("subs", []):
-		col.add_child(GameTheme.label("子｜" + D.stat_value_text(String(s2.get("stat", "")), float(s2.get("value", 0.0))), 11, Color("#b8c8da")))
+	col.add_child(GameTheme.label("装备 · %s · %s" % [String(item.get("slot_name", "")), cls_txt], 11, DIM))
+	for entry in D.affix_entries(item):
+		var entry_kind := String(entry.get("kind", ""))
+		var vsize := 17 if entry_kind == "main" else (13 if entry_kind == "sub" else 11)
+		_add_affix_line(col, entry, vsize, true)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
 	var pick := GameTheme.make_button("选择装备", Color("#3f6b52"), 13, 12)
 	pick.name = "RewardPick_%d" % index
-	if bool(sim.reward_item_chosen):
+	pick.set_meta("reward_kind", "item")
+	if bool(sim.reward_chosen):
+		pick.disabled = true
+		pick.text = "已选择"
+	pick.pressed.connect(_on_reward_choice.bind(index))
+	col.add_child(pick)
+	return panel
+
+
+func _make_relic_reward_card(rid: String, index: int) -> PanelContainer:
+	var relic := D.relic_by_id(rid)
+	var rinfo := D.relic_rarity_info(relic)
+	var rar_color := Color(String(rinfo.get("color", "c8d2de")))
+	var panel := GameTheme.make_panel(Color(0.06, 0.10, 0.14, 0.96), 6)
+	panel.custom_minimum_size = Vector2(330, 0)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var edge := StyleBoxFlat.new()
+	edge.bg_color = Color(0.06, 0.10, 0.14, 0.96)
+	edge.border_color = rar_color
+	edge.set_border_width_all(2)
+	edge.set_corner_radius_all(6)
+	edge.content_margin_left = 10
+	edge.content_margin_right = 10
+	edge.content_margin_top = 10
+	edge.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel", edge)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 5)
+	panel.add_child(col)
+	var title := GameTheme.label("[%s] %s" % [String(rinfo.get("name", "普通")), String(relic.get("name", "?"))], 16, rar_color)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(title)
+	col.add_child(GameTheme.label("古遗物", 11, DIM))
+	var desc := GameTheme.label(String(relic.get("desc", "")), 13, TEXT)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size = Vector2(0, 86)
+	col.add_child(desc)
+	var own := sim.has_relic(rid)
+	var own_txt := ("本局已有 · 重复转残片 +%d" % int(relic.get("shard", 10))) if own else "本局未持有 · 获得后本局生效"
+	col.add_child(GameTheme.label(own_txt, 11, GOLD if own else DIM))
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(spacer)
+	var pick := GameTheme.make_button("选择遗物", Color("#3f6b52"), 13, 12)
+	pick.name = "RewardPick_%d" % index
+	pick.set_meta("reward_kind", "relic")
+	if bool(sim.reward_chosen):
 		pick.disabled = true
 		pick.text = "已选择"
 	pick.pressed.connect(_on_reward_choice.bind(index))
@@ -1408,11 +1362,9 @@ func _make_item_card(item: Dictionary, index: int) -> PanelContainer:
 func _show_leave_overlay() -> void:
 	if _reward_overlay != null:
 		_reward_overlay.visible = false
-	if _relic_overlay != null:
-		_relic_overlay.visible = false
 	var count: int = sim._run_items().size()
 	_leave_title.text = "第 %d 层清空！继续还是离开？" % int(sim.wave)
-	_leave_info.text = "当前本局共有 %d 件装备（已装备 + 背包），残片累计 %d。\n继续：先进入中场休息，休息结束后进入第 %d 层；离开：带出全部装备，按层数结算残片并入仓库。" % [
+	_leave_info.text = "当前本局共有 %d 件装备（已装备 + 背包），残片累计 %d。\n继续：先进入中场休息，休息结束后进入第 %d 层；离开：带出全部装备与已累积的残片，并入仓库。" % [
 		count, int(sim.run_shards_total), int(sim.wave) + 1]
 	_leave_overlay.visible = true
 	_leave_overlay.move_to_front()
@@ -1453,8 +1405,6 @@ func _show_result_overlay() -> void:
 			int(sim.lost_items.size())]
 	if _leave_overlay != null:
 		_leave_overlay.visible = false
-	if _relic_overlay != null:
-		_relic_overlay.visible = false
 	if _reward_overlay != null:
 		_reward_overlay.visible = false
 	if _rest_overlay != null:
@@ -1489,9 +1439,9 @@ func _make_item_row(item: Dictionary, mode: String, key) -> PanelContainer:
 	if String(item.get("class_id", "")) != "":
 		cls_txt = D.class_name_of(String(item.get("class_id", "")))
 	top.add_child(GameTheme.label("%s · %s" % [String(item.get("slot_name", "")), cls_txt], 11, DIM))
-	for line_i in range(1, D.item_lines(item).size()):
-		var line_txt := String(D.item_lines(item)[line_i])
-		col.add_child(GameTheme.label(line_txt, 12, Color("#b8c8da")))
+	for entry in D.affix_entries(item):
+		var entry_kind := String(entry.get("kind", ""))
+		_add_affix_line(col, entry, 15 if entry_kind == "main" else (12 if entry_kind == "sub" else 11), true)
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 6)
 	col.add_child(btns)
@@ -2258,8 +2208,6 @@ func debug_to_leave() -> void:
 	debug_start("triangle", true, true)
 	if String(sim.state) == "reward":
 		sim.choose_reward(0)
-	if String(sim.state) == "relic_reward":
-		sim.choose_relic(0)
 	if _reward_overlay != null:
 		_reward_overlay.visible = false
 	_last_state = ""
@@ -2267,15 +2215,9 @@ func debug_to_leave() -> void:
 	queue_redraw()
 
 
+## 新版奖励面板本身就是「装备 + 古遗物三选一」，保留该钩子用于截图。
 func debug_to_relic() -> void:
 	debug_start("triangle", true, true)
-	if String(sim.state) == "reward":
-		sim.choose_reward(0)
-	if _reward_overlay != null:
-		_reward_overlay.visible = false
-	_last_state = ""
-	_sync_state_ui()
-	queue_redraw()
 
 
 func debug_open_plan(cid: String = "triangle") -> void:

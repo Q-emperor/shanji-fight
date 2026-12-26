@@ -14,6 +14,8 @@ const REPLAY_VIEWER := preload("res://scripts/ui/replay_viewer.gd")
 const ROGUELIKE_PLAY := preload("res://scripts/ui/roguelike_play.gd")
 const ROGUELIKE_LOBBY := preload("res://scripts/ui/roguelike_lobby.gd")
 const RL_SKILL_CARD := preload("res://scripts/ui/roguelike_skill_card.gd")
+const RL_EQUIP_CARD := preload("res://scripts/ui/roguelike_equip_card.gd")
+const RL_EQUIP_CAROUSEL := preload("res://scripts/ui/roguelike_equip_carousel.gd")
 const RL_DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 const RL_STORE := preload("res://scripts/roguelike/roguelike_store.gd")
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
@@ -177,6 +179,7 @@ var _rl_break_note := ""
 var _rl_upgrade_cid := ""
 var _rl_upgrade_uid := ""
 var _rl_upgrade_note := ""
+var _rl_upgrade_view := "carousel"
 
 var _gallery: Array = []
 
@@ -216,22 +219,27 @@ func _show_start_screen() -> void:
 	_home.hide()
 	_enter_btn.hide()
 	_tips_timer.stop()
-	_update_mode_switch()
 	_start_screen = preload("res://scripts/ui/start_screen.gd").new()
 	_start_screen.name = "StartScreen"
 	add_child(_start_screen)
 	_start_screen.connect("entered", _enter_home, CONNECT_ONE_SHOT)
+	_update_mode_switch()
+	if _mode_switch != null and is_instance_valid(_mode_switch):
+		_mode_switch.move_to_front()
 
 
 func _enter_home() -> void:
-	_update_mode_switch()
 	_menu_dim.color = MENU_BG_DIM
-	_start_screen.hide()
-	_start_screen.queue_free()
+	if is_instance_valid(_start_screen):
+		_start_screen.hide()
+		_start_screen.queue_free()
 	_start_screen = null
 	_home.show()
 	_enter_btn.show()
 	_tips_timer.start()
+	_update_mode_switch()
+	if _mode_switch != null and is_instance_valid(_mode_switch):
+		_mode_switch.move_to_front()
 
 
 # ---------------------------------------------------------------------------
@@ -925,11 +933,13 @@ func _update_mode_switch() -> void:
 	if _mode_switch == null or not is_instance_valid(_mode_switch):
 		return
 	var show := _page_kind == "" or _page_kind == "roguelike_lobby"
-	_mode_switch.visible = show and is_instance_valid(_start_screen) == false
+	_mode_switch.visible = show
 	_refresh_mode_switch()
 
 
 func _switch_mode_home(mode: String) -> void:
+	if is_instance_valid(_start_screen):
+		_enter_home()
 	if mode == "paper":
 		_grand_mode = "paper"
 		if _page_kind == "roguelike_lobby":
@@ -2217,7 +2227,16 @@ func _rl_upgrade_find(items: Array, uid: String) -> Dictionary:
 
 
 func _rl_on_upgrade_item_pressed(uid: String) -> void:
+	if uid == "":
+		return
+	_rl_upgrade_view = "detail"
 	_rl_upgrade_uid = uid
+	_rl_upgrade_note = ""
+	_open_roguelike_upgrade_page(_rl_upgrade_cid)
+
+
+func _rl_on_upgrade_back() -> void:
+	_rl_upgrade_view = "carousel"
 	_rl_upgrade_note = ""
 	_open_roguelike_upgrade_page(_rl_upgrade_cid)
 
@@ -2243,68 +2262,104 @@ func _rl_on_upgrade_enhance() -> void:
 	_open_roguelike_upgrade_page(_rl_upgrade_cid)
 
 
-func _open_roguelike_upgrade_page(cid: String = "") -> void:
-	if cid == "":
-		cid = _rl_page_class
-	if RL_DATA.class_by_id(cid).is_empty():
-		cid = "triangle"
-	_rl_upgrade_cid = cid
-	_rl_page_class = cid
-	var store = _rl_store()
-	var all_items: Array = store.load_items()
-	var shards: int = int(store.load_relic_shards())
-	var items: Array = []
-	for it in all_items:
-		if it is Dictionary and RL_DATA.is_compatible(it, cid):
-			items.append(it)
-	if _rl_upgrade_find(items, _rl_upgrade_uid).is_empty():
-		_rl_upgrade_uid = String((items[0] as Dictionary).get("uid", "")) if not items.is_empty() else ""
-	var body := _make_page("rl_upgrade", "装备强化", "ENHANCE", "大厅", _open_roguelike_lobby_page)
-	body.add_child(_rl_class_tabs("RlUpgradeClass", cid, func(new_cid):
-		_rl_upgrade_uid = ""
-		_rl_upgrade_note = ""
-		_open_roguelike_upgrade_page(new_cid)))
-	body.add_child(GameTheme.label("消耗残卷碎片强化装备，主词条数值提升；副词条、子词条与品质不变。当前残卷碎片：%d。" % shards, 13, TEXT_DIM))
-	if _rl_upgrade_note != "":
-		var note := GameTheme.label(_rl_upgrade_note, 13, GOLD)
-		note.name = "RlUpgradeNote"
-		body.add_child(note)
-		_rl_upgrade_note = ""
+func _rl_add_affix_row(parent: VBoxContainer, tag_text: String, value_text: String,
+		tag_size: int, value_size: int, tag_col: Color, value_col: Color) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var tag := GameTheme.label(tag_text, tag_size, tag_col)
+	tag.custom_minimum_size = Vector2(52, 0)
+	row.add_child(tag)
+	var value := GameTheme.label(value_text, value_size, value_col)
+	value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(value)
+	parent.add_child(row)
+
+
+func _rl_upgrade_build_carousel(items: Array, body: VBoxContainer, uid: String) -> void:
+	var hint := GameTheme.label("左右旋转装备牌 · 点击两侧装备牌切换，点击中央装备牌进入强化详情。", 13, TEXT_DIM)
+	body.add_child(hint)
+	var carousel: Control = RL_EQUIP_CAROUSEL.new()
+	carousel.name = "RlUpgradeCarousel"
+	carousel.custom_minimum_size = Vector2(0, 372)
+	carousel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	carousel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(carousel)
+	var index_lbl := GameTheme.label("", 13, TEXT_DIM)
+	index_lbl.name = "RlUpgradeIndex"
+	index_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	index_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var prev_btn := _ghost_button("‹ 上一件", func(): carousel.call("move_selection", -1), 13)
+	prev_btn.name = "RlUpgradePrev"
+	prev_btn.custom_minimum_size = Vector2(120, 36)
+	var next_btn := _ghost_button("下一件 ›", func(): carousel.call("move_selection", 1), 13)
+	next_btn.name = "RlUpgradeNext"
+	next_btn.custom_minimum_size = Vector2(120, 36)
+	var enter_btn := GameTheme.make_button("进入强化", Color("#3d6b52"), 14, 18)
+	enter_btn.name = "RlUpgradeEnter"
+	enter_btn.custom_minimum_size = Vector2(140, 38)
+	enter_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	carousel.call("set_items", items, uid)
+	for card in carousel.get("cards"):
+		var it: Dictionary = card.get("item")
+		if card != null and is_instance_valid(card):
+			card.name = "RlUpgradeCard_" + String(it.get("uid", ""))
+	var sync_sel := func(idx: int):
+		var cur_it: Dictionary = carousel.call("get_selected_item")
+		_rl_upgrade_uid = String(cur_it.get("uid", ""))
+		index_lbl.text = "%d / %d" % [idx + 1, items.size()]
+		prev_btn.disabled = idx <= 0
+		next_btn.disabled = idx >= items.size() - 1
+		enter_btn.disabled = cur_it.is_empty()
+	carousel.connect("selection_changed", sync_sel)
+	carousel.connect("item_activated", func(idx: int):
+		var cur_it: Dictionary = carousel.call("get_selected_item")
+		_rl_on_upgrade_item_pressed(String(cur_it.get("uid", ""))))
+	enter_btn.pressed.connect(func(): _rl_on_upgrade_item_pressed(_rl_upgrade_uid))
+	sync_sel.call(int(carousel.get("selected_index")))
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 10)
+	bottom.add_child(prev_btn)
+	bottom.add_child(index_lbl)
+	bottom.add_child(next_btn)
+	bottom.add_child(enter_btn)
+	body.add_child(bottom)
+
+
+func _rl_upgrade_build_detail(items: Array, cur: Dictionary, shards: int, body: VBoxContainer) -> void:
+	var top_row := HBoxContainer.new()
+	body.add_child(top_row)
+	var back := _ghost_button("‹ 返回装备牌", _rl_on_upgrade_back, 13)
+	back.name = "RlUpgradeBack"
+	back.custom_minimum_size = Vector2(128, 34)
+	top_row.add_child(back)
+	var tip := GameTheme.label("装备强化", 14, GOLD)
+	tip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top_row.add_child(tip)
+
 	var cols := HBoxContainer.new()
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 16)
+	cols.add_theme_constant_override("separation", 20)
 	body.add_child(cols)
-	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(430, 0)
-	left.add_theme_constant_override("separation", 8)
-	cols.add_child(left)
-	left.add_child(_section_title("装备列表"))
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	left.add_child(scroll)
-	var list := VBoxContainer.new()
-	list.name = "RlUpgradeList"
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 8)
-	scroll.add_child(list)
-	if items.is_empty():
-		var empty := GameTheme.label("仓库里还没有 %s 可用的装备。" % RL_DATA.class_name_of(cid), 14, TEXT_DIM)
-		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		list.add_child(empty)
-	for it in items:
-		var uid := String((it as Dictionary).get("uid", ""))
-		var b := GameTheme.make_button("", Color("#31465e"), 13, 10)
-		b.name = "RlUpgradeItem_" + uid
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.custom_minimum_size = Vector2(0, 66)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.toggle_mode = true
-		b.button_pressed = uid == _rl_upgrade_uid
-		b.text = "%s\n%s" % [_rl_item_title(it), _rl_item_summary(it)]
-		b.pressed.connect(_rl_on_upgrade_item_pressed.bind(uid))
-		list.add_child(b)
+
+	var left_wrap := VBoxContainer.new()
+	left_wrap.custom_minimum_size = Vector2(330, 0)
+	left_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_child(left_wrap)
+	var card_center := CenterContainer.new()
+	card_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_wrap.add_child(card_center)
+	var big_card: Control = RL_EQUIP_CARD.new()
+	big_card.name = "RlUpgradeDetailCard"
+	big_card.custom_minimum_size = Vector2(270, 382)
+	big_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	big_card.call("setup", cur, true)
+	card_center.add_child(big_card)
+	var click_hint := GameTheme.label("点击上方「返回装备牌」继续旋转切换", 11, Color(0.65, 0.72, 0.80, 0.65))
+	click_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	left_wrap.add_child(click_hint)
+
 	var right := PanelContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_stylebox_override("panel", _panel_box(false))
@@ -2316,16 +2371,9 @@ func _open_roguelike_upgrade_page(cid: String = "") -> void:
 	rmargin.add_theme_constant_override("margin_bottom", 18)
 	right.add_child(rmargin)
 	var rcol := VBoxContainer.new()
-	rcol.add_theme_constant_override("separation", 10)
+	rcol.add_theme_constant_override("separation", 8)
 	rmargin.add_child(rcol)
-	var cur := _rl_upgrade_find(items, _rl_upgrade_uid)
-	if cur.is_empty():
-		var hint := GameTheme.label("从左侧选一件装备查看强化详情。", 15, TEXT_DIM)
-		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		hint.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		rcol.add_child(hint)
-		return
+
 	var level := RL_DATA.enhance_level(cur)
 	var is_max := level >= RL_DATA.MAX_ENHANCE
 	var next_level := mini(level + 1, RL_DATA.MAX_ENHANCE)
@@ -2345,24 +2393,28 @@ func _open_roguelike_upgrade_page(cid: String = "") -> void:
 	sep.color = Color(0.45, 0.50, 0.58, 0.35)
 	sep.custom_minimum_size = Vector2(0, 1)
 	rcol.add_child(sep)
+
 	var main: Dictionary = cur.get("main", {})
 	var main_stat := String(main.get("stat", ""))
-	var main_before := float(main.get("value", 0.0)) + float(RL_DATA.ENHANCE_STEP.get(String(cur.get("slot", "")), 1.0)) * float(level)
 	var step := float(RL_DATA.ENHANCE_STEP.get(String(cur.get("slot", "")), 1.0))
+	var main_before := float(main.get("value", 0.0)) + step * float(level)
 	var main_after := main_before + step
-	var stat_row := HBoxContainer.new()
-	stat_row.add_theme_constant_override("separation", 12)
-	rcol.add_child(stat_row)
-	stat_row.add_child(GameTheme.label("主词条", 15, GOLD))
-	stat_row.add_child(GameTheme.label("%s  →  %s" % [
+	var main_val_txt := "%s  →  %s" % [
 		RL_DATA.stat_value_text(main_stat, main_before),
-		RL_DATA.stat_value_text(main_stat, main_after) if not is_max else "已满级"], 20, Color("#e7f2ff")))
+		RL_DATA.stat_value_text(main_stat, main_after) if not is_max else "已满级"]
+	_rl_add_affix_row(rcol, "主词条", main_val_txt, 11, 21, GOLD, Color("#f0f4fa"))
 	var sub: Dictionary = cur.get("sub", {})
-	rcol.add_child(GameTheme.label("副词条：%s" % RL_DATA.stat_value_text(String(sub.get("stat", "")), float(sub.get("value", 0.0))), 14, TEXT))
+	if not sub.is_empty():
+		_rl_add_affix_row(rcol, "副词条",
+			RL_DATA.stat_value_text(String(sub.get("stat", "")), float(sub.get("value", 0.0))),
+			10, 15, Color(0.90, 0.82, 0.60, 0.85), Color("#dbe5f0"))
 	var subs: Array = cur.get("subs", [])
-	for i in subs.size():
-		var s: Dictionary = subs[i]
-		rcol.add_child(GameTheme.label("子词条 %d：%s" % [i + 1, RL_DATA.stat_value_text(String(s.get("stat", "")), float(s.get("value", 0.0)))], 14, TEXT))
+	for s in subs:
+		var sdict: Dictionary = s
+		_rl_add_affix_row(rcol, "子词条",
+			RL_DATA.stat_value_text(String(sdict.get("stat", "")), float(sdict.get("value", 0.0))),
+			9, 13, Color(0.72, 0.78, 0.86, 0.72), Color("#c4cfdc"))
+
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rcol.add_child(spacer)
@@ -2387,6 +2439,50 @@ func _open_roguelike_upgrade_page(cid: String = "") -> void:
 	enhance_btn.disabled = is_max or shards < cost
 	enhance_btn.pressed.connect(_rl_on_upgrade_enhance)
 	rcol.add_child(enhance_btn)
+
+
+func _open_roguelike_upgrade_page(cid: String = "", view: String = "") -> void:
+	if view != "":
+		_rl_upgrade_view = view
+	if cid == "":
+		cid = _rl_page_class
+		_rl_upgrade_view = "carousel"
+		_rl_upgrade_uid = ""
+	if RL_DATA.class_by_id(cid).is_empty():
+		cid = "triangle"
+	_rl_upgrade_cid = cid
+	_rl_page_class = cid
+	var store = _rl_store()
+	var all_items: Array = store.load_items()
+	var shards: int = int(store.load_relic_shards())
+	var items: Array = []
+	for it in all_items:
+		if it is Dictionary and RL_DATA.is_compatible(it, cid):
+			items.append(it)
+	if _rl_upgrade_find(items, _rl_upgrade_uid).is_empty():
+		_rl_upgrade_uid = String((items[0] as Dictionary).get("uid", "")) if not items.is_empty() else ""
+	var body := _make_page("rl_upgrade", "装备强化", "ENHANCE", "大厅", _open_roguelike_lobby_page)
+	body.add_child(_rl_class_tabs("RlUpgradeClass", cid, func(new_cid):
+		_rl_upgrade_uid = ""
+		_rl_upgrade_note = ""
+		_rl_upgrade_view = "carousel"
+		_open_roguelike_upgrade_page(new_cid)))
+	body.add_child(GameTheme.label("消耗残卷碎片强化装备，主词条数值提升；副词条、子词条与品质不变。当前残卷碎片：%d。" % shards, 13, TEXT_DIM))
+	if _rl_upgrade_note != "":
+		var note := GameTheme.label(_rl_upgrade_note, 13, GOLD)
+		note.name = "RlUpgradeNote"
+		body.add_child(note)
+		_rl_upgrade_note = ""
+	if items.is_empty():
+		var empty := GameTheme.label("仓库里还没有 %s 可用的装备。" % RL_DATA.class_name_of(cid), 14, TEXT_DIM)
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(empty)
+		return
+	var cur := _rl_upgrade_find(items, _rl_upgrade_uid)
+	if _rl_upgrade_view == "detail" and not cur.is_empty():
+		_rl_upgrade_build_detail(items, cur, shards, body)
+	else:
+		_rl_upgrade_build_carousel(items, body, _rl_upgrade_uid)
 
 
 func _open_platform_page() -> void:
@@ -3757,7 +3853,13 @@ func _maybe_shot() -> void:
 			elif rl_view == "break":
 				_open_roguelike_break_page()
 			elif rl_view == "upgrade":
-				_open_roguelike_upgrade_page()
+				_open_roguelike_upgrade_page(_str_arg(args, "--rl-class", ""))
+				if args.has("--rl-upgrade-detail") and is_instance_valid(_page):
+					var up_page := _page as Control
+					var first_uid := _rl_upgrade_uid
+					if first_uid != "":
+						_rl_on_upgrade_item_pressed(first_uid)
+					up_page = _page as Control
 			elif args.has("--rl-lobby-hover") and is_instance_valid(_page):
 				var lobby_node := _page.find_child("RoguelikeLobby", true, false)
 				if lobby_node != null:

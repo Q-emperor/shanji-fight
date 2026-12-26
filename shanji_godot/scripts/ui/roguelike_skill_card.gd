@@ -53,6 +53,18 @@ func setup(data: Dictionary, type: String, color: Color, compact_mode := false) 
 func _get_drag_data(_at_position: Vector2) -> Variant:
 	if payload_id == "" or bool(card_data.get("base", false)):
 		return null
+	var holder := Control.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var preview := RogueSkillCard.new()
+	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview.focus_mode = Control.FOCUS_NONE
+	preview.size = Vector2(92, 128)
+	preview.position = -preview.size * 0.5
+	preview.setup(card_data, skill_type, accent, false)
+	preview.set_card_state(true, equipped)
+	preview.modulate.a = 0.92
+	holder.add_child(preview)
+	set_drag_preview(holder)
 	return {"rl_skill_id": payload_id, "rl_skill_type": payload_type}
 
 
