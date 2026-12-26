@@ -4930,6 +4930,15 @@ func _maybe_shot() -> void:
 		if hub_node != null:
 			hub_node.call("force_hover", _int_arg(args, "--card-hover", 1))
 			await get_tree().create_timer(0.5).timeout
+	if args.has("--codex-intro") and (_page_kind == "codex" or _page_kind == "card_types") and is_instance_valid(_page):
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var intro_hub := _page.find_child("CodexHub", true, false)
+		if intro_hub == null:
+			intro_hub = _page.find_child("CardTypeHub", true, false)
+		if intro_hub != null:
+			var raw_intro_t := _str_arg(args, "--codex-intro", "0.22")
+			intro_hub.call("debug_hold_intro", float(raw_intro_t) if raw_intro_t.is_valid_float() else 0.22)
 	if args.has("--portal"):
 		await get_tree().process_frame
 		await get_tree().process_frame

@@ -19,6 +19,8 @@ const ARC_HEIGHT := 40.0         ## 弧形最大高度
 const HOVER_LIFT := 100.0        ## 悬停时提升的像素高度
 const HOVER_SCALE := 1.5         ## 悬停时放大倍数
 const SETTLE_SPEED := 14.0       ## 平滑跟随速度（接近教程 0.3s SINE EASE_OUT）
+const INTRO_STAGGER := 0.07       ## 入场错峰
+const INTRO_DURATION := 0.58      ## 单张牌飞入时长
 
 const CELL_W := CodexFlashCard.CONTROL_W
 const CELL_H := CodexFlashCard.CONTROL_H
@@ -34,6 +36,11 @@ var _cur_scale: Array[float] = []
 var _hovered := -1
 var _forced_hover := -1
 var _layout_ready := false
+var _intro_active := false
+var _intro_time := 0.0
+var _intro_from_pos: Array[Vector2] = []
+var _intro_from_rot: Array[float] = []
+var _intro_from_scale: Array[float] = []
 
 
 func _ready() -> void:
@@ -103,14 +110,25 @@ func _recalc_base() -> void:
 		_base_pos[i] = Vector2(visual_left - control_offset_x, base_y - arc)
 		_base_rot[i] = rot
 		_base_arc[i] = arc
+	var first_layout := not _layout_ready
 	_layout_ready = true
-	## 首次排布直接落位，不做入场漂移；之后窗口变化时平滑跟上。
-	for i in n:
-		_apply_target(i, true)
+	if first_layout:
+		## 首次入场：三张牌从角落飞到扇形基准位。
+		_start_intro()
+	else:
+		## 入场中窗口变化：直接收尾到新基准位，避免停在旧坐标。
+		if _intro_active:
+			_finish_intro_now()
+		for i in n:
+			_apply_target(i, true)
 
 
 func _process(delta: float) -> void:
 	if not _layout_ready:
+		return
+	if _intro_active:
+		_intro_time += delta
+		_update_intro()
 		return
 	_update_hover()
 	var k := 1.0 - exp(-SETTLE_SPEED * delta)
@@ -123,6 +141,109 @@ func _process(delta: float) -> void:
 		card.position = _cur_pos[i]
 		card.rotation = _cur_rot[i]
 		card.scale = Vector2.ONE * _cur_scale[i]
+
+
+## 入场：三张牌分别从左下角、右上角、右下角飞入扇形基准位。
+func _start_intro() -> void:
+	var n := _cards.size()
+	_intro_active = true
+	_intro_time = 0.0
+	_hovered = -1
+	_intro_from_pos.resize(n)
+	_intro_from_rot.resize(n)
+	_intro_from_scale.resize(n)
+	for i in n:
+		var card := _cards[i]
+		var from_pos: Vector2
+		var from_rot: float
+		if i == 0:
+			from_pos = Vector2(-CELL_W * 1.25, size.y - CELL_H * 0.28)
+			from_rot = -0.85
+		elif i == n - 1:
+			from_pos = Vector2(size.x - CELL_W * 0.22, size.y - CELL_H * 0.28)
+			from_rot = 0.85
+		else:
+			from_pos = Vector2(size.x - CELL_W * 0.35, -CELL_H * 0.82)
+			from_rot = 0.55
+		_intro_from_pos[i] = from_pos
+		_intro_from_rot[i] = from_rot
+		_intro_from_scale[i] = 0.42
+		_cur_pos[i] = from_pos
+		_cur_rot[i] = from_rot
+		_cur_scale[i] = 0.42
+		card.position = from_pos
+		card.rotation = from_rot
+		card.scale = Vector2.ONE * 0.42
+		card.modulate.a = 0.0
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.z_index = i
+
+
+func _ease_out_cubic(t: float) -> float:
+	var u := 1.0 - t
+	return 1.0 - u * u * u
+
+
+func _ease_out_back(t: float, overshoot: float = 1.4) -> float:
+	var c = overshoot
+	var u := t - 1.0
+	return 1.0 + (c + 1.0) * u * u * u + c * u * u
+
+
+func _update_intro() -> void:
+	var n := _cards.size()
+	var total := float(maxi(0, n - 1)) * INTRO_STAGGER + INTRO_DURATION
+	for i in n:
+		var delay := float(i) * INTRO_STAGGER
+		var t := clampf((_intro_time - delay) / INTRO_DURATION, 0.0, 1.0)
+		var e := _ease_out_cubic(t)
+		var eb := clampf(_ease_out_back(t), 0.0, 1.06)
+		var pos := _intro_from_pos[i].lerp(_base_pos[i], e)
+		var rot := lerpf(_intro_from_rot[i], _base_rot[i], e)
+		var scl := lerpf(_intro_from_scale[i], 1.0, eb)
+		_cur_pos[i] = pos
+		_cur_rot[i] = rot
+		_cur_scale[i] = scl
+		var card := _cards[i]
+		card.position = pos
+		card.rotation = rot
+		card.scale = Vector2.ONE * scl
+		card.modulate.a = clampf(t * 2.8, 0.0, 1.0)
+	if _intro_time >= total:
+		_finish_intro_now()
+
+
+func _finish_intro_now() -> void:
+	_intro_active = false
+	for i in _cards.size():
+		var card := _cards[i]
+		card.modulate.a = 1.0
+		card.z_index = 0
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		_apply_target(i, true)
+	_update_hover()
+
+
+## 测试/截图用：跳过入场动画，直接落到扇形基准位。
+func finish_intro() -> void:
+	if not _layout_ready:
+		return
+	if _intro_active:
+		_finish_intro_now()
+
+
+func is_intro_running() -> bool:
+	return _intro_active
+
+
+## 测试/截图用：把入场动画定格到指定时刻（秒）。仅调试用。
+func debug_hold_intro(at_time: float) -> void:
+	if not _layout_ready:
+		return
+	_intro_active = true
+	_intro_time = at_time
+	_update_intro()
+	set_process(false)
 
 
 func _target_of(i: int) -> Dictionary:
@@ -201,6 +322,8 @@ func _card_contains(index: int, mouse_global: Vector2, allow_base: bool) -> bool
 
 ## 测试/截图用：强制悬停某张牌（-1 取消），走同一套目标位移动画。
 func force_hover(index: int) -> void:
+	if _intro_active:
+		_finish_intro_now()
 	_forced_hover = index
 	if _layout_ready:
 		_process(0.016)

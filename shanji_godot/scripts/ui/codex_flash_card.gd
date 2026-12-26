@@ -16,6 +16,12 @@ const CONTROL_W := 236.0
 const CONTROL_H := 340.0
 const RADIUS := 10.0
 const ICON_SIZE := 78.0
+## 三张入口牌的生图牌面（按牌类型取用；资源缺失时退回纯纸色渐变）。
+const FACE_BY_TYPE := {
+	"基本": "res://assets/ui/codex_face_heroes.webp",
+	"锦囊": "res://assets/ui/codex_face_cards.webp",
+	"装备": "res://assets/ui/codex_face_events.webp",
+}
 
 var title := ""
 var en := ""
@@ -28,6 +34,7 @@ var badge_text := ""
 var _hovered := false
 var _press := 0.0
 var _icon: LobbyIcon
+var _face_tex: Texture2D
 
 
 func _init() -> void:
@@ -58,6 +65,9 @@ func _paper() -> Dictionary:
 
 func _ready() -> void:
 	var th := _paper()
+	var face_path := String(FACE_BY_TYPE.get(card_type, ""))
+	if face_path != "" and ResourceLoader.exists(face_path):
+		_face_tex = load(face_path) as Texture2D
 	_icon = LobbyIcon.new()
 	_icon.name = "CodexCardIcon"
 	_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -114,6 +124,10 @@ func _draw() -> void:
 		var span := GameTheme.round_row_span(CARD_W, CARD_H, RADIUS, float(y) + 0.5)
 		draw_rect(Rect2(Vector2(origin.x + span.x, origin.y + float(y)),
 				Vector2(span.y - span.x, 1.0)), paper_top.lerp(paper_bottom, t), true)
+
+	## 生图牌面（水墨/紫墨/古铜三款，已带圆角透明与金色边饰）。
+	if _face_tex != null:
+		draw_texture_rect(_face_tex, rect, false, Color(1, 1, 1, 0.97))
 
 	## 左上/右下角装饰（呼应手牌的点数/花色位置）
 	_draw_corner_mark(origin + Vector2(20, 22), accent, 1.0)

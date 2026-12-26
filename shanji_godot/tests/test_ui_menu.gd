@@ -334,6 +334,17 @@ func _check_codex_pages(menu: Node) -> void:
 			String(cards[2].get("card_type"))], ["基本", "锦囊", "装备"])
 	_eq("三张牌带手牌式角标", [String(cards[0].get("badge_text")), String(cards[1].get("badge_text")),
 			String(cards[2].get("badge_text"))], ["鉴", "牌", "事"])
+	_eq("三张牌都有生图牌面", [
+			(cards[0] as Node).get("_face_tex") != null,
+			(cards[1] as Node).get("_face_tex") != null,
+			(cards[2] as Node).get("_face_tex") != null], [true, true, true])
+	_eq("三张牌牌面各不相同",
+			(cards[0] as Node).get("_face_tex") != (cards[1] as Node).get("_face_tex")
+			and (cards[1] as Node).get("_face_tex") != (cards[2] as Node).get("_face_tex")
+			and (cards[0] as Node).get("_face_tex") != (cards[2] as Node).get("_face_tex"), true)
+	await process_frame
+	_eq("图鉴入口三张牌有角落飞入动画", bool(hub.call("is_intro_running")), true)
+	hub.call("finish_intro")
 	await process_frame
 	await process_frame
 	var left_card := cards[0] as Control
@@ -418,6 +429,9 @@ func _check_codex_pages(menu: Node) -> void:
 				String(type_cards[2].get("card_type"))], ["基本", "锦囊", "装备"])
 		_eq("牌类入口角标为基/锦/装", [String(type_cards[0].get("badge_text")), String(type_cards[1].get("badge_text")),
 				String(type_cards[2].get("badge_text"))], ["基", "锦", "装"])
+		await process_frame
+		_eq("牌类入口三张牌也有角落飞入动画", bool(type_hub.call("is_intro_running")), true)
+		type_hub.call("finish_intro")
 		await process_frame
 		await process_frame
 		_eq("牌类入口也是扇形排布", (type_cards[0] as Control).rotation < -0.05 and (type_cards[2] as Control).rotation > 0.05, true)
