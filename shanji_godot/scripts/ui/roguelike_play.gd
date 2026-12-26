@@ -1430,20 +1430,21 @@ func _show_result_overlay() -> void:
 		_break_level = int(res.get("level", _break_level))
 		_break_progress = int(res.get("progress", _break_progress))
 		_refresh_warehouse()
-	var brk_txt := "破局者 Lv.%d（%d/5）" % [_break_level, _break_progress]
+	var brk_txt := "破局者 Lv.%d" % int(_break_level)
 	if win:
 		_result_title.text = "残卷通关"
 		_result_title.add_theme_color_override("font_color", GOLD)
-		_result_info.text = "打通 %d 层 · 击破 %d · 造成伤害 %d\n带出装备 %d 件，获得残片 %d（层数 %d × 破局者 Lv.%d × 职业加成 %.1f）\n%s，已存入仓库。" % [
+		_result_info.text = "打通 %d 层 · 击破 %d · 造成伤害 %d\n带出装备 %d 件，获得残片 %d（波次 %d + 重复遗物 %d）\n%s，已存入仓库。" % [
 			int(sim.run_layers_cleared), int(sim.total_kills), int(round(sim.total_damage)),
-			int(sim.extracted_items.size()), int(sim.run_shards_total), int(sim.run_layers_cleared),
-			int(sim.break_level), float(sim.shard_bonus_of_class()), brk_txt]
+			int(sim.extracted_items.size()), int(sim.run_shards_total), int(sim.run_shard_base),
+			int(sim.relic_shards), brk_txt]
 	elif left:
 		_result_title.text = "已离开残卷"
 		_result_title.add_theme_color_override("font_color", CYAN)
-		_result_info.text = "打通 %d 层 · 击破 %d · 造成伤害 %d\n带出装备 %d 件，获得残片 %d（含重复遗物 %d）\n%s，已存入仓库。" % [
+		_result_info.text = "打通 %d 层 · 击破 %d · 造成伤害 %d\n带出装备 %d 件，获得残片 %d（波次 %d + 重复遗物 %d）\n%s，已存入仓库。" % [
 			int(sim.run_layers_cleared), int(sim.total_kills), int(round(sim.total_damage)),
-			int(sim.extracted_items.size()), int(sim.run_shards_total), int(sim.relic_shards), brk_txt]
+			int(sim.extracted_items.size()), int(sim.run_shards_total), int(sim.run_shard_base),
+			int(sim.relic_shards), brk_txt]
 	else:
 		_result_title.text = "英雄倒下了"
 		_result_title.add_theme_color_override("font_color", Color("#e07b2f"))
@@ -1942,10 +1943,10 @@ func _draw_top_hud() -> void:
 	draw_string(_font, Vector2(ix + 16.0, y2), "洗练 %d" % int(sim.free_refines), HORIZONTAL_ALIGNMENT_LEFT, 64.0, 12, CYAN)
 	ix += 76.0
 	_draw_res_icon(Vector2(ix + 6.0, y2 - 4.0), Color("#c7a9ff"), "diamond")
-	draw_string(_font, Vector2(ix + 16.0, y2), "残片 %d" % int(sim.run_shards_total if String(sim.state) != "playing" and String(sim.state) != "rest" else int(sim.relic_shards) + int(round(float(sim.run_layers_cleared) * float(sim.break_level) * sim.shard_bonus_of_class()))),
+	draw_string(_font, Vector2(ix + 16.0, y2), "残片 %d" % int(sim.run_shards_total if String(sim.state) != "playing" and String(sim.state) != "rest" else int(sim.relic_shards) + int(sim.run_wave_shards)),
 		HORIZONTAL_ALIGNMENT_LEFT, 90.0, 12, Color("#c7a9ff"))
 	ix += 104.0
-	draw_string(_font, Vector2(ix, y2), "破局者 Lv.%d（%d/5）" % [int(sim.break_level), int(sim.break_progress)],
+	draw_string(_font, Vector2(ix, y2), "破局者 Lv.%d（秘法上限 %d）" % [int(sim.break_level), int(RoguelikeData.break_passive_cap(int(sim.break_level)))],
 		HORIZONTAL_ALIGNMENT_LEFT, 150.0, 12, Color("#ffd27a"))
 	ix += 160.0
 	draw_string(_font, Vector2(ix, y2), "点空格放棋子(减速90%) · 兵增伤 / 马技能加速(全局)",
@@ -2073,6 +2074,10 @@ func _draw_sidebar() -> void:
 		draw_arc(ic, icon_r, 0.0, TAU, 28, sc if ready else Color(0.32, 0.38, 0.44, 0.8), 2.0)
 		if ready:
 			draw_arc(ic, icon_r + 4.0, 0.0, TAU, 28, Color(sc.r, sc.g, sc.b, 0.28), 2.0)
+		else:
+			var eff_cd := maxf(0.01, float(sk.get("cd", 5.0)) / (1.0 + float(st.get("skill_haste", 0.0)) / 100.0))
+			var cd_ratio := clampf(left_cd / eff_cd, 0.0, 1.0)
+			draw_arc(ic, icon_r + 4.0, -PI * 0.5, -PI * 0.5 + TAU * cd_ratio, 28, Color(1.0, 0.78, 0.35, 0.9), 2.5, true)
 		var sk_name := String(sk.get("name", "技"))
 		draw_string(_font, Vector2(ic.x - 15.0, ic.y + 5.0), sk_name.substr(0, 1),
 			HORIZONTAL_ALIGNMENT_CENTER, 30.0, 15, (sc.lightened(0.35) if ready else Color(0.62, 0.68, 0.74)))

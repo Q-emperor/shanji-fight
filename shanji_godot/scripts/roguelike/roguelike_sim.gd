@@ -24,6 +24,7 @@ var break_progress := 0
 var run_layers_cleared := 0
 var run_shard_base := 0
 var run_shards_total := 0
+var run_wave_shards := 0
 var rest_time := 0.0
 var last_run_result: Dictionary = {}
 ## 洗练预览：{source, key, old, new}；洗练先扣免费次数，再由玩家选择保留新词条或原词条。
@@ -96,6 +97,7 @@ func _reset_run_state() -> void:
 	run_layers_cleared = 0
 	run_shard_base = 0
 	run_shards_total = 0
+	run_wave_shards = 0
 	rest_time = 0.0
 	last_run_result = {}
 	refine_preview = {}
@@ -156,14 +158,15 @@ func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Di
 		if skill_preset.has("passives"):
 			var chosen: Array = []
 			var raw_passives = skill_preset.get("passives", [])
+			var pcap := D.break_passive_cap(break_level)
 			if raw_passives is Array:
 				for pid in raw_passives:
-					if chosen.size() >= D.MAX_PASSIVES:
+					if chosen.size() >= pcap:
 						break
 					var pid_s := String(pid)
 					if not chosen.has(pid_s) and not D.passive_by_id(class_id, pid_s).is_empty():
 						chosen.append(pid_s)
-			chosen_passives = chosen
+				chosen_passives = chosen
 	active_skills = D.base_skill_ids_for(class_id) + chosen_skills
 	active_passives = chosen_passives
 	skill_cds = []
@@ -210,11 +213,12 @@ func stats() -> Dictionary:
 	var horses := int(counts.get("horse", 0))
 	var soldier_bonus := D.SOLDIER_BUFF_DMG + float(mods.get("soldier_bonus_pct", 0.0)) / 100.0
 	var horse_bonus := D.HORSE_BUFF_HASTE + float(mods.get("horse_bonus_pct", 0.0))
-	var atk := (float(hero_class.get("atk", 10.0)) + float(flat.get("atk", 0.0))) \
+	var brk_bonus := D.break_stat_bonus(class_id, break_level)
+	var atk := (float(hero_class.get("atk", 10.0)) + float(flat.get("atk", 0.0)) + float(brk_bonus.get("atk", 0.0))) \
 			* (1.0 + float(mods.get("atk_pct", 0.0)) / 100.0) * (1.0 + soldier_bonus * soldier)
-	var mhp := (float(hero_class.get("hp", 100.0)) + float(flat.get("hp", 0.0))) \
+	var mhp := (float(hero_class.get("hp", 100.0)) + float(flat.get("hp", 0.0)) + float(brk_bonus.get("hp", 0.0))) \
 			* (1.0 + float(mods.get("hp_pct", 0.0)) / 100.0)
-	var defense := (float(hero_class.get("def", 0.0)) + float(flat.get("def", 0.0))) \
+	var defense := (float(hero_class.get("def", 0.0)) + float(flat.get("def", 0.0)) + float(brk_bonus.get("def", 0.0))) \
 			* (1.0 + float(mods.get("def_pct", 0.0)) / 100.0)
 	var atkspd_pct := float(flat.get("atkspd_pct", 0.0)) + float(mods.get("atkspd_pct", 0.0))
 	var haste_pct := horse_bonus * horses + float(mods.get("skill_haste", 0.0))
@@ -336,7 +340,7 @@ func set_loadout(skill_ids: Array, passive_ids: Array) -> bool:
 		if D.passive_by_id(class_id, passive_key).is_empty() or valid_passives.has(passive_key):
 			continue
 		valid_passives.append(passive_key)
-		if valid_passives.size() >= D.MAX_PASSIVES:
+		if valid_passives.size() >= D.break_passive_cap(break_level):
 			break
 	var old_max := float(max_hp)
 	active_skills = D.base_skill_ids_for(class_id) + valid_skills
@@ -600,12 +604,8 @@ func reward_shown_count() -> int:
 	return 1 if reward_item_chosen else 0
 
 
-func shard_bonus_of_class() -> float:
-	return float(hero_class.get("shard_bonus", 1.0))
-
-
 func _compute_run_shards() -> void:
-	run_shard_base = int(round(float(run_layers_cleared) * float(break_level) * shard_bonus_of_class()))
+	run_shard_base = run_wave_shards
 	run_shards_total = run_shard_base + relic_shards
 
 
@@ -651,14 +651,14 @@ func _finish_run(kind: String) -> void:
 		extracted_items = items
 		state = "victory"
 		last_run_result = {"kind": "victory", "layers": run_layers_cleared, "shards": run_shards_total,
-			"base_shards": run_shard_base, "break_level": break_level, "class_bonus": shard_bonus_of_class()}
+			"base_shards": run_shard_base, "break_level": break_level}
 		_emit({"type": "victory", "items": extracted_items.duplicate(true), "count": extracted_items.size(),
 			"shards": run_shards_total, "base_shards": run_shard_base, "layers": run_layers_cleared})
 	else:
 		extracted_items = items
 		state = "extracted"
 		last_run_result = {"kind": "extracted", "layers": run_layers_cleared, "shards": run_shards_total,
-			"base_shards": run_shard_base, "break_level": break_level, "class_bonus": shard_bonus_of_class()}
+			"base_shards": run_shard_base, "break_level": break_level}
 		_emit({"type": "extracted", "items": extracted_items.duplicate(true), "count": extracted_items.size(),
 			"shards": run_shards_total, "base_shards": run_shard_base, "layers": run_layers_cleared})
 
@@ -901,6 +901,10 @@ func tick(dt: float) -> void:
 	# 清完一波：普通波同时展示三选一装备与三选一古遗物（各选一个），选完后继续/离开；最后一波通关并带出装备。
 	if _wave_spawned >= _wave_total and enemies.is_empty():
 		run_layers_cleared += 1
+		var shard_gain := D.wave_shard_reward(run_layers_cleared)
+		if shard_gain > 0:
+			run_wave_shards += shard_gain
+			_emit({"type": "shards", "amount": shard_gain, "total": run_wave_shards})
 		_emit({"type": "wave_clear", "wave": wave, "layers": run_layers_cleared})
 		if wave >= D.MAX_WAVE:
 			_finish_run("victory")

@@ -13,6 +13,8 @@ var compact := false
 var show_name := true
 var _hovered := false
 var _down := false
+var payload_id := ""
+var payload_type := "skill"
 
 
 func _ready() -> void:
@@ -40,10 +42,18 @@ func _ready() -> void:
 func setup(data: Dictionary, type: String, color: Color, compact_mode := false) -> void:
 	card_data = data
 	skill_type = type
+	payload_id = String(data.get("id", ""))
+	payload_type = type
 	accent = color
 	compact = compact_mode
 	tooltip_text = String(data.get("name", ""))
 	queue_redraw()
+
+
+func _get_drag_data(_at_position: Vector2) -> Variant:
+	if payload_id == "" or bool(card_data.get("base", false)):
+		return null
+	return {"rl_skill_id": payload_id, "rl_skill_type": payload_type}
 
 
 func set_card_state(is_selected: bool, is_equipped: bool) -> void:

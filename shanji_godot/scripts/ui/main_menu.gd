@@ -162,6 +162,18 @@ var _rl_skills_detail_desc: Label
 var _rl_skills_detail_hint: Label
 var _rl_skills_equip_btn: Button
 var _rl_skills_dirty := false
+var _rl_skills_editing := false
+var _rl_skills_library_panel: PanelContainer
+var _rl_skills_presets_panel: PanelContainer
+var _rl_skills_intro: Label
+var _rl_skills_edit_btn: Button
+var _rl_skills_reset_btn: Button
+var _rl_skills_save_btn: Button
+var _rl_skills_name_edit: LineEdit
+var _rl_skills_name_row: HBoxContainer
+var _rl_skills_break_level := 1
+var _rl_skills_passive_cap := 2
+var _rl_break_note := ""
 var _rl_upgrade_cid := ""
 var _rl_upgrade_uid := ""
 var _rl_upgrade_note := ""
@@ -960,6 +972,7 @@ func _open_roguelike_lobby_page() -> void:
 	lobby.open_stash.connect(func(): _open_roguelike_stash_page(_rl_page_class))
 	lobby.open_skills.connect(func(): _open_roguelike_skills_page(_rl_page_class))
 	lobby.open_upgrade.connect(_open_roguelike_upgrade_page)
+	lobby.open_breakthrough.connect(_open_roguelike_break_page)
 	lobby.quit_requested.connect(func(): get_tree().quit())
 	_page.add_child(lobby)
 
@@ -1238,8 +1251,9 @@ func _rl_skills_class_color(cid: String) -> Color:
 	return Color(String(RL_DATA.class_by_id(cid).get("color", "8fd3e8")))
 
 
-func _rl_skills_default_slot(cid: String) -> Dictionary:
+func _rl_skills_default_slot(cid: String, idx: int = 0) -> Dictionary:
 	return {
+		"name": "预设 %d" % (idx + 1),
 		"skills": RL_DATA.default_skills_for(cid),
 		"passives": RL_DATA.default_passives_for(cid),
 	}
@@ -1259,25 +1273,45 @@ func _rl_skills_preset_entry(cid: String) -> Dictionary:
 		slots = []
 		entry["slots"] = slots
 	while (slots as Array).size() < RL_STORE.PRESET_SLOT_COUNT:
-		(slots as Array).append(_rl_skills_default_slot(cid))
+		var si := (slots as Array).size()
+		(slots as Array).append(_rl_skills_default_slot(cid, si))
 	for i in (slots as Array).size():
 		if not ((slots as Array)[i] is Dictionary):
-			(slots as Array)[i] = _rl_skills_default_slot(cid)
+			(slots as Array)[i] = _rl_skills_default_slot(cid, i)
+		elif String(((slots as Array)[i] as Dictionary).get("name", "")).strip_edges() == "":
+			((slots as Array)[i] as Dictionary)["name"] = "预设 %d" % (i + 1)
 	entry["active_slot"] = clampi(int(entry.get("active_slot", 0)), 0, RL_STORE.PRESET_SLOT_COUNT - 1)
 	return entry
+
+
+func _rl_skills_passive_cap_now() -> int:
+	return RL_DATA.break_passive_cap(_rl_skills_break_level)
+
+
+func _rl_preset_display_name(slot_data: Dictionary, idx: int) -> String:
+	var nm := String(slot_data.get("name", "")).strip_edges()
+	if nm == "":
+		nm = "预设 %d" % (idx + 1)
+	return nm
 
 
 func _rl_skills_sync_slot_memory() -> void:
 	var entry := _rl_skills_preset_entry(_rl_skills_class)
 	var slots: Array = entry.get("slots", [])
 	if _rl_skills_slot >= 0 and _rl_skills_slot < slots.size():
+		var old_slot: Dictionary = slots[_rl_skills_slot] if slots[_rl_skills_slot] is Dictionary else {}
+		var old_name := String(old_slot.get("name", "预设 %d" % (_rl_skills_slot + 1))).strip_edges()
+		if old_name == "":
+			old_name = "预设 %d" % (_rl_skills_slot + 1)
 		slots[_rl_skills_slot] = {
+			"name": old_name,
 			"skills": _rl_skills_skills.duplicate(),
 			"passives": _rl_skills_passives.duplicate(),
 		}
 	var active_idx := clampi(int(entry.get("active_slot", 0)), 0, slots.size() - 1)
 	if active_idx >= 0 and active_idx < slots.size():
 		var active_slot: Dictionary = slots[active_idx]
+		entry["name"] = String(active_slot.get("name", "预设 %d" % (active_idx + 1)))
 		entry["skills"] = (active_slot.get("skills", []) as Array).duplicate()
 		entry["passives"] = (active_slot.get("passives", []) as Array).duplicate()
 
@@ -1292,6 +1326,9 @@ func _rl_skills_load_slot(slot_idx: int) -> void:
 	_rl_skills_passives = (slot_data.get("passives", RL_DATA.default_passives_for(_rl_skills_class)) as Array).duplicate()
 	if _rl_skills_skills.is_empty():
 		_rl_skills_skills = RL_DATA.default_skills_for(_rl_skills_class)
+	var pcap := _rl_skills_passive_cap_now()
+	if _rl_skills_passives.size() > pcap:
+		_rl_skills_passives.resize(pcap)
 	_rl_skills_dirty = false
 
 
@@ -1307,7 +1344,7 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	if not _rl_skills_presets.has(cid):
 		var slots: Array = []
 		for i in RL_STORE.PRESET_SLOT_COUNT:
-			slots.append(_rl_skills_default_slot(cid))
+			slots.append(_rl_skills_default_slot(cid, i))
 		_rl_skills_presets[cid] = {
 			"skills": RL_DATA.default_skills_for(cid),
 			"passives": RL_DATA.default_passives_for(cid),
@@ -1318,7 +1355,10 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	_rl_skills_active_slot = clampi(int(entry.get("active_slot", 0)), 0, RL_STORE.PRESET_SLOT_COUNT - 1)
 	_rl_skills_slot = _rl_skills_active_slot
 	_rl_skills_load_slot(_rl_skills_slot)
-	_rl_skills_tab = "all"
+	_rl_skills_break_level = int(store.load_break_progress().get("level", 1))
+	_rl_skills_passive_cap = _rl_skills_passive_cap_now()
+	_rl_skills_editing = false
+	_rl_skills_tab = "skill"
 	_rl_skills_tab_btns.clear()
 	_rl_skill_btns.clear()
 	_rl_base_skill_btns.clear()
@@ -1333,9 +1373,17 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 		note.name = "RlPageNote"
 		body.add_child(note)
 		_rl_page_note = ""
-	var intro := GameTheme.label("左侧点技能卡看详情；右侧装入或卸下到正在编辑的预设。中间三套预设可分别编辑、设定出战。", 12, TEXT_DIM)
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(intro)
+	var top_line := HBoxContainer.new()
+	top_line.add_theme_constant_override("separation", 10)
+	body.add_child(top_line)
+	_rl_skills_intro = GameTheme.label("", 12, TEXT_DIM)
+	_rl_skills_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rl_skills_intro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_line.add_child(_rl_skills_intro)
+	_rl_skills_edit_btn = _ghost_button("编辑预设", _rl_toggle_skills_edit, 12)
+	_rl_skills_edit_btn.name = "RlSkillsEdit"
+	_rl_skills_edit_btn.custom_minimum_size = Vector2(112, 30)
+	top_line.add_child(_rl_skills_edit_btn)
 
 	var split := HBoxContainer.new()
 	split.add_theme_constant_override("separation", 12)
@@ -1346,10 +1394,11 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	var left_panel := PanelContainer.new()
 	left_panel.name = "RlSkillsLibraryPanel"
 	left_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.94), Color(0.42, 0.52, 0.60, 0.42), 1, 6))
-	left_panel.custom_minimum_size = Vector2(360, 0)
+	left_panel.custom_minimum_size = Vector2(300, 0)
 	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_panel.size_flags_stretch_ratio = 1.12
+	left_panel.size_flags_stretch_ratio = 0.75
 	split.add_child(left_panel)
+	_rl_skills_library_panel = left_panel
 	var lmargin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		lmargin.add_theme_constant_override("margin_" + side, 10)
@@ -1360,7 +1409,7 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	var filters := HBoxContainer.new()
 	filters.add_theme_constant_override("separation", 6)
 	lcol.add_child(filters)
-	for pair in [["all", "全部"], ["skill", "战技"], ["passive", "秘法"]]:
+	for pair in [["skill", "战技"], ["passive", "秘法"]]:
 		var key := String(pair[0])
 		var fbtn := _ghost_button(String(pair[1]), func(): _rl_show_skills_tab(key), 12)
 		fbtn.name = "RlSkillsTab_" + key
@@ -1396,10 +1445,11 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	var center_panel := PanelContainer.new()
 	center_panel.name = "RlSkillsPresetsPanel"
 	center_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.94), Color(0.42, 0.52, 0.60, 0.42), 1, 6))
-	center_panel.custom_minimum_size = Vector2(400, 0)
+	center_panel.custom_minimum_size = Vector2(300, 0)
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center_panel.size_flags_stretch_ratio = 1.26
+	center_panel.size_flags_stretch_ratio = 0.75
 	split.add_child(center_panel)
+	_rl_skills_presets_panel = center_panel
 	var cmargin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		cmargin.add_theme_constant_override("margin_" + side, 10)
@@ -1412,34 +1462,52 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	var c_title := GameTheme.label("预设方案", 13, CYAN)
 	c_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	c_head.add_child(c_title)
-	c_head.add_child(GameTheme.label("点击预设切换编辑", 11, Color(0.72, 0.80, 0.88, 0.65)))
+	c_head.add_child(GameTheme.label("点击预设查看 / 编辑", 11, Color(0.72, 0.80, 0.88, 0.65)))
+	var pscroll := ScrollContainer.new()
+	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ccol.add_child(pscroll)
 	_rl_skills_presets_box = VBoxContainer.new()
 	_rl_skills_presets_box.name = "RlSkillsPresets"
-	_rl_skills_presets_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_rl_skills_presets_box.add_theme_constant_override("separation", 7)
-	ccol.add_child(_rl_skills_presets_box)
+	_rl_skills_presets_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rl_skills_presets_box.add_theme_constant_override("separation", 4)
+	pscroll.add_child(_rl_skills_presets_box)
 
 	# ---------- 右：技能详情与保存 ----------
 	var right_panel := PanelContainer.new()
 	right_panel.name = "RlSkillsDetailPanel"
 	right_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.94), Color(0.42, 0.52, 0.60, 0.42), 1, 6))
-	right_panel.custom_minimum_size = Vector2(310, 0)
+	right_panel.custom_minimum_size = Vector2(320, 0)
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_panel.size_flags_stretch_ratio = 0.94
+	right_panel.size_flags_stretch_ratio = 1.0
 	split.add_child(right_panel)
 	var rmargin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		rmargin.add_theme_constant_override("margin_" + side, 10)
+		rmargin.add_theme_constant_override("margin_" + side, 8)
 	right_panel.add_child(rmargin)
 	var rcol := VBoxContainer.new()
-	rcol.add_theme_constant_override("separation", 5)
+	rcol.add_theme_constant_override("separation", 3)
 	rmargin.add_child(rcol)
 	var r_title := GameTheme.label("技能详情", 14, GOLD)
 	r_title.name = "RlSkillsDetailHead"
 	rcol.add_child(r_title)
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 6)
+	_rl_skills_name_row = name_row
+	rcol.add_child(name_row)
+	name_row.add_child(GameTheme.label("预设名", 11, TEXT_DIM))
+	_rl_skills_name_edit = LineEdit.new()
+	_rl_skills_name_edit.name = "RlSkillsPresetName"
+	_rl_skills_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rl_skills_name_edit.max_length = 12
+	_rl_skills_name_edit.placeholder_text = "预设名称"
+	_rl_skills_name_edit.editable = false
+	_rl_skills_name_edit.text_changed.connect(_rl_on_preset_name_changed)
+	name_row.add_child(_rl_skills_name_edit)
 	_rl_skills_detail_card = RL_SKILL_CARD.new()
 	_rl_skills_detail_card.name = "RlSkillDetailCard"
-	_rl_skills_detail_card.custom_minimum_size = Vector2(136, 174)
+	_rl_skills_detail_card.custom_minimum_size = Vector2(112, 142)
 	_rl_skills_detail_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_rl_skills_detail_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rl_skills_detail_card.focus_mode = Control.FOCUS_NONE
@@ -1449,26 +1517,27 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	_rl_skills_detail_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rl_skills_detail_title.clip_text = true
 	_rl_skills_detail_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_rl_skills_detail_title.add_theme_font_size_override("font_size", 22)
+	_rl_skills_detail_title.add_theme_font_size_override("font_size", 20)
 	_rl_skills_detail_title.add_theme_color_override("font_color", Color("#f0ead9"))
 	rcol.add_child(_rl_skills_detail_title)
-	_rl_skills_detail_meta = GameTheme.label("", 11, CYAN)
+	_rl_skills_detail_meta = GameTheme.label("", 10, CYAN)
 	_rl_skills_detail_meta.name = "RlSkillDetailMeta"
 	_rl_skills_detail_meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rl_skills_detail_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rcol.add_child(_rl_skills_detail_meta)
-	_rl_skills_detail_desc = GameTheme.label("", 13, TEXT)
+	_rl_skills_detail_desc = GameTheme.label("", 12, TEXT)
 	_rl_skills_detail_desc.name = "RlSkillDetailDesc"
 	_rl_skills_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rl_skills_detail_desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_rl_skills_detail_desc.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	rcol.add_child(_rl_skills_detail_desc)
-	_rl_skills_detail_hint = GameTheme.label("", 11, Color(0.72, 0.80, 0.88, 0.7))
+	_rl_skills_detail_hint = GameTheme.label("", 10, Color(0.72, 0.80, 0.88, 0.7))
 	_rl_skills_detail_hint.name = "RlSkillDetailHint"
 	_rl_skills_detail_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rcol.add_child(_rl_skills_detail_hint)
 	_rl_skills_equip_btn = GameTheme.make_button("装入预设", Color("#31465e"), 14, 18)
 	_rl_skills_equip_btn.name = "RlSkillEquipToggle"
+	_rl_skills_equip_btn.custom_minimum_size = Vector2(0, 30)
 	_rl_skills_equip_btn.pressed.connect(_rl_toggle_selected_skill)
 	rcol.add_child(_rl_skills_equip_btn)
 	_rl_skills_status = GameTheme.label("", 11, CYAN)
@@ -1480,13 +1549,15 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	rcol.add_child(actions)
 	var reset_btn := _ghost_button("恢复默认", _rl_reset_skills_default, 12)
 	reset_btn.name = "RlSkillsReset"
+	_rl_skills_reset_btn = reset_btn
 	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reset_btn.custom_minimum_size = Vector2(0, 32)
+	reset_btn.custom_minimum_size = Vector2(0, 28)
 	actions.add_child(reset_btn)
 	var save_btn := GameTheme.make_button("保存预设", Color("#3d6b52"), 14, 16)
 	save_btn.name = "RlSkillsSave"
+	_rl_skills_save_btn = save_btn
 	save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	save_btn.custom_minimum_size = Vector2(0, 32)
+	save_btn.custom_minimum_size = Vector2(0, 28)
 	save_btn.pressed.connect(_rl_save_skills_preset)
 	actions.add_child(save_btn)
 
@@ -1512,12 +1583,12 @@ func _rl_rebuild_skills_library() -> void:
 	_rl_clear_children(_rl_skills_library_grid)
 	var cid := _rl_skills_class
 	var class_color := _rl_skills_class_color(cid)
-	if _rl_skills_tab == "all" or _rl_skills_tab == "skill":
+	if _rl_skills_tab == "skill":
 		for bsk in RL_DATA.base_skills_of(cid):
 			var bsid := String(bsk.get("id", ""))
 			var bcard = RL_SKILL_CARD.new()
 			bcard.name = "RlBaseOption_" + bsid
-			bcard.custom_minimum_size = Vector2(112, 134)
+			bcard.custom_minimum_size = Vector2(92, 128)
 			bcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			bcard.setup(bsk, "skill", class_color, false)
 			bcard.set_card_state(false, true)
@@ -1528,18 +1599,18 @@ func _rl_rebuild_skills_library() -> void:
 			var sid := String(sk.get("id", ""))
 			var card = RL_SKILL_CARD.new()
 			card.name = "RlSkillOption_" + sid
-			card.custom_minimum_size = Vector2(112, 134)
+			card.custom_minimum_size = Vector2(92, 128)
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			card.setup(sk, "skill", class_color, false)
 			card.pressed.connect(_rl_select_skill.bind(sid, "skill"))
 			_rl_skills_library_grid.add_child(card)
 			_rl_skill_btns[sid] = card
-	if _rl_skills_tab == "all" or _rl_skills_tab == "passive":
+	else:
 		for ps in RL_DATA.passives_of(cid):
 			var pid := String(ps.get("id", ""))
 			var card = RL_SKILL_CARD.new()
 			card.name = "RlPassiveOption_" + pid
-			card.custom_minimum_size = Vector2(112, 134)
+			card.custom_minimum_size = Vector2(92, 128)
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			card.setup(ps, "passive", class_color, false)
 			card.pressed.connect(_rl_select_skill.bind(pid, "passive"))
@@ -1550,28 +1621,47 @@ func _rl_rebuild_skills_library() -> void:
 func _rl_empty_skill_slot() -> Control:
 	var p := PanelContainer.new()
 	p.name = "RlEmptySkillSlot"
-	p.custom_minimum_size = Vector2(62, 84)
+	p.custom_minimum_size = Vector2(40, 46)
 	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_theme_stylebox_override("panel", _flat_box(Color(0.05, 0.075, 0.10, 0.55), Color(0.5, 0.58, 0.66, 0.34), 1, 6))
-	var lbl := GameTheme.label("+", 20, Color(0.55, 0.62, 0.70, 0.55))
+	var lbl := GameTheme.label("+", 16, Color(0.55, 0.62, 0.70, 0.55))
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(lbl)
 	return p
 
 
-func _rl_mini_skill_card(card_id: String, card_type: String, cid: String) -> Control:
+func _rl_locked_skill_slot(tip: String) -> Control:
+	var p := PanelContainer.new()
+	p.name = "RlLockedSkillSlot"
+	p.custom_minimum_size = Vector2(40, 46)
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.tooltip_text = tip
+	p.add_theme_stylebox_override("panel", _flat_box(Color(0.04, 0.05, 0.07, 0.5), Color(0.35, 0.38, 0.42, 0.3), 1, 6))
+	var lbl := GameTheme.label("锁", 11, Color(0.48, 0.52, 0.58, 0.7))
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(lbl)
+	return p
+
+
+func _rl_mini_skill_card(card_id: String, card_type: String, cid: String, interactive: bool = true) -> Control:
 	var data: Dictionary = RL_DATA.skill_by_id(cid, card_id) if card_type == "skill" else RL_DATA.passive_by_id(cid, card_id)
 	if data.is_empty():
 		return _rl_empty_skill_slot()
 	var card = RL_SKILL_CARD.new()
 	card.name = "RlMiniCard_" + card_id
-	card.custom_minimum_size = Vector2(62, 84)
+	card.custom_minimum_size = Vector2(40, 46)
 	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.mouse_filter = Control.MOUSE_FILTER_STOP if interactive else Control.MOUSE_FILTER_IGNORE
 	card.setup(data, card_type, _rl_skills_class_color(cid), true)
-	card.set_card_state(false, true)
+	card.set_card_state(_rl_skills_selected_type == card_type and _rl_skills_selected_id == card_id, true)
+	if interactive:
+		card.pressed.connect(_rl_select_skill.bind(card_id, card_type))
 	return card
 
 
@@ -1582,39 +1672,44 @@ func _rl_rebuild_skills_presets_box() -> void:
 	var cid := _rl_skills_class
 	var entry := _rl_skills_preset_entry(cid)
 	var slots: Array = entry.get("slots", [])
+	var pcap := _rl_skills_passive_cap_now()
 	for i in RL_STORE.PRESET_SLOT_COUNT:
-		var slot_data: Dictionary = slots[i] if i < slots.size() and slots[i] is Dictionary else _rl_skills_default_slot(cid)
-		var is_editing := i == _rl_skills_slot
+		var slot_data: Dictionary = slots[i] if i < slots.size() and slots[i] is Dictionary else _rl_skills_default_slot(cid, i)
+		var is_selected := i == _rl_skills_slot
 		var is_active := i == _rl_skills_active_slot
 		var row := PanelContainer.new()
 		row.name = "RlPreset_%d" % i
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var row_bg := Color(0.08, 0.125, 0.17, 0.96) if is_editing else Color(0.045, 0.07, 0.10, 0.86)
-		var row_border := GOLD if is_editing else (Color(0.55, 0.68, 0.80, 0.55) if is_active else Color(0.34, 0.43, 0.52, 0.42))
-		row.add_theme_stylebox_override("panel", _flat_box(row_bg, row_border, 2 if is_editing else 1, 6))
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		var row_bg := Color(0.08, 0.125, 0.17, 0.96) if is_selected else Color(0.045, 0.07, 0.10, 0.86)
+		var row_border := GOLD if is_selected else (Color(0.55, 0.68, 0.80, 0.55) if is_active else Color(0.34, 0.43, 0.52, 0.42))
+		var row_w := 2 if is_selected else 1
+		row.add_theme_stylebox_override("panel", _flat_box(row_bg, row_border, row_w, 6))
+		row.set_drag_forwarding(Callable(), _rl_can_drop_on_preset, _rl_drop_on_preset.bind(i))
 		row.gui_input.connect(_rl_on_preset_row_input.bind(i))
 		_rl_skills_presets_box.add_child(row)
 		var margin := MarginContainer.new()
 		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for side in ["left", "right", "top", "bottom"]:
-			margin.add_theme_constant_override("margin_" + side, 8)
+			margin.add_theme_constant_override("margin_" + side, 3)
 		row.add_child(margin)
 		var col := VBoxContainer.new()
 		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col.add_theme_constant_override("separation", 3)
+		col.add_theme_constant_override("separation", 1)
 		margin.add_child(col)
 		var head := HBoxContainer.new()
 		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(head)
-		var title := GameTheme.label("预设 %d" % (i + 1), 16, GOLD if is_editing else TEXT)
+		var title := GameTheme.label(_rl_preset_display_name(slot_data, i), 15, GOLD if is_selected else TEXT)
+		title.name = "RlPresetTitle_%d" % i
 		title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		head.add_child(title)
-		if is_editing:
-			var edit_tag := GameTheme.label("编辑中", 11, CYAN)
+		if is_selected and _rl_skills_editing:
+			var edit_tag := GameTheme.label("编辑中", 10, CYAN)
 			edit_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			head.add_child(edit_tag)
 		if is_active:
-			var active_tag := GameTheme.label("出战中", 11, Color("#9de6b8"))
+			var active_tag := GameTheme.label("出战中", 10, Color("#9de6b8"))
 			active_tag.name = "RlPresetActive_%d" % i
 			active_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			head.add_child(active_tag)
@@ -1622,42 +1717,45 @@ func _rl_rebuild_skills_presets_box() -> void:
 		grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		head.add_child(grow)
+		var sk_ids_opt: Array = slot_data.get("skills", [])
+		var ps_ids: Array = slot_data.get("passives", [])
+		var ps_shown := mini(ps_ids.size(), pcap)
 		var counts := GameTheme.label("战技 %d/%d · 秘法 %d/%d" % [
-			(slot_data.get("skills", []) as Array).size(), RL_DATA.MAX_ACTIVE_SKILLS,
-			(slot_data.get("passives", []) as Array).size(), RL_DATA.MAX_PASSIVES], 10, Color(0.72, 0.80, 0.88, 0.65))
+			mini(RL_DATA.BASE_SKILL_COUNT + sk_ids_opt.size(), RL_DATA.TOTAL_SKILL_SLOTS), RL_DATA.TOTAL_SKILL_SLOTS,
+			ps_shown, pcap], 9, Color(0.72, 0.80, 0.88, 0.65))
 		counts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		head.add_child(counts)
 		if not is_active:
-			var set_btn := _ghost_button("设为出战", func(): _rl_on_preset_set_active(i), 10)
+			var set_btn := _ghost_button("设为出战", func(): _rl_on_preset_set_active(i), 9)
 			set_btn.name = "RlPresetSetActive_%d" % i
-			set_btn.custom_minimum_size = Vector2(72, 24)
+			set_btn.custom_minimum_size = Vector2(64, 22)
 			set_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			set_btn.mouse_filter = Control.MOUSE_FILTER_STOP
 			head.add_child(set_btn)
-		var base_names: Array = []
+		var sk_row := HBoxContainer.new()
+		sk_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		sk_row.add_theme_constant_override("separation", 3)
+		sk_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(sk_row)
 		for bsk in RL_DATA.base_skills_of(cid):
-			base_names.append(String(bsk.get("name", "")))
-		var base_lbl := GameTheme.label("基础（固定）：" + " · ".join(base_names), 10, Color(0.78, 0.72, 0.55))
-		base_lbl.name = "RlPresetBase_%d" % i
-		base_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col.add_child(base_lbl)
-		var cards := HBoxContainer.new()
-		cards.alignment = BoxContainer.ALIGNMENT_CENTER
-		cards.add_theme_constant_override("separation", 4)
-		cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		cards.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col.add_child(cards)
-		var sk_ids: Array = slot_data.get("skills", [])
+			sk_row.add_child(_rl_mini_skill_card(String(bsk.get("id", "")), "skill", cid))
 		for j in RL_DATA.MAX_ACTIVE_SKILLS:
-			if j < sk_ids.size():
-				cards.add_child(_rl_mini_skill_card(String(sk_ids[j]), "skill", cid))
+			if j < sk_ids_opt.size():
+				sk_row.add_child(_rl_mini_skill_card(String(sk_ids_opt[j]), "skill", cid))
 			else:
-				cards.add_child(_rl_empty_skill_slot())
-		var ps_ids: Array = slot_data.get("passives", [])
+				sk_row.add_child(_rl_empty_skill_slot())
+		var ps_row := HBoxContainer.new()
+		ps_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		ps_row.add_theme_constant_override("separation", 3)
+		ps_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(ps_row)
 		for j in RL_DATA.MAX_PASSIVES:
-			if j < ps_ids.size():
-				cards.add_child(_rl_mini_skill_card(String(ps_ids[j]), "passive", cid))
+			if j < ps_ids.size() and j < pcap:
+				ps_row.add_child(_rl_mini_skill_card(String(ps_ids[j]), "passive", cid))
+			elif j < pcap:
+				ps_row.add_child(_rl_empty_skill_slot())
 			else:
-				cards.add_child(_rl_empty_skill_slot())
+				ps_row.add_child(_rl_locked_skill_slot("破局者 Lv.%d 解锁（当前秘法上限 %d）" % [_rl_skills_break_level, pcap]))
 
 
 func _rl_on_preset_row_input(event: InputEvent, slot_idx: int) -> void:
@@ -1675,6 +1773,14 @@ func _rl_select_skills_slot(slot_idx: int) -> void:
 		return
 	_rl_skills_sync_slot_memory()
 	_rl_skills_load_slot(idx)
+	if not _rl_skills_editing:
+		var first_id := ""
+		if not _rl_skills_skills.is_empty():
+			first_id = String(_rl_skills_skills[0])
+		elif not RL_DATA.base_skills_of(_rl_skills_class).is_empty():
+			first_id = String((RL_DATA.base_skills_of(_rl_skills_class)[0] as Dictionary).get("id", ""))
+		_rl_skills_selected_type = "skill"
+		_rl_skills_selected_id = first_id
 	_rl_refresh_skills_view()
 
 
@@ -1710,6 +1816,10 @@ func _rl_is_base_skill(id: String) -> bool:
 
 
 func _rl_toggle_selected_skill() -> void:
+	if not _rl_skills_editing:
+		if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
+			_rl_skills_status.text = "点击「编辑预设」后再装配"
+		return
 	var data := _rl_selected_skill_data()
 	if data.is_empty():
 		return
@@ -1718,38 +1828,36 @@ func _rl_toggle_selected_skill() -> void:
 			_rl_skills_status.text = "基础战技固定，无法卸下"
 		return
 	var sk_name := String(data.get("name", _rl_skills_selected_id))
+	var pcap := _rl_skills_passive_cap_now()
 	if _rl_skills_selected_type == "passive":
 		if _rl_skills_passives.has(_rl_skills_selected_id):
 			_rl_skills_passives.erase(_rl_skills_selected_id)
 		else:
-			if _rl_skills_passives.size() >= RL_DATA.MAX_PASSIVES:
+			if _rl_skills_passives.size() >= pcap:
 				if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-					_rl_skills_status.text = "秘法最多装入 %d 个" % RL_DATA.MAX_PASSIVES
+					_rl_skills_status.text = "秘法最多装入 %d 个（破局者 Lv.%d 解锁）" % [pcap, _rl_skills_break_level]
 				return
 			_rl_skills_passives.append(_rl_skills_selected_id)
 	else:
 		if _rl_skills_skills.has(_rl_skills_selected_id):
-			if _rl_skills_skills.size() <= 1:
-				if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-					_rl_skills_status.text = "至少保留 1 个战技"
-				return
 			_rl_skills_skills.erase(_rl_skills_selected_id)
 		else:
 			if _rl_skills_skills.size() >= RL_DATA.MAX_ACTIVE_SKILLS:
 				if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-					_rl_skills_status.text = "战技最多装入 %d 个" % RL_DATA.MAX_ACTIVE_SKILLS
+					_rl_skills_status.text = "自选战技最多装入 %d 个（共 %d 格，基础 %d 固定）" % [RL_DATA.MAX_ACTIVE_SKILLS, RL_DATA.TOTAL_SKILL_SLOTS, RL_DATA.BASE_SKILL_COUNT]
 				return
 			_rl_skills_skills.append(_rl_skills_selected_id)
 	_rl_skills_dirty = true
 	_rl_skills_sync_slot_memory()
 	_rl_refresh_skills_view()
 	if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-		_rl_skills_status.text = "%s 已%s预设 %d（未保存）" % [
+		_rl_skills_status.text = "%s 已%s预设 %s（未保存）" % [
 			sk_name, "装入" if (_rl_skills_skills.has(_rl_skills_selected_id) if _rl_skills_selected_type == "skill" else _rl_skills_passives.has(_rl_skills_selected_id)) else "卸下",
-			_rl_skills_slot + 1]
+			_rl_preset_display_name(_rl_skills_preset_entry(_rl_skills_class).get("slots", [])[_rl_skills_slot], _rl_skills_slot)]
 
 
 func _rl_refresh_skills_view() -> void:
+	_rl_refresh_skills_visibility()
 	for key in _rl_skills_tab_btns.keys():
 		var tab_btn := _rl_skills_tab_btns[key] as Button
 		if tab_btn == null or not is_instance_valid(tab_btn):
@@ -1773,12 +1881,131 @@ func _rl_refresh_skills_view() -> void:
 	_rl_refresh_skills_status()
 
 
+func _rl_refresh_skills_visibility() -> void:
+	if _rl_skills_intro != null and is_instance_valid(_rl_skills_intro):
+		_rl_skills_intro.text = "编辑中：拖拽技能卡到预设，或点选后装入/卸下；可改预设名，保存后生效。" if _rl_skills_editing else "点选预设或技能卡查看详情；点击「编辑预设」进入装配。"
+	if _rl_skills_edit_btn != null and is_instance_valid(_rl_skills_edit_btn):
+		_rl_skills_edit_btn.text = "退出编辑" if _rl_skills_editing else "编辑预设"
+	if _rl_skills_library_panel != null and is_instance_valid(_rl_skills_library_panel):
+		_rl_skills_library_panel.visible = _rl_skills_editing
+	if _rl_skills_equip_btn != null and is_instance_valid(_rl_skills_equip_btn):
+		_rl_skills_equip_btn.visible = _rl_skills_editing
+	if _rl_skills_reset_btn != null and is_instance_valid(_rl_skills_reset_btn):
+		_rl_skills_reset_btn.visible = _rl_skills_editing
+	if _rl_skills_save_btn != null and is_instance_valid(_rl_skills_save_btn):
+		_rl_skills_save_btn.visible = _rl_skills_editing
+	if _rl_skills_name_row != null and is_instance_valid(_rl_skills_name_row):
+		_rl_skills_name_row.visible = _rl_skills_editing
+	if _rl_skills_name_edit != null and is_instance_valid(_rl_skills_name_edit):
+		_rl_skills_name_edit.editable = _rl_skills_editing
+		var entry := _rl_skills_preset_entry(_rl_skills_class)
+		var slots: Array = entry.get("slots", [])
+		if _rl_skills_slot >= 0 and _rl_skills_slot < slots.size() and slots[_rl_skills_slot] is Dictionary:
+			var nm := _rl_preset_display_name(slots[_rl_skills_slot], _rl_skills_slot)
+			if _rl_skills_name_edit.text != nm:
+				_rl_skills_name_edit.text = nm
+
+
+func _rl_toggle_skills_edit() -> void:
+	if _rl_skills_editing:
+		if _rl_skills_dirty:
+			if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
+				_rl_skills_status.text = "有未保存的改动：请先保存或恢复默认"
+			return
+		_rl_skills_editing = false
+	else:
+		_rl_skills_editing = true
+	_rl_refresh_skills_view()
+
+
+func _rl_on_preset_name_changed(new_text: String) -> void:
+	if not _rl_skills_editing:
+		return
+	var entry := _rl_skills_preset_entry(_rl_skills_class)
+	var slots: Array = entry.get("slots", [])
+	if _rl_skills_slot < 0 or _rl_skills_slot >= slots.size() or not (slots[_rl_skills_slot] is Dictionary):
+		return
+	var nm := new_text.strip_edges().substr(0, 12)
+	if nm == "":
+		nm = "预设 %d" % (_rl_skills_slot + 1)
+	(slots[_rl_skills_slot] as Dictionary)["name"] = nm
+	if _rl_skills_active_slot == _rl_skills_slot:
+		entry["name"] = nm
+	_rl_skills_dirty = true
+	_rl_rebuild_skills_presets_box()
+	_rl_refresh_skills_status()
+
+
+func _rl_can_drop_on_preset(data: Variant) -> bool:
+	if not _rl_skills_editing:
+		return false
+	if not (data is Dictionary):
+		return false
+	var d: Dictionary = data
+	return String(d.get("rl_skill_id", "")) != "" and (String(d.get("rl_skill_type", "skill")) == "skill" or String(d.get("rl_skill_type", "skill")) == "passive")
+
+
+func _rl_drop_on_preset(data: Variant, slot_idx: int) -> void:
+	if not _rl_can_drop_on_preset(data):
+		return
+	var d: Dictionary = data
+	var sid := String(d.get("rl_skill_id", ""))
+	var stype := String(d.get("rl_skill_type", "skill"))
+	var idx := clampi(slot_idx, 0, RL_STORE.PRESET_SLOT_COUNT - 1)
+	if idx != _rl_skills_slot:
+		_rl_skills_sync_slot_memory()
+		_rl_skills_load_slot(idx)
+	_rl_skills_selected_type = stype
+	_rl_skills_selected_id = sid
+	var nm := ""
+	var pcap := _rl_skills_passive_cap_now()
+	if stype == "skill":
+		if _rl_is_base_skill(sid):
+			_rl_skills_status.text = "基础战技固定，无法装配"
+			_rl_refresh_skills_view()
+			return
+		var sk := RL_DATA.skill_by_id(_rl_skills_class, sid)
+		nm = String(sk.get("name", sid))
+		if _rl_skills_skills.has(sid):
+			_rl_skills_status.text = "%s 已在预设中" % nm
+			_rl_refresh_skills_view()
+			return
+		if _rl_skills_skills.size() >= RL_DATA.MAX_ACTIVE_SKILLS:
+			_rl_skills_status.text = "自选战技格已满（基础 %d + 自选 %d = %d 格）" % [RL_DATA.BASE_SKILL_COUNT, RL_DATA.MAX_ACTIVE_SKILLS, RL_DATA.TOTAL_SKILL_SLOTS]
+			_rl_refresh_skills_view()
+			return
+		_rl_skills_skills.append(sid)
+	else:
+		var ps := RL_DATA.passive_by_id(_rl_skills_class, sid)
+		nm = String(ps.get("name", sid))
+		if _rl_skills_passives.has(sid):
+			_rl_skills_status.text = "%s 已在预设中" % nm
+			_rl_refresh_skills_view()
+			return
+		if _rl_skills_passives.size() >= pcap:
+			_rl_skills_status.text = "秘法格已满：当前上限 %d（破局者 Lv.%d）" % [pcap, _rl_skills_break_level]
+			_rl_refresh_skills_view()
+			return
+		_rl_skills_passives.append(sid)
+	_rl_skills_dirty = true
+	_rl_skills_sync_slot_memory()
+	_rl_refresh_skills_view()
+	_rl_skills_status.text = "%s 已拖入预设 %s（未保存）" % [nm, _rl_preset_display_name(_rl_skills_preset_entry(_rl_skills_class).get("slots", [])[idx], idx)]
+
+
 func _rl_refresh_skill_detail() -> void:
 	if _rl_skills_detail_card == null or not is_instance_valid(_rl_skills_detail_card):
 		return
 	var data := _rl_selected_skill_data()
 	if data.is_empty():
-		var first_skill: Dictionary = RL_DATA.skill_by_id(_rl_skills_class, String(_rl_skills_skills[0])) if not _rl_skills_skills.is_empty() else {}
+		var first_skill: Dictionary = {}
+		if not _rl_skills_skills.is_empty():
+			first_skill = RL_DATA.skill_by_id(_rl_skills_class, String(_rl_skills_skills[0]))
+		if first_skill.is_empty():
+			for bsk in RL_DATA.base_skills_of(_rl_skills_class):
+				if bool(bsk.get("base", false)):
+					first_skill = bsk
+					break
 		if not first_skill.is_empty():
 			_rl_skills_selected_type = "skill"
 			_rl_skills_selected_id = String(first_skill.get("id", ""))
@@ -1807,7 +2034,25 @@ func _rl_refresh_skill_detail() -> void:
 	else:
 		_rl_skills_detail_meta.text = "秘法 · 被动效果"
 	_rl_skills_detail_desc.text = String(data.get("desc", ""))
-	_rl_skills_detail_hint.text = "当前编辑：预设 %d%s" % [_rl_skills_slot + 1, "（未保存）" if _rl_skills_dirty else ""]
+	var names: Array = []
+	for bsk in RL_DATA.base_skills_of(_rl_skills_class):
+		names.append(String(bsk.get("name", "")))
+	for sid in _rl_skills_skills:
+		var sk := RL_DATA.skill_by_id(_rl_skills_class, String(sid))
+		if not sk.is_empty():
+			names.append(String(sk.get("name", sid)))
+	var pnames: Array = []
+	for pid in _rl_skills_passives:
+		var ps := RL_DATA.passive_by_id(_rl_skills_class, String(pid))
+		if not ps.is_empty():
+			pnames.append(String(ps.get("name", pid)))
+	var entry := _rl_skills_preset_entry(_rl_skills_class)
+	var slots: Array = entry.get("slots", [])
+	var pname := _rl_preset_display_name(slots[_rl_skills_slot], _rl_skills_slot) if _rl_skills_slot < slots.size() else "预设 %d" % (_rl_skills_slot + 1)
+	_rl_skills_detail_hint.text = "预设 %s%s\n战技：%s\n秘法：%s" % [
+		pname, "（未保存）" if _rl_skills_dirty else "",
+		"、".join(names) if not names.is_empty() else "无",
+		"、".join(pnames) if not pnames.is_empty() else "无"]
 	if _rl_skills_equip_btn != null and is_instance_valid(_rl_skills_equip_btn):
 		_rl_skills_equip_btn.disabled = is_base
 		_rl_skills_equip_btn.text = "基础战技（固定）" if is_base else ("从预设卸下" if eq else "装入预设")
@@ -1819,42 +2064,149 @@ func _rl_refresh_skills_status() -> void:
 		return
 	if _rl_skills_dirty and _rl_skills_status.text.ends_with("未保存）"):
 		return
-	_rl_skills_status.text = "编辑预设 %d/%d%s · 战技 %d/%d · 秘法 %d/%d" % [
-		_rl_skills_slot + 1, RL_STORE.PRESET_SLOT_COUNT,
-		"（未保存）" if _rl_skills_dirty else "",
-		_rl_skills_skills.size(), RL_DATA.MAX_ACTIVE_SKILLS,
-		_rl_skills_passives.size(), RL_DATA.MAX_PASSIVES]
+	var entry := _rl_skills_preset_entry(_rl_skills_class)
+	var slots: Array = entry.get("slots", [])
+	var pname := _rl_preset_display_name(slots[_rl_skills_slot], _rl_skills_slot) if _rl_skills_slot < slots.size() else "预设 %d" % (_rl_skills_slot + 1)
+	var pcap := _rl_skills_passive_cap_now()
+	var head := "编辑 %s" % pname if _rl_skills_editing else "查看 %s" % pname
+	_rl_skills_status.text = "%s%s · 战技 %d/%d · 秘法 %d/%d（破局者 Lv.%d）" % [
+		head, "（未保存）" if _rl_skills_dirty else "",
+		mini(RL_DATA.BASE_SKILL_COUNT + _rl_skills_skills.size(), RL_DATA.TOTAL_SKILL_SLOTS), RL_DATA.TOTAL_SKILL_SLOTS,
+		_rl_skills_passives.size(), pcap, _rl_skills_break_level]
 
 
 func _rl_reset_skills_default() -> void:
 	_rl_skills_skills = RL_DATA.default_skills_for(_rl_skills_class)
 	_rl_skills_passives = RL_DATA.default_passives_for(_rl_skills_class)
+	if _rl_skills_passives.size() > _rl_skills_passive_cap_now():
+		_rl_skills_passives.resize(_rl_skills_passive_cap_now())
 	_rl_skills_dirty = true
 	_rl_skills_sync_slot_memory()
 	_rl_refresh_skills_view()
 	if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-		_rl_skills_status.text = "预设 %d 已恢复默认（尚未保存）" % (_rl_skills_slot + 1)
+		_rl_skills_status.text = "预设 %s 已恢复默认（尚未保存）" % _rl_preset_display_name(_rl_skills_preset_entry(_rl_skills_class).get("slots", [])[_rl_skills_slot], _rl_skills_slot)
 
 
 func _rl_save_skills_preset() -> void:
 	_rl_skills_sync_slot_memory()
 	var store = _rl_store()
+	var entry := _rl_skills_preset_entry(_rl_skills_class)
+	var slots: Array = entry.get("slots", [])
+	var pname := _rl_preset_display_name(slots[_rl_skills_slot], _rl_skills_slot) if _rl_skills_slot < slots.size() else "预设 %d" % (_rl_skills_slot + 1)
 	if store.save_skill_presets(_rl_skills_presets):
 		_rl_skills_dirty = false
-		_rl_page_note = "已保存 %s 的预设 %d" % [RL_DATA.class_name_of(_rl_skills_class), _rl_skills_slot + 1]
+		_rl_page_note = "已保存 %s 的 %s" % [RL_DATA.class_name_of(_rl_skills_class), pname]
+		_rl_refresh_skills_view()
 		if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
-			_rl_skills_status.text = "已保存预设 %d（战技 %d/%d · 秘法 %d/%d）" % [
-				_rl_skills_slot + 1, _rl_skills_skills.size(), RL_DATA.MAX_ACTIVE_SKILLS,
-				_rl_skills_passives.size(), RL_DATA.MAX_PASSIVES]
-		_rl_refresh_skill_detail_hint()
+			_rl_skills_status.text = "已保存 %s（战技 %d/%d · 秘法 %d/%d）" % [
+				pname, mini(RL_DATA.BASE_SKILL_COUNT + _rl_skills_skills.size(), RL_DATA.TOTAL_SKILL_SLOTS), RL_DATA.TOTAL_SKILL_SLOTS,
+				_rl_skills_passives.size(), _rl_skills_passive_cap_now()]
 	else:
 		if _rl_skills_status != null and is_instance_valid(_rl_skills_status):
 			_rl_skills_status.text = "保存失败：仓库写入不可用"
 
 
 func _rl_refresh_skill_detail_hint() -> void:
-	if _rl_skills_detail_hint != null and is_instance_valid(_rl_skills_detail_hint):
-		_rl_skills_detail_hint.text = "当前编辑：预设 %d%s" % [_rl_skills_slot + 1, "（未保存）" if _rl_skills_dirty else ""]
+	_rl_refresh_skill_detail()
+
+
+func _open_roguelike_break_page() -> void:
+	var store = _rl_store()
+	var brk: Dictionary = store.load_break_progress()
+	var level := maxi(1, int(brk.get("level", 1)))
+	var shards: int = store.load_relic_shards()
+	var cost: int = RL_DATA.break_upgrade_cost(level)
+	var pcap: int = RL_DATA.break_passive_cap(level)
+	var body := _make_page("rl_break", "破局者", "BREAKTHROUGH", "大厅", _open_roguelike_lobby_page)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 18)
+	body.add_child(top)
+	var lv_box := VBoxContainer.new()
+	lv_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(lv_box)
+	lv_box.add_child(GameTheme.label("当前等级", 12, CYAN))
+	var lv_lbl := GameTheme.label("破局者  Lv.%d" % level, 26, GOLD)
+	lv_lbl.name = "RlBreakLevel"
+	lv_box.add_child(lv_lbl)
+	lv_box.add_child(GameTheme.label("秘法上限：%d / %d（Lv.2 解锁第 3 格，Lv.3 解锁第 4 格）" % [pcap, RL_DATA.MAX_PASSIVES], 12, TEXT_DIM))
+	var sh_box := VBoxContainer.new()
+	sh_box.custom_minimum_size = Vector2(220, 0)
+	top.add_child(sh_box)
+	sh_box.add_child(GameTheme.label("持有残片", 12, CYAN))
+	var sh_lbl := GameTheme.label("%d" % shards, 26, GOLD)
+	sh_lbl.name = "RlBreakShards"
+	sh_lbl.custom_minimum_size = Vector2(220, 0)
+	sh_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sh_box.add_child(sh_lbl)
+	sh_box.add_child(GameTheme.label("每清 5 波 +1 残片，此后每 5 波段递增（第 10 波 +2）", 11, TEXT_DIM))
+	var note := GameTheme.label(_rl_break_note, 12, Color("#f0c040"))
+	note.name = "RlBreakNote"
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(note)
+	_rl_break_note = ""
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(grid)
+	for cl in RL_DATA.CLASSES:
+		var cid := String(cl.get("id", ""))
+		var cc := _rl_skills_class_color(cid)
+		var cur: Dictionary = RL_DATA.break_stat_bonus(cid, level)
+		var nxt: Dictionary = RL_DATA.break_stat_bonus(cid, level + 1)
+		var mult: Dictionary = RL_DATA.BREAK_LEVEL_CLASS_MULT.get(cid, {})
+		var panel := PanelContainer.new()
+		panel.name = "RlBreakCard_" + cid
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.94), Color(cc.r, cc.g, cc.b, 0.5), 1, 6))
+		grid.add_child(panel)
+		var mg := MarginContainer.new()
+		for side in ["left", "right", "top", "bottom"]:
+			mg.add_theme_constant_override("margin_" + side, 12)
+		panel.add_child(mg)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 7)
+		mg.add_child(col)
+		col.add_child(GameTheme.label(String(cl.get("name", cid)), 20, cc))
+		col.add_child(GameTheme.label(String(cl.get("role", "")), 11, TEXT_DIM))
+		col.add_child(GameTheme.label("职业倍率", 11, CYAN))
+		col.add_child(GameTheme.label("攻击 ×%.2f  ·  防御 ×%.2f  ·  生命 ×%.2f" % [
+			float(mult.get("atk", 1.0)), float(mult.get("def", 1.0)), float(mult.get("hp", 1.0))], 11, TEXT_DIM))
+		col.add_child(GameTheme.label("当前加成（Lv.%d）" % level, 11, CYAN))
+		col.add_child(GameTheme.label("攻击 +%d  ·  防御 +%d  ·  生命 +%d" % [
+			int(round(float(cur.get("atk", 0.0)))), int(round(float(cur.get("def", 0.0)))), int(round(float(cur.get("hp", 0.0))))], 13, TEXT))
+		col.add_child(GameTheme.label("升级后（Lv.%d）" % (level + 1), 11, CYAN))
+		col.add_child(GameTheme.label("攻击 +%d  ·  防御 +%d  ·  生命 +%d" % [
+			int(round(float(nxt.get("atk", 0.0)))), int(round(float(nxt.get("def", 0.0)))), int(round(float(nxt.get("hp", 0.0))))], 13, Color("#9de6b8")))
+
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	body.add_child(actions)
+	var hint := GameTheme.label("破局者等级与秘法上限账号通用；职业倍率在开局时按所选职业生效。", 12, TEXT_DIM)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(hint)
+	var up_btn := GameTheme.make_button("消耗 %d 残片强化  Lv.%d → Lv.%d" % [cost, level, level + 1], Color("#3d6b52"), 14, 18)
+	up_btn.name = "RlBreakUpgrade"
+	up_btn.custom_minimum_size = Vector2(300, 42)
+	up_btn.disabled = shards < cost
+	up_btn.pressed.connect(_rl_on_break_upgrade)
+	actions.add_child(up_btn)
+	if shards < cost:
+		var lack := GameTheme.label("还差 %d 残片" % (cost - shards), 12, Color("#ec8a8a"))
+		actions.add_child(lack)
+
+
+func _rl_on_break_upgrade() -> void:
+	var store = _rl_store()
+	var res: Dictionary = store.upgrade_break_level()
+	if bool(res.get("ok", false)):
+		_rl_break_note = "破局者升至 Lv.%d（消耗 %d 残片，剩余 %d）" % [int(res.get("level", 1)), int(res.get("cost", 0)), int(res.get("shards", 0))]
+	else:
+		_rl_break_note = "升级失败：%s" % String(res.get("reason", "未知原因"))
+	_open_roguelike_break_page()
 
 
 func _rl_upgrade_find(items: Array, uid: String) -> Dictionary:
@@ -3400,6 +3752,10 @@ func _maybe_shot() -> void:
 				if args.has("--rl-skill"):
 					var sk_type := "passive" if args.has("--rl-passive") else "skill"
 					_rl_select_skill(_str_arg(args, "--rl-skill", ""), sk_type)
+				if args.has("--rl-edit"):
+					_rl_toggle_skills_edit()
+			elif rl_view == "break":
+				_open_roguelike_break_page()
 			elif rl_view == "upgrade":
 				_open_roguelike_upgrade_page()
 			elif args.has("--rl-lobby-hover") and is_instance_valid(_page):

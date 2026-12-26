@@ -234,7 +234,7 @@ func _toggle_play() -> void:
 
 func _cycle_speed() -> void:
 	_speed_index = (_speed_index + 1) % SPEEDS.size()
-	_speed_btn.text = "速度 %.1gx" % float(SPEEDS[_speed_index])
+	_speed_btn.text = "速度 %.1fx" % float(SPEEDS[_speed_index])
 	_accum = 0.0
 
 
@@ -246,7 +246,7 @@ func _set_step(i: int) -> void:
 
 func _sync_buttons() -> void:
 	_play_btn.text = "⏸ 暂停" if _playing else "▶ 播放"
-	_speed_btn.text = "速度 %.1gx" % float(SPEEDS[_speed_index])
+	_speed_btn.text = "速度 %.1fx" % float(SPEEDS[_speed_index])
 	var n := _states.size()
 	_step_label.text = "第 %d / %d 步" % [(_step + 1) if n > 0 else 0, n]
 

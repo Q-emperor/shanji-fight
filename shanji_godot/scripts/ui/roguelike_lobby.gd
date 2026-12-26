@@ -8,6 +8,7 @@ signal start_requested
 signal open_stash
 signal open_skills
 signal open_upgrade
+signal open_breakthrough
 signal quit_requested
 
 const D := preload("res://scripts/roguelike/roguelike_data.gd")
@@ -28,6 +29,8 @@ const MENU_ITEMS := [
 		"desc": "为每个职业预先挑选战技与秘法，开局自动生效。"},
 	{"key": "upgrade", "title": "强化", "en": "UPGRADE", "icon": "upgrade",
 		"desc": "消耗残卷碎片强化仓库里的装备，提升主词条数值。"},
+	{"key": "breakthrough", "title": "破局者", "en": "BREAKTHROUGH", "icon": "upgrade",
+		"desc": "用残片提升破局者等级，获得基础属性成长；不同职业吃到的倍率不同。"},
 	{"key": "stash", "title": "仓库", "en": "STASH", "icon": "chest",
 		"desc": "查看跨局保留的装备，并为各职业配置出阵的 5 件装备。"},
 ]
@@ -124,7 +127,7 @@ func _build_left() -> void:
 	col.add_child(_spacer(8))
 
 	var hint := Label.new()
-	hint.text = "ENTER 开始残卷  ·  1 技能预设  2 强化  3 仓库"
+	hint.text = "ENTER 开始残卷  ·  1 技能预设  2 强化  3 破局者  4 仓库"
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.65))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -143,7 +146,7 @@ func _menu_row(kind: String, item: Dictionary) -> Button:
 	btn.name = "RogueMenu_" + kind
 	btn.text = ""
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(0, 88)
+	btn.custom_minimum_size = Vector2(0, 74)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var empty := StyleBoxEmpty.new()
 	btn.add_theme_stylebox_override("normal", empty)
@@ -289,8 +292,10 @@ func _refresh_summary() -> void:
 		for slot in slots.keys():
 			if String(slots[slot]) != "":
 				equipped += 1
-	_summary_lbl.text = "破局者 %s  ·  仓库 %d 件  ·  出阵 %d  ·  残片 %d  ·  预设 %d/%d" % [
-		Profile.player_name, items.size(), equipped, shards, presets.size(), D.CLASSES.size()]
+	var bp: Dictionary = store.load_break_progress()
+	var blv := int(bp.get("level", 1))
+	_summary_lbl.text = "破局者 %s Lv.%d  ·  仓库 %d 件  ·  出阵 %d  ·  残片 %d  ·  预设 %d/%d" % [
+		Profile.player_name, blv, items.size(), equipped, shards, presets.size(), D.CLASSES.size()]
 
 
 func _on_menu_pressed(key: String) -> void:
@@ -301,6 +306,8 @@ func _on_menu_pressed(key: String) -> void:
 			open_skills.emit()
 		"upgrade":
 			open_upgrade.emit()
+		"breakthrough":
+			open_breakthrough.emit()
 		"stash":
 			open_stash.emit()
 

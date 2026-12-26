@@ -37,6 +37,17 @@ const ENEMY_BOSS_BLOCK_RATE := 0.15
 const ENEMY_BLOCK_RESIST := 30.0
 const ENEMY_MASTERY_BASE := 10.0
 const ENEMY_MASTERY_PER_WAVE := 10.0
+## 残片与破局者：每清 5 波发一次残片，发放数量按 5 波段递增（第 5 波 1 个、第 10 波 2 个…）。
+const WAVE_SHARD_BLOCK := 5
+## 破局者每升 1 级增加的基础属性；各职业用不同倍率放大（仅用于理解数值方向，可调）。
+const BREAK_LEVEL_BASE_GAINS := {"atk": 1.0, "def": 1.0, "hp": 8.0}
+const BREAK_LEVEL_CLASS_MULT := {
+	"triangle": {"atk": 1.25, "def": 1.0, "hp": 1.15},
+	"square": {"atk": 0.85, "def": 1.35, "hp": 1.25},
+	"circle": {"atk": 0.95, "def": 0.9, "hp": 0.9},
+	"diamond": {"atk": 1.1, "def": 0.85, "hp": 0.9},
+}
+const BREAK_UPGRADE_COST_BASE := 2
 const BASE_MAX_HP := 100.0
 const BASE_X := 900.0
 const BASE_STOP_GAP := 54.0
@@ -64,7 +75,7 @@ const CLASSES := [
 		"phys_mastery": 60.0, "elem_mastery": 0.0, "phys_resist": 10.0, "elem_resist": 5.0,
 		"skill_name": "回旋斩", "skill_cd": 5.5, "skill_dmg": 1.9, "skill_radius": 125.0,
 		"skill_desc": "横扫 125 码内的全部敌人，造成 190% 攻击伤害。",
-		"desc": "高攻击的近战职业，站在路中间顶怪。", "weapon_type": "剑", "offhand_type": "拳套", "shard_bonus": 1.0},
+		"desc": "高攻击的近战职业，站在路中间顶怪。", "weapon_type": "剑", "offhand_type": "拳套"},
 	{"id": "square", "name": "骑士", "short": "骑士", "role": "坦克", "shape": "square",
 		"color": "5b9bd5", "hp": 230.0, "atk": 11.0, "atk_interval": 1.05, "attack_range": 110.0,
 		"def": 10.0, "damage_type": "physical", "block": 3,
@@ -73,7 +84,7 @@ const CLASSES := [
 		"phys_mastery": 40.0, "elem_mastery": 0.0, "phys_resist": 20.0, "elem_resist": 10.0,
 		"skill_name": "盾击", "skill_cd": 7.0, "skill_dmg": 1.5, "skill_radius": 115.0,
 		"skill_desc": "震荡 115 码内的敌人，造成 150% 伤害并获得 35 点护盾。",
-		"desc": "血厚防高的坦克，容错率最高。", "weapon_type": "剑", "offhand_type": "盾牌", "shard_bonus": 0.9},
+		"desc": "血厚防高的坦克，容错率最高。", "weapon_type": "剑", "offhand_type": "盾牌"},
 	{"id": "circle", "name": "法师", "short": "法师", "role": "法师", "shape": "circle",
 		"color": "b07cff", "hp": 115.0, "atk": 12.0, "atk_interval": 1.15, "attack_range": 190.0,
 		"def": 1.0, "damage_type": "elemental", "block": 1,
@@ -82,7 +93,7 @@ const CLASSES := [
 		"phys_mastery": 0.0, "elem_mastery": 70.0, "phys_resist": 5.0, "elem_resist": 15.0,
 		"skill_name": "陨火", "skill_cd": 5.0, "skill_dmg": 2.0, "skill_radius": 165.0,
 		"skill_desc": "在 165 码范围降下陨火，造成 200% 攻击伤害。",
-		"desc": "远程范围法师，清小怪很快。", "weapon_type": "法杖", "offhand_type": "法球", "shard_bonus": 1.2},
+		"desc": "远程范围法师，清小怪很快。", "weapon_type": "法杖", "offhand_type": "法球"},
 	{"id": "diamond", "name": "射手", "short": "射手", "role": "射手", "shape": "diamond",
 		"color": "5fc9b8", "hp": 120.0, "atk": 13.0, "atk_interval": 0.62, "attack_range": 220.0,
 		"def": 1.0, "damage_type": "physical", "block": 1,
@@ -91,7 +102,7 @@ const CLASSES := [
 		"phys_mastery": 70.0, "elem_mastery": 0.0, "phys_resist": 5.0, "elem_resist": 5.0,
 		"skill_name": "穿云箭", "skill_cd": 5.0, "skill_dmg": 2.4, "skill_radius": 180.0,
 		"skill_desc": "连射 180 码内最多 3 名敌人，每箭造成 240% 攻击伤害。",
-		"desc": "攻速极快的远程职业。", "weapon_type": "弓", "offhand_type": "箭囊", "shard_bonus": 1.1},
+		"desc": "攻速极快的远程职业。", "weapon_type": "弓", "offhand_type": "箭囊"},
 ]
 
 const PIECE_TYPES := {
@@ -646,9 +657,36 @@ static func default_passives_for(class_id: String) -> Array:
 	var out: Array = []
 	for ps in passives_of(class_id):
 		out.append(String(ps.get("id", "")))
-		if out.size() >= MAX_PASSIVES:
+		if out.size() >= 2:
 			break
 	return out
+
+
+## 破局者等级对应的秘法上限：初始 2，每升 1 级 +1，最高 4（升级不回退）。
+static func break_passive_cap(level: int) -> int:
+	return clampi(2 + (maxi(1, level) - 1), 2, MAX_PASSIVES)
+
+
+static func break_upgrade_cost(level: int) -> int:
+	return BREAK_UPGRADE_COST_BASE + maxi(0, level - 1)
+
+
+## 破局者等级带来的基础属性加成（等级 1 时为 0，Lv.2 起每级叠加）。
+static func break_stat_bonus(class_id: String, level: int) -> Dictionary:
+	var steps := float(maxi(0, level - 1))
+	var mult: Dictionary = BREAK_LEVEL_CLASS_MULT.get(class_id, BREAK_LEVEL_CLASS_MULT["triangle"])
+	return {
+		"atk": float(BREAK_LEVEL_BASE_GAINS["atk"]) * steps * float(mult.get("atk", 1.0)),
+		"def": float(BREAK_LEVEL_BASE_GAINS["def"]) * steps * float(mult.get("def", 1.0)),
+		"hp": float(BREAK_LEVEL_BASE_GAINS["hp"]) * steps * float(mult.get("hp", 1.0)),
+	}
+
+
+## 清掉第 wave 波时发放的残片；不是 5 的倍数时返回 0。
+static func wave_shard_reward(wave_cleared: int) -> int:
+	if wave_cleared <= 0 or wave_cleared % WAVE_SHARD_BLOCK != 0:
+		return 0
+	return int(wave_cleared / WAVE_SHARD_BLOCK)
 
 
 static func base_skills_of(class_id: String) -> Array:

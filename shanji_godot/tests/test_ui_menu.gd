@@ -812,6 +812,8 @@ func _check_grand_modes(menu: Node) -> void:
 	rng_menu.seed = 4242
 	rl_store.add_items([RL_DATA.make_item("weapon", 1, rng_menu, "triangle")])
 	rl_store.add_relic_shards(50)
+	var brk_seed: Dictionary = rl_store.upgrade_break_level()
+	_eq("测试预置：破局者先升到 2 级（秘法上限 3）", bool(brk_seed.get("ok", false)), true)
 	menu.set("_rl_store_ref", rl_store)
 	var lobby_page := menu.get("_page") as Control
 	_eq("肉鸽大厅已挂出 RoguelikeLobby",
@@ -830,34 +832,47 @@ func _check_grand_modes(menu: Node) -> void:
 	var presets_box := skills_page.find_child("RlSkillsPresets", true, false) if skills_page != null else null
 	_eq("技能预设页有三套预设", presets_box != null and presets_box.get_child_count() == 3, true)
 	_eq("技能预设页有卡牌详情预览", skills_page != null and skills_page.find_child("RlSkillDetailCard", true, false) != null, true)
-	_eq("技能预设页有筛选页签", skills_page != null and skills_page.find_child("RlSkillsTab_all", true, false) != null
+	_eq("技能预设页不再有全部页签", skills_page != null and skills_page.find_child("RlSkillsTab_all", true, false) == null, true)
+	_eq("技能预设页有战技与秘法页签", skills_page != null
 			and skills_page.find_child("RlSkillsTab_skill", true, false) != null
 			and skills_page.find_child("RlSkillsTab_passive", true, false) != null, true)
-	var all_tab := skills_page.find_child("RlSkillsTab_all", true, false) as Button if skills_page != null else null
-	if all_tab != null:
-		all_tab.pressed.emit()
-	_eq("全部页签同时列出战技与秘法", skills_page != null
-			and skills_page.find_child("RlSkillOption_bladestorm", true, false) != null
-			and skills_page.find_child("RlPassiveOption_keen_edge", true, false) != null, true)
+	_eq("技能预设默认是浏览模式", bool(menu.get("_rl_skills_editing")), false)
+	var lib_panel := skills_page.find_child("RlSkillsLibraryPanel", true, false) as Control if skills_page != null else null
+	_eq("浏览模式隐藏左侧技能库", lib_panel != null and lib_panel.visible, false)
+	_eq("预设行显示秘法锁定槽（Lv.1 上限 2）", skills_page != null
+			and skills_page.find_child("RlLockedSkillSlot", true, false) != null, true)
+	var edit_btn := skills_page.find_child("RlSkillsEdit", true, false) as Button if skills_page != null else null
+	_eq("技能预设页有编辑预设按钮", edit_btn != null, true)
+	if edit_btn != null:
+		edit_btn.pressed.emit()
+	_eq("点编辑进入编辑模式", bool(menu.get("_rl_skills_editing")), true)
+	_eq("编辑模式显示技能库", lib_panel != null and lib_panel.visible, true)
 	var passive_tab := skills_page.find_child("RlSkillsTab_passive", true, false) as Button if skills_page != null else null
 	if passive_tab != null:
 		passive_tab.pressed.emit()
 	_eq("切到秘法页签显示秘法选项", skills_page != null
-			and skills_page.find_child("RlPassiveOption_keen_edge", true, false) != null
+			and skills_page.find_child("RlPassiveOption_tough", true, false) != null
 			and skills_page.find_child("RlSkillOption_bladestorm", true, false) == null, true)
-	var passive_opt := skills_page.find_child("RlPassiveOption_keen_edge", true, false) as Button if skills_page != null else null
+	var passive_opt := skills_page.find_child("RlPassiveOption_tough", true, false) as Button if skills_page != null else null
 	if passive_opt != null:
 		passive_opt.pressed.emit()
 	_eq("点技能卡后在右侧显示详情", skills_page != null
-			and (skills_page.find_child("RlSkillDetailTitle", true, false) as Label).text.find("锋刃") >= 0, true)
+			and (skills_page.find_child("RlSkillDetailTitle", true, false) as Label).text.find("坚韧") >= 0, true)
 	var equip_toggle := skills_page.find_child("RlSkillEquipToggle", true, false) as Button if skills_page != null else null
+	_eq("编辑模式显示装入/卸下按钮", equip_toggle != null and equip_toggle.visible, true)
 	if equip_toggle != null:
 		equip_toggle.pressed.emit()
+	var name_edit := skills_page.find_child("RlSkillsPresetName", true, false) as LineEdit if skills_page != null else null
+	_eq("编辑模式有预设名称输入框", name_edit != null and name_edit.editable, true)
+	if name_edit != null:
+		name_edit.text = "战士方案"
+		name_edit.text_changed.emit("战士方案")
 	var preset2_btn := skills_page.find_child("RlPresetSetActive_1", true, false) as Button if skills_page != null else null
 	_eq("预设行有设为出战按钮", preset2_btn != null, true)
 	if preset2_btn != null:
 		preset2_btn.pressed.emit()
 	var save_btn := skills_page.find_child("RlSkillsSave", true, false) as Button if skills_page != null else null
+	_eq("编辑模式显示保存按钮", save_btn != null and save_btn.visible, true)
 	if save_btn != null:
 		save_btn.pressed.emit()
 	var saved_presets: Dictionary = rl_store.load_skill_presets()
@@ -865,6 +880,9 @@ func _check_grand_modes(menu: Node) -> void:
 	var tri_preset: Dictionary = saved_presets.get("triangle", {})
 	_eq("技能预设存档有三套预设", (tri_preset.get("slots", []) as Array).size() == 3, true)
 	_eq("技能预设可设为出战", int(tri_preset.get("active_slot", -1)) == 1, true)
+	var tri_slots: Array = tri_preset.get("slots", [])
+	_eq("预设可改名并持久化", String((tri_slots[0] as Dictionary).get("name", "")) == "战士方案", true)
+	_eq("点装入按钮能把技能装进预设", ((tri_slots[0] as Dictionary).get("passives", []) as Array).has("tough"), true)
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page2 := menu.get("_page") as Control
 	var stash_entry := lobby_page2.find_child("RogueMenu_stash", true, false) as Button if lobby_page2 != null else null
@@ -898,6 +916,25 @@ func _check_grand_modes(menu: Node) -> void:
 			upgraded = true
 	_eq("强化页按钮能强化装备", upgraded, true)
 	_eq("强化页消耗碎片", int(rl_store.load_relic_shards()) < shards_before, true)
+	menu.call("_open_roguelike_lobby_page")
+	var lobby_page_brk := menu.get("_page") as Control
+	var brk_entry := lobby_page_brk.find_child("RogueMenu_breakthrough", true, false) as Button if lobby_page_brk != null else null
+	_eq("肉鸽大厅有破局者入口", brk_entry != null, true)
+	if brk_entry != null:
+		brk_entry.pressed.emit()
+	_eq("大厅进入破局者页", String(menu.get("_page_kind")), "rl_break")
+	var brk_page := menu.get("_page") as Control
+	_eq("破局者页显示等级与残片", brk_page != null
+			and brk_page.find_child("RlBreakLevel", true, false) != null
+			and brk_page.find_child("RlBreakShards", true, false) != null, true)
+	var brk_before := int(rl_store.load_break_progress().get("level", 1))
+	var shards_brk_before := int(rl_store.load_relic_shards())
+	var brk_up_btn := brk_page.find_child("RlBreakUpgrade", true, false) as Button if brk_page != null else null
+	_eq("破局者页有升级按钮", brk_up_btn != null, true)
+	if brk_up_btn != null and not brk_up_btn.disabled:
+		brk_up_btn.pressed.emit()
+	_eq("破局者按钮能用残片升级", int(rl_store.load_break_progress().get("level", 1)), brk_before + 1)
+	_eq("破局者升级消耗残片", int(rl_store.load_relic_shards()) < shards_brk_before, true)
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page4 := menu.get("_page") as Control
 	var start_btn := lobby_page4.find_child("RogueLobbyStart", true, false) as Button if lobby_page4 != null else null

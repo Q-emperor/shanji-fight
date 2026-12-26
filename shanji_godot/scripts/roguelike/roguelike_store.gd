@@ -263,7 +263,7 @@ func load_skill_presets() -> Dictionary:
 	return _clean_presets(merged)
 
 
-## 破局者等级：每累计打通 5 小层升 1 级；等级无上限，升级不回退。
+## 破局者等级：消耗残片在肉鸽大厅升级（upgrade_break_level）；等级无上限，升级不回退。
 func load_break_progress() -> Dictionary:
 	var best_level := 1
 	var best_progress := 0
@@ -336,8 +336,8 @@ func add_relic_shards(amount: int) -> int:
 	return total
 
 
-## 结算一局：带出的装备入仓，残片入账，并按打通层数推进破局者进度（每 5 小层升 1 级）。
-func record_run_result(items: Array, shard_gain: int, layers_cleared: int) -> Dictionary:
+## 结算一局：带出的装备入仓，残片入账；破局者等级只能在“破局者”页用残片手动提升。
+func record_run_result(items: Array, shard_gain: int, _layers_cleared: int = 0) -> Dictionary:
 	var all := load_items()
 	for it in items:
 		if not (it is Dictionary) or (it as Dictionary).is_empty():
@@ -348,14 +348,26 @@ func record_run_result(items: Array, shard_gain: int, layers_cleared: int) -> Di
 		all.append(copy)
 	var shards := load_relic_shards() + maxi(0, shard_gain)
 	var brk := load_break_progress()
-	var before_level := int(brk.get("level", 1))
-	var total := int(brk.get("progress", 0)) + maxi(0, layers_cleared)
-	var gained_levels := int(total / 5)
-	var after_level := before_level + gained_levels
-	var after_progress := total % 5
-	var ok := _save_state(all, shards, load_loadout(), load_skill_presets(), after_level, after_progress)
-	return {"ok": ok, "items": all, "shards": shards, "level": after_level, "progress": after_progress,
-		"before_level": before_level, "leveled_up": gained_levels}
+	var level := int(brk.get("level", 1))
+	var progress := int(brk.get("progress", 0))
+	var ok := _save_state(all, shards, load_loadout(), load_skill_presets(), level, progress)
+	return {"ok": ok, "items": all, "shards": shards, "level": level, "progress": progress,
+		"before_level": level, "leveled_up": 0}
+
+
+## 用残片提升破局者等级；等级不回退，秘法上限随等级解锁。
+func upgrade_break_level() -> Dictionary:
+	var brk := load_break_progress()
+	var level := maxi(1, int(brk.get("level", 1)))
+	var shards := load_relic_shards()
+	var cost := DATA.break_upgrade_cost(level)
+	if shards < cost:
+		return {"ok": false, "reason": "残片不足（需要 %d，当前 %d）" % [cost, shards],
+			"cost": cost, "shards": shards, "level": level}
+	var left := shards - cost
+	if not _save_state(load_items(), left, load_loadout(), load_skill_presets(), level + 1, 0):
+		return {"ok": false, "reason": "存档写入失败", "cost": cost, "shards": shards, "level": level}
+	return {"ok": true, "reason": "", "cost": cost, "shards": left, "level": level + 1}
 
 
 ## 强化一件仓库装备：消耗残卷碎片提升一级；返回 {ok, reason, item, cost, shards}。

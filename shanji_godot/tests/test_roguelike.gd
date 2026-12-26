@@ -16,6 +16,7 @@ func _init() -> void:
 	_test_skills_statuses_relics()
 	_test_items_and_enhance()
 	_test_store_and_break()
+	_test_break_growth()
 	await _test_ui()
 	print("==== roguelike: %d failures ====" % _fails.size())
 	for f in _fails:
@@ -57,7 +58,7 @@ func _test_start_and_pieces() -> void:
 	_eq("初始波数", int(sim.wave), 1)
 	_eq("初始棋子数", int(sim.piece_tokens), DATA.START_PIECE_TOKENS)
 	_check("默认战技为 2 基础 + 2 携带", sim.active_skills.size() == 4)
-	_check("默认秘法 4 个", sim.active_passives.size() == 4)
+	_check("默认秘法 2 个（破局者 Lv.1 上限）", sim.active_passives.size() == 2)
 	_eq("战技冷却数组与战技数量一致", sim.skill_cds.size(), sim.active_skills.size())
 	var st0: Dictionary = sim.stats()
 	_eq("近处小兵放置成功", sim.place_piece(0, "soldier"), true)
@@ -76,7 +77,7 @@ func _test_start_and_pieces() -> void:
 	_eq("秘法只带 1 个", sim.active_passives.size(), 1)
 	_eq("超量携带被裁剪", sim.set_loadout(["whirl", "quake", "bladestorm"], ["bloodlust", "keen_edge", "battle_trance", "tough", "venom"]), true)
 	_eq("携带战技最多 2 个", sim.active_skills.size(), DATA.BASE_SKILL_COUNT + DATA.MAX_ACTIVE_SKILLS)
-	_eq("秘法最多 4 个", sim.active_passives.size(), DATA.MAX_PASSIVES)
+	_eq("Lv.1 秘法最多 2 个", sim.active_passives.size(), DATA.break_passive_cap(1))
 
 
 func _test_wave_flow() -> void:
@@ -121,7 +122,7 @@ func _test_wave_flow() -> void:
 	_eq("离开后结算状态", String(sim.state), "extracted")
 	_check("带出装备", sim.extracted_items.size() >= 1)
 	_check("结算层数含两波", int(sim.last_run_result.get("layers", 0)) == 2)
-	_check("结算产残片", int(sim.last_run_result.get("shards", 0)) > 0)
+	_eq("未满 5 波不发残片", int(sim.last_run_result.get("base_shards", 0)), 0)
 
 
 func _test_combat_mechanics() -> void:
@@ -271,7 +272,7 @@ func _test_skills_statuses_relics() -> void:
 	sim.start_run("circle")
 	_eq("开始运行成功", String(sim.state), "playing")
 	_eq("默认总战技 4 个（2 基础+2 可选）", sim.active_skills.size(), 4)
-	_eq("默认秘法 4 个", sim.active_passives.size(), 4)
+	_eq("默认秘法 2 个", sim.active_passives.size(), 2)
 	_eq("允许选择少于 2 个（1 个）", sim.set_loadout(["meteor"], []), true)
 	_eq("方案切换后总战技 3 个", sim.active_skills.size(), 3)
 	_eq("秘法 0 个", sim.active_passives.size(), 0)
@@ -446,7 +447,7 @@ func _test_store_and_break() -> void:
 	_eq("出阵取回 2 件", taken.size(), 2)
 	_eq("取回后清掉职业配置", st.load_loadout().has("triangle"), false)
 	_eq("取回不清技能预设", st.load_skill_presets().has("triangle"), true)
-	# 结算：装备入仓、残片入账、每 5 层升 1 级破局者。
+	# 结算：装备入仓、残片入账；破局者不再自动升级，必须手动消耗残片。
 	st.clear()
 	for p in [path, "user://roguelike_test_store_fallback.json"]:
 		var ap := ProjectSettings.globalize_path(p)
@@ -459,15 +460,77 @@ func _test_store_and_break() -> void:
 	var res6: Dictionary = st.record_run_result([DATA.make_item("helmet", 1, rng, "")], 12, 6)
 	_eq("结算写入装备", (res6.get("items", []) as Array).size(), 1)
 	_eq("结算写入残片", int(res6.get("shards", 0)), shards_before + 12)
-	_eq("通关 6 层升 1 级", int(res6.get("level", 1)), 2)
-	_eq("升级后余进度 1", int(res6.get("progress", 0)), 1)
+	_eq("结算不自动升级破局者", int(res6.get("level", 1)), 1)
 	var brk1: Dictionary = st.load_break_progress()
-	_eq("破局者进度持久化", int(brk1.get("level", 0)) == 2 and int(brk1.get("progress", 0)) == 1, true)
+	_eq("破局者等级与进度不变", int(brk1.get("level", 0)) == 1 and int(brk1.get("progress", 0)) == 0, true)
+	var up_res: Dictionary = st.upgrade_break_level()
+	_eq("残片升级破局者成功", bool(up_res.get("ok", false)), true)
+	_eq("升级扣除残片", int(up_res.get("shards", -1)), shards_before + 12 - DATA.break_upgrade_cost(1))
+	_eq("破局者升至 2 级", int(up_res.get("level", 0)), 2)
+	_eq("升级后秘法上限 3", DATA.break_passive_cap(2), 3)
+	var brk2: Dictionary = st.load_break_progress()
+	_eq("破局者升级持久化", int(brk2.get("level", 0)), 2)
+	for p in [path, "user://roguelike_test_store_fallback.json"]:
+		var ap := ProjectSettings.globalize_path(p)
+		if FileAccess.file_exists(ap):
+			DirAccess.remove_absolute(ap)
+	st.clear()
+	var up_fail: Dictionary = st.upgrade_break_level()
+	_eq("残片不足升级失败", bool(up_fail.get("ok", true)), false)
 	st.clear()
 	for p in [path, "user://roguelike_test_store_fallback.json"]:
 		var ap := ProjectSettings.globalize_path(p)
 		if FileAccess.file_exists(ap):
 			DirAccess.remove_absolute(ap)
+
+
+func _test_break_growth() -> void:
+	_eq("每 5 波给 1 残片", DATA.wave_shard_reward(5), 1)
+	_eq("非 5 的倍数不发残片", DATA.wave_shard_reward(7), 0)
+	_eq("第 10 波给 2 残片（五波段递增）", DATA.wave_shard_reward(10), 2)
+	_eq("秘法上限 Lv.1=2", DATA.break_passive_cap(1), 2)
+	_eq("秘法上限 Lv.2=3", DATA.break_passive_cap(2), 3)
+	_eq("秘法上限 Lv.3=4", DATA.break_passive_cap(3), 4)
+	_eq("秘法上限封顶 Lv.9=4", DATA.break_passive_cap(9), 4)
+	var tri1: Dictionary = DATA.break_stat_bonus("triangle", 1)
+	_approx("Lv.1 无破局者加成", float(tri1.get("atk", -1.0)), 0.0, 0.001)
+	var tri2: Dictionary = DATA.break_stat_bonus("triangle", 2)
+	_approx("战士 Lv.2 攻击倍率 1.25", float(tri2.get("atk", 0.0)), 1.25, 0.001)
+	_approx("战士 Lv.2 生命倍率 1.15", float(tri2.get("hp", 0.0)), 8.0 * 1.15, 0.001)
+	var sq2: Dictionary = DATA.break_stat_bonus("square", 2)
+	_approx("骑士 Lv.2 防御倍率 1.35", float(sq2.get("def", 0.0)), 1.35, 0.001)
+	_approx("骑士 Lv.2 攻击倍率 0.85", float(sq2.get("atk", 0.0)), 0.85, 0.001)
+	# 破局者等级进入开局属性。
+	var sim_l1 = SIM.new()
+	sim_l1.set_seed(5)
+	sim_l1.start_run("triangle", {}, {}, 1, 0)
+	sim_l1.set_loadout([], [])
+	var st_l1: Dictionary = sim_l1.stats()
+	var sim_l2 = SIM.new()
+	sim_l2.set_seed(5)
+	sim_l2.start_run("triangle", {}, {}, 2, 0)
+	sim_l2.set_loadout([], [])
+	var st_l2: Dictionary = sim_l2.stats()
+	_approx("Lv.2 开局攻击提高 1.25", float(st_l2.get("atk", 0.0)) - float(st_l1.get("atk", 0.0)), 1.25, 0.01)
+	_approx("Lv.2 开局生命提高 9.2", float(st_l2.get("max_hp", 0.0)) - float(st_l1.get("max_hp", 0.0)), 9.2, 0.01)
+	# 清 5 波：第 5 波发放 1 残片，通关结算带出。
+	var sim = SIM.new()
+	sim.set_seed(11)
+	sim.start_run("triangle")
+	for w in range(1, DATA.MAX_WAVE + 1):
+		sim._wave_spawned = sim._wave_total
+		sim._spawn_timer = 999.0
+		sim.enemies.clear()
+		sim.tick(0.05)
+		if w < DATA.MAX_WAVE:
+			_eq("第 %d 波进入奖励" % w, String(sim.state), "reward")
+			sim.choose_reward(0)
+			sim.choose_relic(0)
+			sim.continue_run()
+			sim.skip_rest()
+	_eq("清完 5 波通关", String(sim.state), "victory")
+	_eq("本局波次残片累计 1", int(sim.run_wave_shards), 1)
+	_eq("通关结算基础残片 1", int(sim.last_run_result.get("base_shards", 0)), 1)
 
 
 func _test_ui() -> void:
@@ -497,7 +560,7 @@ func _test_ui() -> void:
 	_eq("开局带入出阵装备", String(sim.equipment.get("weapon", {}).get("uid", "")), pre_uid)
 	_eq("开局后出阵装备已从仓库取出", play.store.load_items().size(), 0)
 	_eq("默认总战技 4 个", sim.active_skills.size(), DATA.TOTAL_SKILL_SLOTS)
-	_eq("默认秘法 4 个", sim.active_passives.size(), DATA.MAX_PASSIVES)
+	_eq("默认秘法 2 个（Lv.1 上限）", sim.active_passives.size(), DATA.break_passive_cap(1))
 	_eq("选职业后关闭选英雄浮层", bool(play.get("_class_overlay").visible), false)
 	# 技能预设（三槽结构）开局生效。
 	play.store.save_skill_presets({"diamond": {
