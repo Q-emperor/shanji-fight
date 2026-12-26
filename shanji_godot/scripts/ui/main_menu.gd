@@ -1553,15 +1553,15 @@ func _play_rl_page_enter(margin: MarginContainer) -> void:
 	if _rl_page_enter_tween != null and _rl_page_enter_tween.is_valid():
 		_rl_page_enter_tween.kill()
 	margin.modulate.a = 0.0
-	margin.offset_top = 16.0
-	margin.offset_bottom = 12.0
+	margin.offset_top = 42.0
+	margin.offset_bottom = 30.0
 	_rl_page_enter_tween = create_tween()
 	_rl_page_enter_tween.set_parallel(true)
-	_rl_page_enter_tween.tween_property(margin, "modulate:a", 1.0, 0.26) \
+	_rl_page_enter_tween.tween_property(margin, "modulate:a", 1.0, 0.48) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_rl_page_enter_tween.tween_property(margin, "offset_top", 0.0, 0.30) \
+	_rl_page_enter_tween.tween_property(margin, "offset_top", 0.0, 0.58) \
 			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_rl_page_enter_tween.tween_property(margin, "offset_bottom", 0.0, 0.30) \
+	_rl_page_enter_tween.tween_property(margin, "offset_bottom", 0.0, 0.58) \
 			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
@@ -1758,9 +1758,13 @@ func _play_lobby_enter(lobby: Control) -> void:
 	if lobby == null or not is_instance_valid(lobby):
 		return
 	lobby.modulate.a = 0.0
+	lobby.position = Vector2(28.0, 18.0)
 	_rl_page_enter_tween = create_tween()
-	_rl_page_enter_tween.tween_property(lobby, "modulate:a", 1.0, 0.34) \
+	_rl_page_enter_tween.set_parallel(true)
+	_rl_page_enter_tween.tween_property(lobby, "modulate:a", 1.0, 0.55) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_rl_page_enter_tween.tween_property(lobby, "position", Vector2.ZERO, 0.64) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _transition_to_mode(target: String, origin: Vector2) -> void:

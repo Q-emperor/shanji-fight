@@ -277,13 +277,14 @@ func play_intro() -> void:
 		if row == null or not is_instance_valid(row):
 			continue
 		row.modulate.a = 0.0
-		row.scale = Vector2(0.965, 0.965)
+		row.scale = Vector2(0.92, 0.92)
+		var delay := 0.10 + float(i) * 0.07
 		var tw := create_tween()
 		tw.set_parallel(true)
-		tw.tween_property(row, "modulate:a", 1.0, 0.30) \
-				.set_delay(0.05 + float(i) * 0.045).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tw.tween_property(row, "scale", Vector2.ONE, 0.34) \
-				.set_delay(0.05 + float(i) * 0.045).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(row, "modulate:a", 1.0, 0.55) \
+				.set_delay(delay).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(row, "scale", Vector2.ONE, 0.62) \
+				.set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _refresh_summary() -> void:

@@ -48,13 +48,13 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	if _select_pulse > 0.0:
-		_select_pulse = maxf(0.0, _select_pulse - delta / 0.62)
+		_select_pulse = maxf(0.0, _select_pulse - delta / 0.80)
 	if _intro_t < 1.0:
-		_intro_t = minf(1.0, _intro_t + delta / 0.55)
+		_intro_t = minf(1.0, _intro_t + delta / 0.85)
 	if _burst_t > 0.0:
-		_burst_t = maxf(0.0, _burst_t - delta / 0.95)
+		_burst_t = maxf(0.0, _burst_t - delta / 1.15)
 	if _flash_t > 0.0:
-		_flash_t = maxf(0.0, _flash_t - delta / 0.5)
+		_flash_t = maxf(0.0, _flash_t - delta / 0.65)
 	queue_redraw()
 
 
