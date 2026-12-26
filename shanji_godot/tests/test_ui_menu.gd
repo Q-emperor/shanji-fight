@@ -850,7 +850,7 @@ func _check_grand_modes(menu: Node) -> void:
 	var opt := menu.find_child("RoguePortalOption", true, false) as Button
 	var portal_preview := menu.find_child("RoguePortalPreview", true, false) as Control
 	_eq("山鸡往事入口含右半 40% 热区", hist != null and hot != null
-			and is_equal_approx(hot.anchor_left, 0.6) and is_equal_approx(hot.anchor_right, 1.0), true)
+			and is_equal_approx(hot.anchor_left, 0.9) and is_equal_approx(hot.anchor_right, 1.0), true)
 	_eq("残卷选项初始隐藏", opt != null and not opt.visible, true)
 	_eq("残卷预览初始隐藏", portal_preview != null and not portal_preview.visible, true)
 	if hot != null:

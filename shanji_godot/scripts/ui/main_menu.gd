@@ -1163,7 +1163,7 @@ func _menu_row(kind: String, title: String, en: String, on_press: Callable, node
 		_history_row = row
 		var hot := Control.new()
 		hot.name = "HistoryPortalHot"
-		hot.anchor_left = 0.6
+		hot.anchor_left = 0.9
 		hot.anchor_right = 1.0
 		hot.anchor_top = 0.0
 		hot.anchor_bottom = 1.0
