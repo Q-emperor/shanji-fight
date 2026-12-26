@@ -9,6 +9,7 @@ signal open_stash
 signal open_skills
 signal open_upgrade
 signal open_breakthrough
+signal return_requested
 signal quit_requested
 
 const D := preload("res://scripts/roguelike/roguelike_data.gd")
@@ -51,6 +52,7 @@ func _ready() -> void:
 	_build_left()
 	_build_preview()
 	_build_enter_button()
+	_build_return_button()
 	_refresh_summary()
 	queue_redraw()
 
@@ -277,6 +279,18 @@ func _build_enter_button() -> void:
 		Sfx.play("keypress")
 		start_requested.emit())
 	add_child(_enter_btn)
+
+
+func _build_return_button() -> void:
+	var btn := _ghost_button("‹ 返回纸上谈兵", func(): return_requested.emit())
+	btn.name = "RogueLobbyReturnPaper"
+	btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn.offset_left = -232.0
+	btn.offset_top = 24.0
+	btn.offset_right = -36.0
+	btn.offset_bottom = 62.0
+	btn.add_theme_font_size_override("font_size", 14)
+	add_child(btn)
 
 
 func _refresh_summary() -> void:

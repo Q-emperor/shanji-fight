@@ -17,6 +17,9 @@ const RL_SKILL_CARD := preload("res://scripts/ui/roguelike_skill_card.gd")
 const RL_EQUIP_CARD := preload("res://scripts/ui/roguelike_equip_card.gd")
 const RL_EQUIP_CAROUSEL := preload("res://scripts/ui/roguelike_equip_carousel.gd")
 const RL_BREAK_RING := preload("res://scripts/ui/roguelike_break_ring.gd")
+const MODE_ROGUE_BG := preload("res://assets/ui/mode_roguelike_bg.png")
+const MODE_ROGUE_PORTAL := preload("res://assets/ui/rogue_portal_card.jpg")
+const MODE_RIPPLE_SHADER := preload("res://scripts/ui/mode_ripple.gdshader")
 const RL_DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 const RL_STORE := preload("res://scripts/roguelike/roguelike_store.gd")
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
@@ -93,9 +96,24 @@ var _draft: HeroDraft
 var _settings: SettingsHub
 var _detail_overlay: HeroDetailOverlay
 var _enter_btn: Button
-var _mode_switch: Control
-var _mode_tab_paper: Button
-var _mode_tab_rogue: Button
+var _history_hot: Control
+var _history_row: Control
+var _portal_option: Button
+var _portal_preview: PanelContainer
+var _portal_preview_base_offsets := [-764.0, -500.0, -44.0, -120.0]
+var _portal_active := false
+var _portal_option_hovered := false
+var _portal_preview_hovered := false
+var _portal_outside_ticks := 0
+var _portal_row_tween: Tween
+var _portal_option_tween: Tween
+var _portal_preview_tween: Tween
+var _portal_poll_timer: Timer
+var _mode_transition_active := false
+var _mode_transition_overlay: Control
+var _mode_transition_blocker: Control
+var _mode_transition_tween: Tween
+var _debug_ripple_freeze := -1.0
 
 var _home: Control
 var _home_avatar: PlayerAvatar
@@ -205,7 +223,12 @@ func _ready() -> void:
 	_page_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_page_layer.visible = false
 	add_child(_page_layer)
-	_build_mode_switch()
+	_portal_poll_timer = Timer.new()
+	_portal_poll_timer.name = "PortalPollTimer"
+	_portal_poll_timer.wait_time = 0.08
+	_portal_poll_timer.one_shot = false
+	_portal_poll_timer.timeout.connect(_portal_poll_step)
+	add_child(_portal_poll_timer)
 
 	visibility_changed.connect(_sync_music)
 	Profile.profile_changed.connect(_on_profile_changed)
@@ -223,13 +246,11 @@ func _show_start_screen() -> void:
 	_home.hide()
 	_enter_btn.hide()
 	_tips_timer.stop()
+	_reset_history_portal(true)
 	_start_screen = preload("res://scripts/ui/start_screen.gd").new()
 	_start_screen.name = "StartScreen"
 	add_child(_start_screen)
 	_start_screen.connect("entered", _enter_home, CONNECT_ONE_SHOT)
-	_update_mode_switch()
-	if _mode_switch != null and is_instance_valid(_mode_switch):
-		_mode_switch.move_to_front()
 
 
 func _enter_home() -> void:
@@ -241,9 +262,8 @@ func _enter_home() -> void:
 	_home.show()
 	_enter_btn.show()
 	_tips_timer.start()
-	_update_mode_switch()
-	if _mode_switch != null and is_instance_valid(_mode_switch):
-		_mode_switch.move_to_front()
+	_grand_mode = "paper"
+	_reset_history_portal(true)
 
 
 # ---------------------------------------------------------------------------
@@ -406,7 +426,7 @@ func _build_home() -> void:
 	col.add_child(_spacer(8))
 
 	var hint := Label.new()
-	hint.text = "ENTER 对战  1 图鉴  2 往事  3 档案  4 设置"
+	hint.text = "ENTER 开始游戏  1 图鉴  2 往事  3 档案  4 设置"
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.65))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -420,6 +440,7 @@ func _build_home() -> void:
 	col.add_child(quit)
 
 	_build_home_preview()
+	_build_rogue_portal_preview()
 	_start_tips_timer()
 
 
@@ -465,6 +486,459 @@ func _build_home_preview() -> void:
 	_home_preview_desc.custom_minimum_size = Vector2(460, 0)
 	_home_preview_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_home_preview_desc)
+
+
+func _portal_preview_box(hover: bool) -> StyleBoxFlat:
+	var sb := _flat_box(
+			Color(0.035, 0.065, 0.095, 0.975) if not hover else Color(0.045, 0.082, 0.115, 0.985),
+			Color(GOLD.r, GOLD.g, GOLD.b, 0.95 if hover else 0.58), 2 if hover else 1, 10)
+	sb.content_margin_left = 1
+	sb.content_margin_right = 1
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 1
+	return sb
+
+
+func _portal_option_style(hover: bool) -> StyleBoxFlat:
+	var bg := Color(0.075, 0.13, 0.185, 0.97) if hover else Color(0.042, 0.078, 0.108, 0.95)
+	var border := Color(GOLD.r, GOLD.g, GOLD.b, 0.95) if hover else Color(GOLD.r, GOLD.g, GOLD.b, 0.55)
+	var sb := _flat_box(bg, border, 1, 5)
+	sb.content_margin_left = 0
+	sb.content_margin_right = 0
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
+	return sb
+
+
+func _build_history_portal_option(btn: Button) -> void:
+	var opt := Button.new()
+	opt.name = "RoguePortalOption"
+	opt.focus_mode = Control.FOCUS_NONE
+	opt.visible = false
+	opt.modulate.a = 0.0
+	opt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	opt.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	opt.set_anchors_preset(Control.PRESET_FULL_RECT)
+	opt.offset_left = 68.0
+	opt.offset_top = 49.0
+	opt.offset_right = 72.0
+	opt.offset_bottom = 43.0
+	opt.add_theme_stylebox_override("normal", _portal_option_style(false))
+	opt.add_theme_stylebox_override("hover", _portal_option_style(true))
+	opt.add_theme_stylebox_override("pressed", _portal_option_style(true))
+	opt.pressed.connect(_on_portal_option_pressed)
+	btn.add_child(opt)
+	_portal_option = opt
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 8)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 5)
+	margin.add_theme_constant_override("margin_bottom", 5)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	opt.add_child(margin)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(hb)
+
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = Vector2(48, 60)
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	frame.clip_contents = true
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fsb := StyleBoxFlat.new()
+	fsb.bg_color = Color(0.02, 0.035, 0.05, 1.0)
+	fsb.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.72)
+	fsb.set_border_width_all(1)
+	fsb.set_corner_radius_all(3)
+	fsb.content_margin_left = 2
+	fsb.content_margin_right = 2
+	fsb.content_margin_top = 2
+	fsb.content_margin_bottom = 2
+	frame.add_theme_stylebox_override("panel", fsb)
+	hb.add_child(frame)
+	var thumb := TextureRect.new()
+	thumb.texture = MODE_ROGUE_PORTAL
+	thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(thumb)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 1)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(col)
+	var t := Label.new()
+	t.text = "山鸡往事 · 残卷"
+	t.add_theme_font_size_override("font_size", 19)
+	t.add_theme_color_override("font_color", Color("#f6e7b6"))
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(t)
+	var e := Label.new()
+	e.text = "ROGUELIKE  ·  残卷"
+	e.add_theme_font_size_override("font_size", 10)
+	e.add_theme_color_override("font_color", CYAN)
+	e.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(e)
+
+	var arrow := Label.new()
+	arrow.text = "›"
+	arrow.add_theme_font_size_override("font_size", 24)
+	arrow.add_theme_color_override("font_color", GOLD)
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(arrow)
+
+
+func _build_rogue_portal_preview() -> void:
+	_portal_preview = PanelContainer.new()
+	_portal_preview.name = "RoguePortalPreview"
+	_portal_preview.anchor_left = 1.0
+	_portal_preview.anchor_right = 1.0
+	_portal_preview.anchor_top = 1.0
+	_portal_preview.anchor_bottom = 1.0
+	_portal_preview.visible = false
+	_portal_preview.modulate.a = 0.0
+	_portal_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_portal_preview.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_portal_preview.clip_contents = true
+	_portal_preview.add_theme_stylebox_override("panel", _portal_preview_box(false))
+	_portal_preview.set_meta("_base_offsets", _portal_preview_base_offsets.duplicate())
+	_apply_portal_preview_offsets(0.0, 0.0)
+	_portal_preview.mouse_entered.connect(_on_portal_preview_enter)
+	_portal_preview.mouse_exited.connect(_on_portal_preview_exit)
+	_portal_preview.gui_input.connect(_on_portal_preview_input)
+	_home.add_child(_portal_preview)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 0)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_portal_preview.add_child(hb)
+	var art := TextureRect.new()
+	art.texture = MODE_ROGUE_PORTAL
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.custom_minimum_size = Vector2(254, 380)
+	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(art)
+
+	var text_margin := MarginContainer.new()
+	text_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_margin.add_theme_constant_override("margin_left", 26)
+	text_margin.add_theme_constant_override("margin_right", 24)
+	text_margin.add_theme_constant_override("margin_top", 24)
+	text_margin.add_theme_constant_override("margin_bottom", 18)
+	text_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(text_margin)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_margin.add_child(col)
+
+	var kicker := Label.new()
+	kicker.text = "残卷模式  ·  HIDDEN ENTRY"
+	kicker.add_theme_font_size_override("font_size", 11)
+	kicker.add_theme_color_override("font_color", CYAN)
+	kicker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(kicker)
+	var title := Label.new()
+	title.text = "山鸡往事 · 残卷"
+	title.add_theme_font_size_override("font_size", 32)
+	title.add_theme_color_override("font_color", Color("#f2e3b0"))
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(title)
+	var en := Label.new()
+	en.text = "ROGUELIKE  ·  CHRONICLE"
+	en.add_theme_font_size_override("font_size", 11)
+	en.add_theme_color_override("font_color", TEXT_DIM)
+	en.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(en)
+	var sep := ColorRect.new()
+	sep.color = LINE
+	sep.custom_minimum_size = Vector2(0, 1)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(sep)
+	var desc := Label.new()
+	desc.text = "层境探索 · 古遗物 · 词条装备 · 技能预设\n每一次进入，都是另一段旧事。"
+	desc.add_theme_font_size_override("font_size", 15)
+	desc.add_theme_color_override("font_color", Color(0.87, 0.92, 0.96, 0.92))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(desc)
+	var tags := Label.new()
+	tags.text = "阵亡装备尽失  ·  残片可强化破局者"
+	tags.add_theme_font_size_override("font_size", 12)
+	tags.add_theme_color_override("font_color", Color(0.70, 0.80, 0.86, 0.85))
+	tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(tags)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(spacer)
+	var go := HBoxContainer.new()
+	go.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(go)
+	var go_lbl := Label.new()
+	go_lbl.text = "点击进入残卷"
+	go_lbl.add_theme_font_size_override("font_size", 16)
+	go_lbl.add_theme_color_override("font_color", GOLD)
+	go_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	go_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	go.add_child(go_lbl)
+	var go_arrow := Label.new()
+	go_arrow.text = "▶"
+	go_arrow.add_theme_font_size_override("font_size", 18)
+	go_arrow.add_theme_color_override("font_color", GOLD)
+	go_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	go.add_child(go_arrow)
+
+
+func _apply_portal_preview_offsets(dx: float, dy: float) -> void:
+	if _portal_preview == null or not is_instance_valid(_portal_preview):
+		return
+	var b: Array = _portal_preview.get_meta("_base_offsets", _portal_preview_base_offsets)
+	_portal_preview.offset_left = float(b[0]) + dx
+	_portal_preview.offset_top = float(b[1]) + dy
+	_portal_preview.offset_right = float(b[2]) + dx
+	_portal_preview.offset_bottom = float(b[3]) + dy
+
+
+func _set_portal_preview_hover(hover: bool) -> void:
+	if _portal_preview == null or not is_instance_valid(_portal_preview):
+		return
+	_portal_preview.add_theme_stylebox_override("panel", _portal_preview_box(hover))
+
+
+func _on_history_portal_hot_enter() -> void:
+	if _page_kind != "" or not _home.visible or _mode_transition_active:
+		return
+	if not _portal_active:
+		_open_history_portal()
+
+
+func _open_history_portal() -> void:
+	if _portal_active or _mode_transition_active or _page_kind != "":
+		return
+	_portal_active = true
+	_portal_outside_ticks = 0
+	if _preview_tween != null and _preview_tween.is_valid():
+		_preview_tween.kill()
+	if _home_preview != null and is_instance_valid(_home_preview):
+		_home_preview.visible = false
+		_home_preview.modulate.a = 0.0
+	var row := _history_row
+	if row != null and is_instance_valid(row):
+		if _portal_row_tween != null and _portal_row_tween.is_valid():
+			_portal_row_tween.kill()
+		var old = row.get_meta("_hover_tw", false)
+		if old is Tween and (old as Tween).is_valid():
+			(old as Tween).kill()
+		row.scale = Vector2.ONE
+		_portal_row_tween = create_tween()
+		_portal_row_tween.set_parallel(true)
+		_portal_row_tween.tween_property(row, "offset_left", -72.0, 0.22) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		_portal_row_tween.tween_property(row, "offset_right", -58.0, 0.22) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		_portal_row_tween.tween_property(row, "modulate:a", 0.0, 0.22)
+	var opt := _portal_option
+	if opt != null and is_instance_valid(opt):
+		if _portal_option_tween != null and _portal_option_tween.is_valid():
+			_portal_option_tween.kill()
+		opt.visible = true
+		opt.mouse_filter = Control.MOUSE_FILTER_STOP
+		opt.modulate.a = 0.0
+		opt.offset_left = 68.0
+		opt.offset_top = 49.0
+		opt.offset_right = 72.0
+		opt.offset_bottom = 43.0
+		_portal_option_tween = create_tween()
+		_portal_option_tween.set_parallel(true)
+		_portal_option_tween.tween_property(opt, "offset_left", 2.0, 0.38) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_portal_option_tween.tween_property(opt, "offset_top", 3.0, 0.38) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_portal_option_tween.tween_property(opt, "offset_right", 6.0, 0.38) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_portal_option_tween.tween_property(opt, "offset_bottom", -3.0, 0.38) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_portal_option_tween.tween_property(opt, "modulate:a", 1.0, 0.30) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_show_portal_preview(true)
+	if DisplayServer.get_name() != "headless":
+		_portal_poll_timer.start()
+
+
+func _show_portal_preview(show_it: bool) -> void:
+	if _portal_preview == null or not is_instance_valid(_portal_preview):
+		return
+	if _portal_preview_tween != null and _portal_preview_tween.is_valid():
+		_portal_preview_tween.kill()
+	if show_it:
+		_portal_preview.visible = true
+		_portal_preview.mouse_filter = Control.MOUSE_FILTER_STOP
+		_portal_preview.modulate.a = 0.0
+		_apply_portal_preview_offsets(150.0, 180.0)
+		_set_portal_preview_hover(false)
+		_portal_preview_tween = create_tween()
+		_portal_preview_tween.set_parallel(true)
+		_portal_preview_tween.tween_property(_portal_preview, "modulate:a", 1.0, 0.36) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		var b: Array = _portal_preview.get_meta("_base_offsets", _portal_preview_base_offsets)
+		for pair in [["offset_left", b[0]], ["offset_top", b[1]], ["offset_right", b[2]], ["offset_bottom", b[3]]]:
+			_portal_preview_tween.tween_property(_portal_preview, String(pair[0]), float(pair[1]), 0.46) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _portal_pointer_inside() -> bool:
+	var mp := get_global_mouse_position()
+	for c in [_history_hot, _portal_option, _portal_preview]:
+		var ctrl := c as Control
+		if ctrl == null or not is_instance_valid(ctrl) or not ctrl.is_visible_in_tree():
+			continue
+		if ctrl.get_global_rect().has_point(mp):
+			return true
+	return false
+
+
+func _portal_poll_step() -> void:
+	if not _portal_active or _mode_transition_active:
+		_portal_outside_ticks = 0
+		return
+	if _portal_pointer_inside():
+		_portal_outside_ticks = 0
+		return
+	_portal_outside_ticks += 1
+	if _portal_outside_ticks >= 12:
+		_reset_history_portal(false)
+
+
+func _on_portal_option_pressed() -> void:
+	if _mode_transition_active:
+		return
+	Sfx.play("keypress")
+	_activate_portal_transition()
+
+
+func _on_portal_preview_enter() -> void:
+	_portal_outside_ticks = 0
+	_set_portal_preview_hover(true)
+
+
+func _on_portal_preview_exit() -> void:
+	_set_portal_preview_hover(false)
+
+
+func _on_portal_preview_input(event: InputEvent) -> void:
+	if _mode_transition_active:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		if _portal_preview != null and is_instance_valid(_portal_preview):
+			_portal_preview.accept_event()
+		Sfx.play("keypress")
+		_activate_portal_transition()
+
+
+func _activate_portal_transition() -> void:
+	if _mode_transition_active:
+		return
+	var origin := get_local_mouse_position()
+	if DisplayServer.get_name() == "headless" or (origin.x <= 1.0 and origin.y <= 1.0):
+		if _portal_option != null and is_instance_valid(_portal_option):
+			origin = _portal_option.get_global_rect().get_center() - get_global_rect().position
+		else:
+			origin = size * 0.5
+	_transition_to_mode("grand_2", origin)
+
+
+func _leave_roguelike_to_paper() -> void:
+	if _mode_transition_active:
+		return
+	_transition_to_mode("paper", Vector2(size.x - 150.0, 46.0))
+
+
+func _reset_history_portal(instant: bool) -> void:
+	var was_active := _portal_active
+	_portal_active = false
+	_portal_outside_ticks = 0
+	if _portal_poll_timer != null:
+		_portal_poll_timer.stop()
+	for tw in [_portal_row_tween, _portal_option_tween, _portal_preview_tween]:
+		if tw is Tween and (tw as Tween).is_valid():
+			(tw as Tween).kill()
+	_portal_row_tween = null
+	var row := _history_row
+	if row != null and is_instance_valid(row):
+		if instant:
+			row.offset_left = 4.0
+			row.offset_top = 0.0
+			row.offset_right = 14.0
+			row.offset_bottom = 0.0
+			row.modulate.a = 1.0
+			row.scale = Vector2.ONE
+		elif was_active:
+			_portal_row_tween = create_tween()
+			_portal_row_tween.set_parallel(true)
+			_portal_row_tween.tween_property(row, "offset_left", 4.0, 0.24) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_portal_row_tween.tween_property(row, "offset_right", 14.0, 0.24) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_portal_row_tween.tween_property(row, "modulate:a", 1.0, 0.24)
+	var opt := _portal_option
+	if opt != null and is_instance_valid(opt):
+		if _portal_option_tween != null and _portal_option_tween.is_valid():
+			_portal_option_tween.kill()
+		_portal_option_tween = null
+		if instant:
+			opt.visible = false
+			opt.modulate.a = 0.0
+			opt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			opt.offset_left = 68.0
+			opt.offset_top = 49.0
+			opt.offset_right = 72.0
+			opt.offset_bottom = 43.0
+		elif was_active:
+			opt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_portal_option_tween = create_tween()
+			_portal_option_tween.set_parallel(true)
+			_portal_option_tween.tween_property(opt, "offset_left", 68.0, 0.22) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_portal_option_tween.tween_property(opt, "offset_top", 49.0, 0.22) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_portal_option_tween.tween_property(opt, "offset_right", 72.0, 0.22) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_portal_option_tween.tween_property(opt, "offset_bottom", 43.0, 0.22) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_portal_option_tween.tween_property(opt, "modulate:a", 0.0, 0.20)
+			_portal_option_tween.chain().tween_callback(func():
+				if is_instance_valid(opt) and not _portal_active:
+					opt.visible = false)
+	var prev := _portal_preview
+	if prev != null and is_instance_valid(prev):
+		if _portal_preview_tween != null and _portal_preview_tween.is_valid():
+			_portal_preview_tween.kill()
+		_portal_preview_tween = null
+		_set_portal_preview_hover(false)
+		if instant:
+			prev.visible = false
+			prev.modulate.a = 0.0
+			prev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_apply_portal_preview_offsets(0.0, 0.0)
+		elif was_active:
+			prev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var b: Array = prev.get_meta("_base_offsets", _portal_preview_base_offsets)
+			_portal_preview_tween = create_tween()
+			_portal_preview_tween.set_parallel(true)
+			_portal_preview_tween.tween_property(prev, "modulate:a", 0.0, 0.22)
+			for pair in [["offset_left", b[0], 150.0], ["offset_top", b[1], 180.0],
+					["offset_right", b[2], 150.0], ["offset_bottom", b[3], 180.0]]:
+				_portal_preview_tween.tween_property(prev, String(pair[0]), float(pair[1]) + float(pair[2]), 0.24) \
+					.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 
 
 func _start_tips_timer() -> void:
@@ -521,6 +995,8 @@ func _hide_home_preview() -> void:
 func _on_menu_hover_in(btn: Button, kind: String) -> void:
 	if btn == null or not is_instance_valid(btn):
 		return
+	if kind != "history" and _portal_active:
+		_reset_history_portal(true)
 	_show_home_preview(kind)
 	var row: Control = btn.get_meta("row", false) as Control
 	if row == null or not is_instance_valid(row):
@@ -549,6 +1025,7 @@ func _tween_menu_row(row: Control, target: Vector2, dur: float) -> void:
 
 
 func _reset_home_hover() -> void:
+	_reset_history_portal(true)
 	if _preview_tween != null and _preview_tween.is_valid():
 		_preview_tween.kill()
 	if _home_preview != null and is_instance_valid(_home_preview):
@@ -576,7 +1053,7 @@ func _open_avatar_picker() -> void:
 func _build_enter_button() -> void:
 	_enter_btn = Button.new()
 	_enter_btn.name = "EnterBattleButton"
-	_enter_btn.text = "进入对战  ▶"
+	_enter_btn.text = "开始游戏  ▶"
 	_enter_btn.add_theme_font_size_override("font_size", 20)
 	_enter_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_enter_btn.offset_left = -300.0
@@ -672,6 +1149,20 @@ func _menu_row(kind: String, title: String, en: String, on_press: Callable, node
 	line.anchor_bottom = 1.0
 	line.offset_top = -1.0
 	btn.add_child(line)
+	if kind == "history":
+		_history_row = row
+		var hot := Control.new()
+		hot.name = "HistoryPortalHot"
+		hot.anchor_left = 0.6
+		hot.anchor_right = 1.0
+		hot.anchor_top = 0.0
+		hot.anchor_bottom = 1.0
+		hot.mouse_filter = Control.MOUSE_FILTER_STOP
+		hot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		hot.mouse_entered.connect(_on_history_portal_hot_enter)
+		btn.add_child(hot)
+		_history_hot = hot
+		_build_history_portal_option(btn)
 	return btn
 
 
@@ -762,7 +1253,6 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	_reset_home_hover()
 	_page_kind = kind
 	_page_back = on_back
-	_update_mode_switch()
 	_home.visible = false
 	_enter_btn.visible = false
 	_page_layer.visible = true
@@ -828,6 +1318,7 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 
 
 func _clear_page() -> void:
+	_reset_history_portal(true)
 	_mode_boxes.clear()
 	_single_mode_title = null
 	_single_mode_desc = null
@@ -858,7 +1349,6 @@ func _clear_page() -> void:
 		_home.visible = true
 	if _enter_btn != null:
 		_enter_btn.visible = true
-	_update_mode_switch()
 
 
 func _close_page() -> void:
@@ -876,88 +1366,6 @@ func _on_page_back() -> void:
 # 页面：大模式 → 单机/联机 → 单机小模式
 # ---------------------------------------------------------------------------
 
-func _build_mode_switch() -> void:
-	var panel := PanelContainer.new()
-	panel.name = "ModeSwitch"
-	panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	panel.offset_left = -392.0
-	panel.offset_top = 24.0
-	panel.offset_right = -36.0
-	panel.offset_bottom = 68.0
-	panel.add_theme_stylebox_override("panel", _flat_box(Color(0.04, 0.075, 0.105, 0.86), Color(0.62, 0.74, 0.84, 0.35), 1, 8))
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_mode_switch = panel
-	add_child(panel)
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 4)
-	var m := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		m.add_theme_constant_override("margin_" + side, 4)
-	panel.add_child(m)
-	m.add_child(hb)
-	_mode_tab_paper = _mode_tab("纸上谈兵", "ModeTabPaper", "paper")
-	_mode_tab_rogue = _mode_tab("山鸡往事·残卷", "ModeTabRogue", "grand_2")
-	hb.add_child(_mode_tab_paper)
-	hb.add_child(_mode_tab_rogue)
-	_refresh_mode_switch()
-
-
-func _mode_tab(text: String, node_name: String, mode: String) -> Button:
-	var btn := Button.new()
-	btn.name = node_name
-	btn.text = text
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(164, 32)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.add_theme_font_size_override("font_size", 14)
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.pressed.connect(func():
-		Sfx.play("keypress")
-		_switch_mode_home(mode))
-	return btn
-
-
-func _refresh_mode_switch() -> void:
-	if _mode_tab_paper == null or not is_instance_valid(_mode_tab_paper):
-		return
-	var rogue := _page_kind == "roguelike_lobby"
-	for pair in [[_mode_tab_paper, not rogue], [_mode_tab_rogue, rogue]]:
-		var btn := pair[0] as Button
-		var active := bool(pair[1])
-		var box := _flat_box(Color(0.10, 0.20, 0.27, 0.95) if active else Color(0, 0, 0, 0), GOLD if active else Color(0, 0, 0, 0), 1, 5)
-		btn.add_theme_stylebox_override("normal", box)
-		btn.add_theme_stylebox_override("hover", _flat_box(Color(0.14, 0.25, 0.33, 0.95), GOLD, 1, 5))
-		btn.add_theme_stylebox_override("pressed", box)
-		btn.add_theme_color_override("font_color", GOLD if active else Color(0.72, 0.80, 0.88, 0.72))
-		btn.add_theme_color_override("font_hover_color", GOLD)
-		btn.add_theme_color_override("font_pressed_color", GOLD)
-
-
-func _update_mode_switch() -> void:
-	if _mode_switch == null or not is_instance_valid(_mode_switch):
-		return
-	var show := _page_kind == "" or _page_kind == "roguelike_lobby"
-	_mode_switch.visible = show
-	_refresh_mode_switch()
-
-
-func _switch_mode_home(mode: String) -> void:
-	if is_instance_valid(_start_screen):
-		_enter_home()
-	if mode == "paper":
-		_grand_mode = "paper"
-		if _page_kind == "roguelike_lobby":
-			_close_page()
-		else:
-			_refresh_mode_switch()
-	else:
-		_grand_mode = "grand_2"
-		if _page_kind != "roguelike_lobby":
-			_open_roguelike_lobby_page()
-		else:
-			_refresh_mode_switch()
-
-
 func _rl_store():
 	if _rl_store_ref == null:
 		_rl_store_ref = RL_STORE.new()
@@ -968,9 +1376,9 @@ func _open_roguelike_lobby_page() -> void:
 	_clear_page()
 	_reset_home_hover()
 	_rl_page_note = ""
+	_grand_mode = "grand_2"
 	_page_kind = "roguelike_lobby"
-	_page_back = _close_page
-	_update_mode_switch()
+	_page_back = _leave_roguelike_to_paper
 	_home.visible = false
 	_enter_btn.visible = false
 	_page_layer.visible = true
@@ -978,6 +1386,41 @@ func _open_roguelike_lobby_page() -> void:
 	_page.name = "Page_roguelike_lobby"
 	_page.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_page_layer.add_child(_page)
+	var bg := TextureRect.new()
+	bg.name = "RogueLobbyBg"
+	bg.texture = MODE_ROGUE_BG
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(bg)
+	var bg_shade := ColorRect.new()
+	bg_shade.name = "RogueLobbyShade"
+	bg_shade.color = Color(0.012, 0.022, 0.036, 0.16)
+	bg_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(bg_shade)
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.34, 0.62])
+	grad.colors = PackedColorArray([
+		Color(0.010, 0.020, 0.032, 0.88),
+		Color(0.010, 0.020, 0.032, 0.42),
+		Color(0.010, 0.020, 0.032, 0.0),
+	])
+	var gtex := GradientTexture2D.new()
+	gtex.gradient = grad
+	gtex.width = 256
+	gtex.height = 4
+	gtex.fill_from = Vector2(0.0, 0.0)
+	gtex.fill_to = Vector2(1.0, 0.0)
+	var left_shade := TextureRect.new()
+	left_shade.name = "RogueLobbyLeftShade"
+	left_shade.texture = gtex
+	left_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	left_shade.stretch_mode = TextureRect.STRETCH_SCALE
+	left_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(left_shade)
 	var lobby: Control = ROGUELIKE_LOBBY.new()
 	lobby.name = "RoguelikeLobby"
 	lobby.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -987,8 +1430,143 @@ func _open_roguelike_lobby_page() -> void:
 	lobby.open_skills.connect(func(): _open_roguelike_skills_page(_rl_page_class))
 	lobby.open_upgrade.connect(_open_roguelike_upgrade_page)
 	lobby.open_breakthrough.connect(_open_roguelike_break_page)
+	lobby.return_requested.connect(_leave_roguelike_to_paper)
 	lobby.quit_requested.connect(func(): get_tree().quit())
 	_page.add_child(lobby)
+
+
+func _transition_to_mode(target: String, origin: Vector2) -> void:
+	if _mode_transition_active:
+		return
+	if target == "paper" and _page_kind == "":
+		return
+	if target == "grand_2" and _page_kind == "roguelike_lobby":
+		return
+	_mode_transition_active = true
+	_portal_active = false
+	_portal_outside_ticks = 0
+	if _portal_poll_timer != null:
+		_portal_poll_timer.stop()
+	var blocker := Control.new()
+	blocker.name = "ModeTransitionBlocker"
+	blocker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(blocker)
+	_mode_transition_blocker = blocker
+
+	var snap_img: Image = null
+	if DisplayServer.get_name() == "headless":
+		await get_tree().process_frame
+	else:
+		await RenderingServer.frame_post_draw
+		if is_inside_tree():
+			var vtex := get_viewport().get_texture()
+			if vtex != null:
+				snap_img = vtex.get_image()
+	if not is_inside_tree():
+		return
+
+	_reset_history_portal(true)
+	var target_content: Control = null
+	if target == "grand_2":
+		_grand_mode = "grand_2"
+		_open_roguelike_lobby_page()
+		target_content = _page_layer
+		if _page != null and is_instance_valid(_page):
+			_page.position = Vector2(0.0, 16.0)
+		if _page_layer != null:
+			_page_layer.modulate.a = 0.0
+	else:
+		_grand_mode = "paper"
+		_close_page()
+		_reset_history_portal(true)
+		target_content = _home
+		if _home != null:
+			_home.position = Vector2(0.0, 12.0)
+			_home.modulate.a = 0.0
+		if _enter_btn != null:
+			_enter_btn.modulate.a = 0.0
+
+	var overlay := ColorRect.new()
+	overlay.name = "ModeRippleOverlay"
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.color = Color.WHITE
+	add_child(overlay)
+	_mode_transition_overlay = overlay
+	var use_snapshot := snap_img != null and not snap_img.is_empty()
+	var mat: ShaderMaterial = null
+	if use_snapshot:
+		mat = ShaderMaterial.new()
+		mat.shader = MODE_RIPPLE_SHADER
+		mat.set_shader_parameter("snapshot", ImageTexture.create_from_image(snap_img))
+		mat.set_shader_parameter("progress", 0.0)
+		mat.set_shader_parameter("center", Vector2(clampf(origin.x / maxf(size.x, 1.0), 0.0, 1.0),
+				clampf(origin.y / maxf(size.y, 1.0), 0.0, 1.0)))
+		mat.set_shader_parameter("aspect", size.x / maxf(size.y, 1.0))
+		mat.set_shader_parameter("gold", GOLD)
+		mat.set_shader_parameter("jade", CYAN)
+		overlay.material = mat
+	else:
+		overlay.color = Color(0.02, 0.038, 0.06, 1.0)
+
+	if _debug_ripple_freeze >= 0.0:
+		if mat != null:
+			mat.set_shader_parameter("progress", _debug_ripple_freeze)
+		if target_content != null:
+			target_content.modulate.a = 1.0
+		if _home != null:
+			_home.position = Vector2.ZERO
+			_home.modulate.a = 1.0
+		if _enter_btn != null:
+			_enter_btn.modulate.a = 1.0
+		if _page != null and is_instance_valid(_page):
+			_page.position = Vector2.ZERO
+		return
+
+	if _mode_transition_tween != null and _mode_transition_tween.is_valid():
+		_mode_transition_tween.kill()
+	_mode_transition_tween = create_tween()
+	_mode_transition_tween.set_parallel(true)
+	if mat != null:
+		_mode_transition_tween.tween_method(func(v: float): mat.set_shader_parameter("progress", v),
+				0.0, 1.0, 0.95).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	else:
+		_mode_transition_tween.tween_property(overlay, "modulate:a", 0.0, 0.5) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if target_content != null:
+		_mode_transition_tween.tween_property(target_content, "modulate:a", 1.0, 0.72) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if target == "grand_2" and _page != null and is_instance_valid(_page):
+		_mode_transition_tween.tween_property(_page, "position", Vector2.ZERO, 0.75) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	elif target == "paper" and _home != null:
+		_mode_transition_tween.tween_property(_home, "position", Vector2.ZERO, 0.65) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if target == "paper" and _enter_btn != null:
+		_mode_transition_tween.tween_property(_enter_btn, "modulate:a", 1.0, 0.55) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_mode_transition_tween.chain().tween_callback(_finish_mode_transition)
+
+
+func _finish_mode_transition() -> void:
+	if _mode_transition_overlay != null and is_instance_valid(_mode_transition_overlay):
+		_mode_transition_overlay.queue_free()
+	if _mode_transition_blocker != null and is_instance_valid(_mode_transition_blocker):
+		_mode_transition_blocker.queue_free()
+	_mode_transition_overlay = null
+	_mode_transition_blocker = null
+	_mode_transition_tween = null
+	if _home != null:
+		_home.modulate.a = 1.0
+		_home.position = Vector2.ZERO
+	if _enter_btn != null:
+		_enter_btn.modulate.a = 1.0
+	if _page_layer != null:
+		_page_layer.modulate.a = 1.0
+	if _page != null and is_instance_valid(_page):
+		_page.position = Vector2.ZERO
+	_mode_transition_active = false
 
 
 func _open_roguelike_page() -> void:
@@ -4132,6 +4710,8 @@ func _show_toast(msg: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if _mode_transition_active:
+		return
 	if is_instance_valid(_start_screen):
 		return
 	if not event.is_pressed() or event.is_echo():
@@ -4350,6 +4930,25 @@ func _maybe_shot() -> void:
 		if hub_node != null:
 			hub_node.call("force_hover", _int_arg(args, "--card-hover", 1))
 			await get_tree().create_timer(0.5).timeout
+	if args.has("--portal"):
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_open_history_portal()
+		if _portal_poll_timer != null:
+			_portal_poll_timer.stop()
+	if args.has("--ripple"):
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var rtarget := _str_arg(args, "--ripple", "grand_2")
+		if rtarget != "paper" and rtarget != "grand_2":
+			rtarget = "grand_2"
+		var raw_at := _str_arg(args, "--ripple-at", "0.45")
+		_debug_ripple_freeze = clampf(float(raw_at) if raw_at.is_valid_float() else 0.45, 0.0, 1.0)
+		var already_there := (rtarget == "paper" and _page_kind == "") or (rtarget == "grand_2" and _page_kind == "roguelike_lobby")
+		if already_there:
+			_debug_ripple_freeze = -1.0
+		else:
+			await _transition_to_mode(rtarget, size * Vector2(0.55, 0.5))
 	await get_tree().create_timer(1.2).timeout
 	var img := get_viewport().get_texture().get_image()
 	img.save_png("user://menu_shot.png")
