@@ -8,6 +8,7 @@ signal item_activated(index: int)
 
 const CARD_SIZE := Vector2(240, 340)
 const EQUIP_CARD := preload("res://scripts/ui/roguelike_equip_card.gd")
+const EQUIP_RING := preload("res://scripts/ui/roguelike_equip_ring.gd")
 
 var items: Array = []
 var compact_cards := true
@@ -15,11 +16,18 @@ var selected_index := 0
 var cards: Array = []
 var _tween: Tween
 var _idle_tween: Tween
+var _ring: Control
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	clip_contents = false
+	_ring = EQUIP_RING.new()
+	_ring.name = "RlUpgradeCarouselRing"
+	_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ring.z_index = 0
+	add_child(_ring)
+	move_child(_ring, 0)
 	resized.connect(_relayout_instant)
 
 
@@ -47,6 +55,8 @@ func set_items(list: Array, selected_uid: String = "") -> void:
 		card.pressed.connect(_on_card_pressed.bind(i))
 		add_child(card)
 		cards.append(card)
+	if _ring != null and is_instance_valid(_ring):
+		_ring.call("play_intro")
 	call_deferred("_relayout_instant")
 
 
@@ -64,6 +74,8 @@ func _on_card_pressed(index: int) -> void:
 		return
 	selected_index = index
 	_apply_layout(true)
+	if _ring != null and is_instance_valid(_ring):
+		_ring.call("play_pulse")
 	selection_changed.emit(selected_index)
 
 
@@ -75,6 +87,8 @@ func select_index(index: int, animate: bool = true) -> void:
 		return
 	selected_index = index
 	_apply_layout(animate)
+	if _ring != null and is_instance_valid(_ring):
+		_ring.call("play_pulse")
 	selection_changed.emit(selected_index)
 
 
@@ -104,6 +118,10 @@ func _apply_layout(animate: bool) -> void:
 	if _idle_tween != null and _idle_tween.is_valid():
 		_idle_tween.kill()
 	var area := _fallback_size()
+	if _ring != null and is_instance_valid(_ring):
+		_ring.position = Vector2.ZERO
+		_ring.size = area
+		_ring.call("setup", get_selected_item())
 	var center := Vector2(area.x * 0.5, area.y * 0.5 - 4.0)
 	var spacing := minf(205.0, area.x * 0.23)
 	if animate:

@@ -138,8 +138,8 @@ func _smooth01(v: float) -> float:
 
 func _node_layout() -> Dictionary:
 	var c := Vector2(size.x * 0.5, size.y * 0.5)
-	var r := minf(size.x * 0.30, size.y * 0.31)
-	r = clampf(r, 64.0, 132.0)
+	var r := minf(size.x * 0.33, size.y * 0.37)
+	r = clampf(r, 96.0, 208.0)
 	return {
 		"center": c,
 		"radius": r,
@@ -150,11 +150,11 @@ func _node_layout() -> Dictionary:
 
 
 func _node_radius() -> float:
-	return clampf(minf(size.x, size.y) * 0.06, 18.0, 25.0)
+	return clampf(minf(size.x, size.y) * 0.072, 22.0, 32.0)
 
 
 func _focus_radius() -> float:
-	return lerpf(_node_radius(), clampf(minf(size.x, size.y) * 0.235, 68.0, 124.0), _smooth01(_focus_t))
+	return lerpf(_node_radius(), clampf(minf(size.x, size.y) * 0.295, 92.0, 168.0), _smooth01(_focus_t))
 
 
 func _stat_at(pos: Vector2) -> String:
@@ -215,7 +215,7 @@ func _draw() -> void:
 	var r: float = layout["radius"]
 	var nr := _node_radius()
 	var intro := 1.0 - pow(1.0 - _intro_t, 3.0)
-	var bg_a := 1.0 - 0.42 * focus
+	var bg_a := 1.0 - 0.72 * focus
 	# ---- 外环与旋转刻度 ----
 	draw_arc(c, r, 0.0, TAU, 96, Color(GOLD, 0.52 * bg_a), 2.0, true)
 	draw_arc(c, r * 0.985, 0.0, TAU, 96, Color(GOLD, (0.16 + 0.05 * sin(_t * 1.4)) * bg_a), 7.0, true)
@@ -267,22 +267,26 @@ func _draw() -> void:
 		draw_arc(c, r * 0.70, start_a, start_a + TAU * prog, 64, Color(GOLD, 0.75 * bg_a), 1.6, true)
 	var bob := sin(_t * 1.35) * 2.0
 	_draw_class_shape(c + Vector2(0.0, -core_r * 0.28 + bob), core_r * 0.36 * (0.86 + 0.14 * intro), Color(class_color, bg_a))
-	_draw_centered(class_name_text, c + Vector2(0.0, core_r * 0.32), 15, Color(class_color, bg_a))
-	_draw_centered("破局者 Lv.%d" % level, c + Vector2(0.0, core_r * 0.60), 13, Color(GOLD, bg_a))
-	_draw_centered("本职业强化 %d / %d" % [total_up, class_cap], c + Vector2(0.0, core_r * 0.84), 10, Color(TEXT_DIM, bg_a))
+	_draw_centered(class_name_text, c + Vector2(0.0, core_r * 0.32), 17, Color(class_color, bg_a))
+	_draw_centered("破局者 Lv.%d" % level, c + Vector2(0.0, core_r * 0.60), 14, Color(GOLD, bg_a))
+	_draw_centered("本职业强化 %d / %d" % [total_up, class_cap], c + Vector2(0.0, core_r * 0.84), 11, Color(TEXT_DIM, bg_a))
 	# ---- 三节点 ----
 	if focus < 0.32:
 		for stat in DATA.BREAK_STAT_KEYS:
 			_draw_node(stat, layout, c, core_r, nr, focus)
 	# 节点绘制后的背景虚化层
 	if focus > 0.01:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.012, 0.025, 0.042, 0.34 * focus), true)
-		# 残影/虚化：粗而淡的环带与中心光晕
-		draw_arc(c, r * 1.02, 0.0, TAU, 96, Color(GOLD, 0.09 * focus), 20.0, true)
-		draw_arc(c, r, 0.0, TAU, 96, Color(GOLD.lightened(0.2), 0.10 * focus), 39.0, true)
-		draw_arc(c, r * 0.78, 0.0, TAU, 72, Color(GOLD, 0.08 * focus), 30.0, true)
-		draw_circle(c, core_r + 26.0, Color(class_color, 0.14 * focus))
-		draw_circle(c, core_r + 8.0, Color(0.02, 0.04, 0.07, 0.55 * focus))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.012, 0.025, 0.042, 0.46 * focus), true)
+		# 残影/虚化：多层半透明宽环带与中心光晕，把背景圆环压成柔和残影
+		for pass_i in 4:
+			var bw := 24.0 + float(pass_i) * 18.0
+			var ba := (0.085 - float(pass_i) * 0.015) * focus
+			draw_arc(c, r * 1.02, 0.0, TAU, 96, Color(GOLD, ba), bw, true)
+			draw_arc(c, r * 0.80, 0.0, TAU, 72, Color(GOLD.lightened(0.12), ba * 0.8), bw, true)
+		draw_arc(c, r, 0.0, TAU, 96, Color(GOLD.lightened(0.2), 0.08 * focus), 56.0, true)
+		draw_circle(c, core_r + 34.0, Color(class_color, 0.10 * focus))
+		draw_circle(c, core_r + 20.0, Color(class_color, 0.10 * focus))
+		draw_circle(c, core_r + 8.0, Color(0.02, 0.04, 0.07, 0.62 * focus))
 		_draw_focus(stat_values, next_values, c, nr, focus)
 	if _flash_t > 0.0:
 		draw_arc(c, lerpf(r * 0.985, _focus_radius() + 20.0, focus), 0.0, TAU, 96,
@@ -325,21 +329,18 @@ func _draw_node(stat: String, layout: Dictionary, c: Vector2, core_r: float, nr:
 	draw_circle(pos, nd_r, Color(0.032, 0.060, 0.090, 0.97 * dim) if not sel else Color(class_color.darkened(0.55), 0.98 * dim))
 	draw_arc(pos, nd_r, 0.0, TAU, 40, Color(col, (0.98 if sel else 0.65) * dim), 2.4 if sel else 1.5, true)
 	var short := String(DATA.BREAK_STAT_NAMES.get(stat, stat)).substr(0, 1)
-	_draw_centered(short, pos, 20, Color(GOLD if sel else TEXT, dim))
+	_draw_centered(short, pos, 24, Color(GOLD if sel else TEXT, dim))
 	var stat_name := String(DATA.BREAK_STAT_NAMES.get(stat, stat))
 	var base_val := float(stat_values.get(stat, 0.0))
 	var mult_val := float(mults.get(stat, 1.0))
-	var val_txt := "基础 %.1f" % base_val
-	var mult_txt := "×%.2f · Lv.%d" % [mult_val, int(counts.get(stat, 0))]
+	var val_txt := "基础 %.1f  ×%.2f" % [base_val, mult_val]
 	var label_col := Color(GOLD if sel else TEXT_DIM, dim)
 	if pos.y <= c.y:
-		_draw_centered(stat_name, pos + Vector2(0.0, -nr - 52.0), 13, Color(col, dim))
-		_draw_centered(val_txt, pos + Vector2(0.0, -nr - 33.0), 13, label_col)
-		_draw_centered(mult_txt, pos + Vector2(0.0, -nr - 17.0), 9, Color(0.58, 0.66, 0.74, 0.85 * dim))
+		_draw_centered(stat_name, pos + Vector2(0.0, -nr - 34.0), 16, Color(col, dim))
+		_draw_centered(val_txt, pos + Vector2(0.0, -nr - 11.0), 14, label_col)
 	else:
-		_draw_centered(stat_name, pos + Vector2(0.0, nr + 27.0), 13, Color(col, dim))
-		_draw_centered(val_txt, pos + Vector2(0.0, nr + 46.0), 13, label_col)
-		_draw_centered(mult_txt, pos + Vector2(0.0, nr + 62.0), 9, Color(0.58, 0.66, 0.74, 0.85 * dim))
+		_draw_centered(stat_name, pos + Vector2(0.0, nr + 18.0), 16, Color(col, dim))
+		_draw_centered(val_txt, pos + Vector2(0.0, nr + 41.0), 14, label_col)
 	if _burst_t > 0.0 and stat == _burst_stat:
 		_draw_burst(pos, nr, 1.0)
 
@@ -362,7 +363,7 @@ func _draw_burst(pos: Vector2, nr: float, strength: float) -> void:
 
 
 func _draw_focus(values: Dictionary, next_vals: Dictionary, c: Vector2, nr: float, focus: float) -> void:
-	var big_r := lerpf(nr, clampf(minf(size.x, size.y) * 0.235, 68.0, 124.0), focus)
+	var big_r := lerpf(nr, clampf(minf(size.x, size.y) * 0.295, 92.0, 168.0), focus)
 	var stat := selected_stat
 	var pulse := 0.5 + 0.5 * sin(_t * 2.4)
 	var sel_col: Color = GOLD if stat == "atk" else (CYAN if stat == "def" else Color("#e59ad7"))
@@ -385,20 +386,20 @@ func _draw_focus(values: Dictionary, next_vals: Dictionary, c: Vector2, nr: floa
 	draw_arc(c, big_r - 8.0, 0.0, TAU, 64, Color(sel_col, 0.35 * focus), 1.4, true)
 	# 字符
 	var short := String(DATA.BREAK_STAT_NAMES.get(stat, stat)).substr(0, 1)
-	_draw_centered(short, c, int(lerpf(20.0, 46.0, focus)), Color(1.0, 0.94, 0.78, focus))
+	_draw_centered(short, c, int(lerpf(24.0, 56.0, focus)), Color(1.0, 0.94, 0.78, focus))
 	# 名称与数值
 	var stat_name := String(DATA.BREAK_STAT_NAMES.get(stat, stat))
 	var cur_val := float(values.get(stat, 0.0))
 	var nxt_val := float(next_vals.get(stat, cur_val))
 	var mult_now := float(mults.get(stat, 1.0))
 	var mult_next := mult_now + DATA.BREAK_STAT_UPGRADE_STEP
-	_draw_centered(stat_name, c + Vector2(0.0, -big_r - 50.0), 18, Color(sel_col, focus))
-	_draw_centered("基础 %.1f → %.1f" % [cur_val, nxt_val], c + Vector2(0.0, -big_r - 24.0), 15, Color(GOLD, focus))
-	_draw_centered("倍率 ×%.2f → ×%.2f" % [mult_now, mult_next], c + Vector2(0.0, big_r + 30.0), 14, Color(TEXT, focus))
+	_draw_centered(stat_name, c + Vector2(0.0, -big_r - 48.0), 20, Color(sel_col, focus))
+	_draw_centered("基础 %.1f → %.1f" % [cur_val, nxt_val], c + Vector2(0.0, -big_r - 20.0), 16, Color(GOLD, focus))
+	_draw_centered("倍率 ×%.2f → ×%.2f" % [mult_now, mult_next], c + Vector2(0.0, big_r + 30.0), 15, Color(TEXT, focus))
 	var cost := int(DATA.break_stat_cost(stat))
 	var up_now := int(counts.get(stat, 0))
-	_draw_centered("已强化 %d 次 · 本次消耗 %d 残片" % [up_now, cost], c + Vector2(0.0, big_r + 51.0), 11, Color(TEXT_DIM, focus))
-	_draw_centered("点击节点或空白处收起", c + Vector2(0.0, big_r + 70.0), 10, Color(0.62, 0.70, 0.78, 0.72 * focus))
+	_draw_centered("已强化 %d 次 · 本次消耗 %d 残片" % [up_now, cost], c + Vector2(0.0, big_r + 54.0), 12, Color(TEXT_DIM, focus))
+	_draw_centered("点击节点或空白处收起", c + Vector2(0.0, big_r + 74.0), 10, Color(0.62, 0.70, 0.78, 0.72 * focus))
 	# 强化爆发围绕放大节点
 	if _burst_t > 0.0 and stat == _burst_stat:
 		_draw_burst(c, big_r, focus)

@@ -1043,6 +1043,9 @@ func _check_grand_modes(menu: Node) -> void:
 	upgrade_page = menu.get("_page") as Control
 	_eq("强化详情以弹窗形式显示", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailModal", true, false) != null, true)
 	_eq("强化详情页有装备大牌", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailCard", true, false) != null, true)
+	var detail_ring := upgrade_page.find_child("RlUpgradeDetailRing", true, false) if upgrade_page != null else null
+	_eq("强化详情大牌背后有装饰圆环", detail_ring != null and detail_ring.has_method("play_enhance")
+			and detail_ring.has_method("play_pulse"), true)
 	_eq("强化详情有培养/替换页签", upgrade_page.find_child("RlUpgradeModeTrain", true, false) != null
 			and upgrade_page.find_child("RlUpgradeModeReplace", true, false) != null, true)
 	var replace_tab := upgrade_page.find_child("RlUpgradeModeReplace", true, false) as Button
@@ -1076,12 +1079,16 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("强化页按钮能强化装备", upgraded, true)
 	_eq("强化页消耗碎片", int(rl_store.load_relic_shards()) < shards_before, true)
 	_eq("强化后仍停留在强化详情", String(menu.get("_page_kind")), "rl_upgrade")
+	var enhanced_ring := (menu.get("_page") as Control).find_child("RlUpgradeDetailRing", true, false) if (menu.get("_page") as Control) != null else null
+	_eq("点击强化触发装备圆环爆发", enhanced_ring != null and float(enhanced_ring.get("_burst_t")) > 0.0, true)
 	var up_back := (menu.get("_page") as Control).find_child("RlUpgradeBack", true, false) as Button
 	_eq("强化详情有返回装备牌按钮", up_back != null, true)
 	if up_back != null:
 		up_back.pressed.emit()
 	upgrade_page = menu.get("_page") as Control
 	_eq("从详情返回轮播列表", upgrade_page != null and upgrade_page.find_child("RlUpgradeCarousel", true, false) != null, true)
+	_eq("轮播装备牌背后有装饰圆环", upgrade_page != null
+			and upgrade_page.find_child("RlUpgradeCarouselRing", true, false) != null, true)
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page_brk := menu.get("_page") as Control
 	var brk_entry := lobby_page_brk.find_child("RogueMenu_breakthrough", true, false) as Button if lobby_page_brk != null else null
@@ -1095,18 +1102,19 @@ func _check_grand_modes(menu: Node) -> void:
 			and brk_page.find_child("RlBreakShards", true, false) != null, true)
 	_eq("破局者页有职业页签", brk_page != null
 			and brk_page.find_child("RlBreakClass_triangle", true, false) != null, true)
-	_eq("破局者页有圆环与属性列表", brk_page != null
+	_eq("破局者页已删除左侧属性信息栏", brk_page != null
+			and brk_page.find_child("RlBreakStat_atk", true, false) == null
+			and brk_page.find_child("RlBreakStat_def", true, false) == null
+			and brk_page.find_child("RlBreakStat_hp", true, false) == null, true)
+	_eq("破局者页有放大的中央圆环", brk_page != null
 			and brk_page.find_child("RlBreakRing", true, false) != null
-			and brk_page.find_child("RlBreakStat_atk", true, false) != null
-			and brk_page.find_child("RlBreakStat_def", true, false) != null
-			and brk_page.find_child("RlBreakStat_hp", true, false) != null, true)
+			and (brk_page.find_child("RlBreakRing", true, false) as Control).custom_minimum_size.x >= 420, true)
 	var ring_before := brk_page.find_child("RlBreakRing", true, false) if brk_page != null else null
 	_eq("破局者圆环带动态演出接口", ring_before != null
 			and ring_before.has_method("play_intro") and ring_before.has_method("play_upgrade")
 			and ring_before.has_method("set_selected"), true)
-	var def_row := brk_page.find_child("RlBreakStat_def", true, false) as Button if brk_page != null else null
-	if def_row != null:
-		def_row.pressed.emit()
+	if ring_before != null:
+		ring_before.emit_signal("stat_selected", "def")
 	brk_page = menu.get("_page") as Control
 	var ring_after := brk_page.find_child("RlBreakRing", true, false) if brk_page != null else null
 	_eq("切换属性只刷新页面内容、不重建圆环", ring_before != null and ring_before == ring_after, true)
