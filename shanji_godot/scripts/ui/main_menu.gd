@@ -16,6 +16,7 @@ const ROGUELIKE_LOBBY := preload("res://scripts/ui/roguelike_lobby.gd")
 const RL_SKILL_CARD := preload("res://scripts/ui/roguelike_skill_card.gd")
 const RL_EQUIP_CARD := preload("res://scripts/ui/roguelike_equip_card.gd")
 const RL_EQUIP_CAROUSEL := preload("res://scripts/ui/roguelike_equip_carousel.gd")
+const RL_BREAK_RING := preload("res://scripts/ui/roguelike_break_ring.gd")
 const RL_DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 const RL_STORE := preload("res://scripts/roguelike/roguelike_store.gd")
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
@@ -176,10 +177,13 @@ var _rl_skills_name_row: HBoxContainer
 var _rl_skills_break_level := 1
 var _rl_skills_passive_cap := 2
 var _rl_break_note := ""
+var _rl_break_cid := ""
+var _rl_break_stat := "atk"
 var _rl_upgrade_cid := ""
 var _rl_upgrade_uid := ""
 var _rl_upgrade_note := ""
 var _rl_upgrade_view := "carousel"
+var _rl_debug_pick := ""
 
 var _gallery: Array = []
 
@@ -1055,6 +1059,223 @@ func _rl_equipped_map(loadout: Dictionary, items: Array) -> Dictionary:
 	return used
 
 
+func _rl_save_loadout_slot(cid: String, slot: String, uid: String) -> bool:
+	var store = _rl_store()
+	var loadout: Dictionary = store.load_loadout()
+	if uid != "":
+		for cc in loadout.keys():
+			var slots = loadout[cc]
+			if not (slots is Dictionary):
+				continue
+			for sl in (slots as Dictionary).keys():
+				if String((slots as Dictionary)[sl]) == uid:
+					(slots as Dictionary).erase(sl)
+			if (slots as Dictionary).is_empty():
+				loadout.erase(cc)
+		if not loadout.has(cid) or not (loadout[cid] is Dictionary):
+			loadout[cid] = {}
+		(loadout[cid] as Dictionary)[slot] = uid
+	else:
+		if loadout.has(cid) and loadout[cid] is Dictionary:
+			(loadout[cid] as Dictionary).erase(slot)
+			if (loadout[cid] as Dictionary).is_empty():
+				loadout.erase(cid)
+	return bool(store.save_loadout(loadout))
+
+
+func _rl_close_slot_picker() -> void:
+	if not is_instance_valid(_page):
+		return
+	var old := (_page as Control).get_node_or_null("RlSlotPicker")
+	if old != null:
+		var parent := old.get_parent()
+		if parent != null:
+			parent.remove_child(old)
+		old.queue_free()
+
+
+func _rl_picker_take(cid: String, slot: String, uid: String, refresh: Callable, dim: Node) -> void:
+	_rl_save_loadout_slot(cid, slot, uid)
+	if is_instance_valid(dim):
+		dim.queue_free()
+	if refresh.is_valid():
+		refresh.call()
+
+
+func _rl_open_slot_picker(cid: String, slot: String, refresh: Callable) -> void:
+	if not is_instance_valid(_page):
+		return
+	_rl_close_slot_picker()
+	var page := _page as Control
+	var store = _rl_store()
+	var items: Array = store.load_items()
+	var loadout: Dictionary = store.load_loadout()
+	var cur_slots: Dictionary = loadout.get(cid, {}) if loadout.get(cid, {}) is Dictionary else {}
+	var cur_uid := String(cur_slots.get(slot, ""))
+	var used: Dictionary = _rl_equipped_map(loadout, items)
+	var compatible: Array = []
+	for it in items:
+		if it is Dictionary and String((it as Dictionary).get("slot", "")) == slot and RL_DATA.is_compatible(it, cid):
+			compatible.append(it)
+	compatible.sort_custom(func(a, b):
+		return int((a as Dictionary).get("rarity", 0)) > int((b as Dictionary).get("rarity", 0)))
+	var slot_name := String(RL_DATA.EQUIP_SLOT_NAMES.get(slot, slot))
+	var cur_it := _rl_upgrade_find(items, cur_uid)
+	var cur_name := _rl_item_title(cur_it) if not cur_it.is_empty() else "空"
+
+	var dim := ColorRect.new()
+	dim.name = "RlSlotPicker"
+	dim.z_index = 80
+	dim.color = Color(0.01, 0.02, 0.035, 0.80)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.add_child(dim)
+	dim.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			dim.queue_free())
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(680, 0)
+	panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.11, 0.985),
+			Color(GOLD.r, GOLD.g, GOLD.b, 0.55), 1, 8))
+	center.add_child(panel)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	panel.add_child(margin)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	margin.add_child(col)
+	var head := HBoxContainer.new()
+	col.add_child(head)
+	var title := GameTheme.label("替换装备 · %s · %s" % [RL_DATA.class_name_of(cid), slot_name], 20, GOLD)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close_btn := _ghost_button("关闭", func(): dim.queue_free(), 12)
+	close_btn.name = "RlPickerClose"
+	head.add_child(close_btn)
+	col.add_child(GameTheme.label("当前出阵：%s ｜ 同一件装备只能出阵一处，点击右侧按钮替换或卸下。" % cur_name, 12, TEXT_DIM))
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 300)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.name = "RlPickerList"
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	scroll.add_child(list)
+	if compatible.is_empty():
+		var empty := GameTheme.label("仓库里还没有可用于 %s · %s 的装备。\n通关或主动离开残卷时会把本局装备存进仓库。" % [
+				RL_DATA.class_name_of(cid), slot_name], 13, TEXT_DIM)
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		list.add_child(empty)
+	for it_raw in compatible:
+		var it: Dictionary = it_raw
+		var uid := String(it.get("uid", ""))
+		var rar_col := _rl_item_color(it)
+		var row_panel := PanelContainer.new()
+		row_panel.add_theme_stylebox_override("panel",
+				_flat_box(Color(0.06, 0.10, 0.14, 0.80), Color(rar_col.r, rar_col.g, rar_col.b, 0.55), 1, 4))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		row_panel.add_child(row)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 1)
+		row.add_child(info)
+		var nm := GameTheme.label(_rl_item_title(it), 15, rar_col)
+		nm.clip_text = true
+		info.add_child(nm)
+		info.add_child(GameTheme.label(_rl_item_summary(it), 11, Color(0.75, 0.82, 0.90)))
+		var status := "未出阵"
+		if uid == cur_uid:
+			status = "当前出阵"
+		elif used.has(uid):
+			var u: Dictionary = used[uid]
+			status = "出阵中：%s · %s" % [RL_DATA.class_name_of(String(u.get("class_id", ""))),
+					String(RL_DATA.EQUIP_SLOT_NAMES.get(String(u.get("slot", "")), ""))]
+		info.add_child(GameTheme.label(status, 11, GOLD if status != "未出阵" else Color(0.62, 0.68, 0.74, 0.8)))
+		if uid == cur_uid:
+			var off := _ghost_button("卸下", _rl_picker_take.bind(cid, slot, "", refresh, dim), 12)
+			off.name = "RlPickerUnequip"
+			off.custom_minimum_size = Vector2(74, 32)
+			off.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(off)
+		else:
+			var on := GameTheme.make_button("替换" if used.has(uid) else "出阵", Color("#3d6b52"), 12, 16)
+			on.name = "RlPickerTake_" + uid
+			on.custom_minimum_size = Vector2(74, 32)
+			on.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			on.pressed.connect(_rl_picker_take.bind(cid, slot, uid, refresh, dim))
+			row.add_child(on)
+		list.add_child(row_panel)
+
+
+func _rl_build_loadout_strip(cid: String) -> Control:
+	var store = _rl_store()
+	var items: Array = store.load_items()
+	var loadout: Dictionary = store.load_loadout()
+	var by_uid: Dictionary = {}
+	for it in items:
+		if it is Dictionary:
+			by_uid[String(it.get("uid", ""))] = it
+	var cur_slots: Dictionary = loadout.get(cid, {}) if loadout.get(cid, {}) is Dictionary else {}
+	var panel := PanelContainer.new()
+	panel.name = "UpgradeLoadout"
+	panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.92),
+			Color(0.45, 0.55, 0.62, 0.35), 1, 6))
+	var mg := MarginContainer.new()
+	mg.add_theme_constant_override("margin_left", 12)
+	mg.add_theme_constant_override("margin_right", 12)
+	mg.add_theme_constant_override("margin_top", 8)
+	mg.add_theme_constant_override("margin_bottom", 8)
+	panel.add_child(mg)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	mg.add_child(row)
+	var lead := VBoxContainer.new()
+	lead.custom_minimum_size = Vector2(132, 0)
+	lead.add_theme_constant_override("separation", 1)
+	row.add_child(lead)
+	lead.add_child(GameTheme.label("出阵装备 · %s" % RL_DATA.class_name_of(cid), 12, GOLD))
+	lead.add_child(GameTheme.label("点击槽位替换", 10, TEXT_DIM))
+	for slot in RL_DATA.EQUIP_SLOTS:
+		var slot_s := String(slot)
+		var uid := String(cur_slots.get(slot_s, ""))
+		var it: Dictionary = by_uid.get(uid, {}) if uid != "" else {}
+		var rar_col := _rl_item_color(it) if not it.is_empty() else Color(0.50, 0.56, 0.64, 0.8)
+		var btn := Button.new()
+		btn.name = "UpgradeSlot_" + slot_s
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn.custom_minimum_size = Vector2(0, 36)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn.clip_text = true
+		btn.text = "%s｜%s" % [String(RL_DATA.EQUIP_SLOT_NAMES.get(slot_s, slot_s)),
+				_rl_item_title(it) if not it.is_empty() else "空"]
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.add_theme_color_override("font_color", rar_col if not it.is_empty() else Color(0.62, 0.68, 0.74, 0.85))
+		btn.add_theme_color_override("font_hover_color", Color(1, 1, 1, 0.96))
+		btn.add_theme_stylebox_override("normal",
+				_flat_box(Color(0.06, 0.10, 0.14, 0.75), Color(rar_col.r, rar_col.g, rar_col.b, 0.55), 1, 4))
+		btn.add_theme_stylebox_override("hover",
+				_flat_box(Color(0.09, 0.14, 0.19, 0.92), Color(GOLD.r, GOLD.g, GOLD.b, 0.85), 1, 4))
+		btn.add_theme_stylebox_override("pressed",
+				_flat_box(Color(0.07, 0.11, 0.16, 0.92), Color(GOLD.r, GOLD.g, GOLD.b, 0.7), 1, 4))
+		btn.tooltip_text = "%s\n%s" % [_rl_item_title(it), _rl_item_summary(it)] if not it.is_empty() \
+				else "空槽位，点击选择仓库里的%s" % String(RL_DATA.EQUIP_SLOT_NAMES.get(slot_s, slot_s))
+		btn.pressed.connect(_rl_open_slot_picker.bind(cid, slot_s, _open_roguelike_upgrade_page.bind(cid)))
+		row.add_child(btn)
+	return panel
+
+
 func _open_roguelike_stash_page(cid: String = "") -> void:
 	if cid == "":
 		cid = _rl_page_class
@@ -1144,6 +1365,12 @@ func _open_roguelike_stash_page(cid: String = "") -> void:
 			btn.custom_minimum_size = Vector2(64, 30)
 			btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(btn)
+		var pick_btn := _ghost_button("替换" if uid != "" else "选择",
+				_rl_open_slot_picker.bind(cid, slot_s, _open_roguelike_stash_page.bind(cid)), 12)
+		pick_btn.name = "StashPick_%s_%s" % [cid, slot_s]
+		pick_btn.custom_minimum_size = Vector2(64, 30)
+		pick_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(pick_btn)
 		right.add_child(row_panel)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2120,77 +2347,244 @@ func _rl_refresh_skill_detail_hint() -> void:
 	_rl_refresh_skill_detail()
 
 
+func _rl_break_preview_stats(cid: String, mults: Dictionary) -> Dictionary:
+	var cls: Dictionary = RL_DATA.class_by_id(cid)
+	return {
+		"atk": float(cls.get("atk", 0.0)) * float(mults.get("atk", 1.0)),
+		"def": float(cls.get("def", 0.0)) * float(mults.get("def", 1.0)),
+		"hp": float(cls.get("hp", 0.0)) * float(mults.get("hp", 1.0)),
+	}
+
+
+func _rl_break_stat_row(cid: String, stat: String, upgrades: Dictionary, shards: int) -> Control:
+	var selected := stat == _rl_break_stat
+	var all_mults: Dictionary = RL_DATA.break_class_mults(cid, upgrades)
+	var cur_mult := float(all_mults.get(stat, 1.0))
+	var next_mult := cur_mult + RL_DATA.BREAK_STAT_UPGRADE_STEP
+	var counts: Dictionary = upgrades.get(cid, {}) if upgrades.get(cid, {}) is Dictionary else {}
+	var now_stats := _rl_break_preview_stats(cid, all_mults)
+	var next_mults: Dictionary = all_mults.duplicate()
+	next_mults[stat] = next_mult
+	var next_stats := _rl_break_preview_stats(cid, next_mults)
+	var cost: int = RL_DATA.break_stat_cost(stat)
+	var stat_name := String(RL_DATA.BREAK_STAT_NAMES.get(stat, stat))
+	var short_name := String({"atk": "攻", "def": "防", "hp": "命"}.get(stat, "?"))
+	var btn := Button.new()
+	btn.name = "RlBreakStat_" + stat
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.custom_minimum_size = Vector2(0, 76)
+	var border := GOLD if selected else Color(LINE.r, LINE.g, LINE.b, 0.9)
+	var n_box := _flat_box(Color(0.10, 0.15, 20.0 / 100.0, 0.94) if selected else Color(0.055, 0.088, 0.125, 0.85),
+			border, 2 if selected else 1, 4)
+	var h_box := _flat_box(Color(0.12, 0.18, 0.23, 0.96) if selected else Color(0.075, 0.115, 0.155, 0.95),
+			GOLD if selected else LINE, 2 if selected else 1, 4)
+	btn.add_theme_stylebox_override("normal", n_box)
+	btn.add_theme_stylebox_override("hover", h_box)
+	btn.add_theme_stylebox_override("pressed", n_box)
+	GameTheme.attach_click_fx(btn)
+	btn.pressed.connect(func():
+		_rl_break_stat = stat
+		_open_roguelike_break_page())
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.offset_left = 10.0
+	margin.offset_right = -10.0
+	margin.offset_top = 6.0
+	margin.offset_bottom = -6.0
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(margin)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(row)
+	var badge := PanelContainer.new()
+	badge.custom_minimum_size = Vector2(36, 36)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bbox := StyleBoxFlat.new()
+	bbox.bg_color = Color(0.16, 0.12, 0.04, 0.9) if selected else Color(0.08, 0.12, 0.16, 0.85)
+	bbox.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.75 if selected else 0.35)
+	bbox.set_border_width_all(1)
+	bbox.set_corner_radius_all(18)
+	badge.add_theme_stylebox_override("panel", bbox)
+	row.add_child(badge)
+	var char_lbl := GameTheme.label(short_name, 17, GOLD if selected else TEXT)
+	char_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	char_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	char_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(char_lbl)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 2)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(col)
+	var line1 := HBoxContainer.new()
+	line1.add_theme_constant_override("separation", 8)
+	line1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(line1)
+	var nm := GameTheme.label(stat_name, 16, GOLD if selected else TEXT)
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line1.add_child(nm)
+	var m_lbl := GameTheme.label("×%.2f → ×%.2f" % [cur_mult, next_mult], 14, GOLD)
+	m_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line1.add_child(m_lbl)
+	var base_now := float(now_stats.get(stat, 0.0))
+	var base_next := float(next_stats.get(stat, 0.0))
+	var line2_text := "已强化 %d · 基础 %.1f→%.1f · 耗 %d 残片" % [
+			int(counts.get(stat, 0)), base_now, base_next, cost]
+	var line2 := GameTheme.label(line2_text, 10, Color(0.72, 0.80, 0.88) if shards >= cost else Color("#d99a9a"))
+	line2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(line2)
+	return btn
+
+
 func _open_roguelike_break_page() -> void:
 	var store = _rl_store()
-	var brk: Dictionary = store.load_break_progress()
-	var level := maxi(1, int(brk.get("level", 1)))
-	var shards: int = store.load_relic_shards()
-	var cost: int = RL_DATA.break_upgrade_cost(level)
+	var brk_up: Dictionary = store.load_break_upgrades()
+	var level: int = RL_DATA.break_level_from_upgrades(brk_up)
+	var shards: int = int(store.load_relic_shards())
 	var pcap: int = RL_DATA.break_passive_cap(level)
+	var cid := _rl_break_cid
+	if cid == "" or RL_DATA.class_by_id(cid).is_empty():
+		cid = _rl_page_class
+		if cid == "" or RL_DATA.class_by_id(cid).is_empty():
+			cid = "triangle"
+	_rl_break_cid = cid
+	if not RL_DATA.BREAK_STAT_KEYS.has(_rl_break_stat):
+		_rl_break_stat = "atk"
+	var cls: Dictionary = RL_DATA.class_by_id(cid)
 	var body := _make_page("rl_break", "破局者", "BREAKTHROUGH", "大厅", _open_roguelike_lobby_page)
+	body.add_child(_rl_class_tabs("RlBreakClass", cid, func(new_cid):
+		_rl_break_cid = new_cid
+		_rl_break_stat = "atk"
+		_open_roguelike_break_page()))
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 18)
 	body.add_child(top)
 	var lv_box := VBoxContainer.new()
 	lv_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lv_box.add_theme_constant_override("separation", 0)
 	top.add_child(lv_box)
-	lv_box.add_child(GameTheme.label("当前等级", 12, CYAN))
-	var lv_lbl := GameTheme.label("破局者  Lv.%d" % level, 26, GOLD)
+	lv_box.add_child(GameTheme.label("破局者等级（四职业通用）", 11, CYAN))
+	var lv_lbl := GameTheme.label("Lv.%d" % level, 26, GOLD)
 	lv_lbl.name = "RlBreakLevel"
 	lv_box.add_child(lv_lbl)
-	lv_box.add_child(GameTheme.label("秘法上限：%d / %d（Lv.2 解锁第 3 格，Lv.3 解锁第 4 格）" % [pcap, RL_DATA.MAX_PASSIVES], 12, TEXT_DIM))
+	lv_box.add_child(GameTheme.label("秘法上限 %d / %d（Lv.2 解锁第 3 格，Lv.3 解锁第 4 格）" % [pcap, RL_DATA.MAX_PASSIVES], 11, TEXT_DIM))
 	var sh_box := VBoxContainer.new()
-	sh_box.custom_minimum_size = Vector2(220, 0)
+	sh_box.custom_minimum_size = Vector2(260, 0)
+	sh_box.add_theme_constant_override("separation", 0)
 	top.add_child(sh_box)
-	sh_box.add_child(GameTheme.label("持有残片", 12, CYAN))
+	var sh_head := GameTheme.label("持有残片", 11, CYAN)
+	sh_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sh_box.add_child(sh_head)
 	var sh_lbl := GameTheme.label("%d" % shards, 26, GOLD)
 	sh_lbl.name = "RlBreakShards"
-	sh_lbl.custom_minimum_size = Vector2(220, 0)
 	sh_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sh_box.add_child(sh_lbl)
-	sh_box.add_child(GameTheme.label("每清 5 波 +1 残片，此后每 5 波段递增（第 10 波 +2）", 11, TEXT_DIM))
-	var note := GameTheme.label(_rl_break_note, 12, Color("#f0c040"))
+	var sh_hint := GameTheme.label("每清 5 波 +1 残片，逐段递增", 11, TEXT_DIM)
+	sh_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sh_box.add_child(sh_hint)
+	var note_text := _rl_break_note
+	if note_text == "":
+		note_text = "点击左侧属性或圆环节点选择要强化项，再点右下角强化。"
+	var note := GameTheme.label(note_text, 12, GOLD if _rl_break_note != "" else TEXT_DIM)
 	note.name = "RlBreakNote"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(note)
 	_rl_break_note = ""
+	var main := HBoxContainer.new()
+	main.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main.add_theme_constant_override("separation", 14)
+	body.add_child(main)
+	var all_mults: Dictionary = RL_DATA.break_class_mults(cid, brk_up)
+	var counts: Dictionary = brk_up.get(cid, {}) if brk_up.get(cid, {}) is Dictionary else {}
 
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(grid)
-	for cl in RL_DATA.CLASSES:
-		var cid := String(cl.get("id", ""))
-		var cc := _rl_skills_class_color(cid)
-		var cur: Dictionary = RL_DATA.break_stat_bonus(cid, level)
-		var nxt: Dictionary = RL_DATA.break_stat_bonus(cid, level + 1)
-		var mult: Dictionary = RL_DATA.BREAK_LEVEL_CLASS_MULT.get(cid, {})
-		var panel := PanelContainer.new()
-		panel.name = "RlBreakCard_" + cid
-		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.94), Color(cc.r, cc.g, cc.b, 0.5), 1, 6))
-		grid.add_child(panel)
-		var mg := MarginContainer.new()
-		for side in ["left", "right", "top", "bottom"]:
-			mg.add_theme_constant_override("margin_" + side, 12)
-		panel.add_child(mg)
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 7)
-		mg.add_child(col)
-		col.add_child(GameTheme.label(String(cl.get("name", cid)), 20, cc))
-		col.add_child(GameTheme.label(String(cl.get("role", "")), 11, TEXT_DIM))
-		col.add_child(GameTheme.label("职业倍率", 11, CYAN))
-		col.add_child(GameTheme.label("攻击 ×%.2f  ·  防御 ×%.2f  ·  生命 ×%.2f" % [
-			float(mult.get("atk", 1.0)), float(mult.get("def", 1.0)), float(mult.get("hp", 1.0))], 11, TEXT_DIM))
-		col.add_child(GameTheme.label("当前加成（Lv.%d）" % level, 11, CYAN))
-		col.add_child(GameTheme.label("攻击 +%d  ·  防御 +%d  ·  生命 +%d" % [
-			int(round(float(cur.get("atk", 0.0)))), int(round(float(cur.get("def", 0.0)))), int(round(float(cur.get("hp", 0.0))))], 13, TEXT))
-		col.add_child(GameTheme.label("升级后（Lv.%d）" % (level + 1), 11, CYAN))
-		col.add_child(GameTheme.label("攻击 +%d  ·  防御 +%d  ·  生命 +%d" % [
-			int(round(float(nxt.get("atk", 0.0)))), int(round(float(nxt.get("def", 0.0)))), int(round(float(nxt.get("hp", 0.0))))], 13, Color("#9de6b8")))
+	var left_panel := PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(372, 0)
+	left_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.92),
+			Color(0.35, 0.45, 0.55, 0.45), 1, 6))
+	main.add_child(left_panel)
+	var left_mg := MarginContainer.new()
+	left_mg.add_theme_constant_override("margin_left", 12)
+	left_mg.add_theme_constant_override("margin_right", 12)
+	left_mg.add_theme_constant_override("margin_top", 10)
+	left_mg.add_theme_constant_override("margin_bottom", 10)
+	left_panel.add_child(left_mg)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 7)
+	left_mg.add_child(left)
+	left.add_child(GameTheme.label("属性强化 · %s" % String(cls.get("name", cid)), 14, CYAN))
+	left.add_child(GameTheme.label("每次强化对应倍率 +%.2f，消耗残片永久生效。" % RL_DATA.BREAK_STAT_UPGRADE_STEP, 11, TEXT_DIM))
+	for stat in RL_DATA.BREAK_STAT_KEYS:
+		left.add_child(_rl_break_stat_row(cid, stat, brk_up, shards))
+
+	var ring := RL_BREAK_RING.new()
+	ring.name = "RlBreakRing"
+	ring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ring.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ring.custom_minimum_size = Vector2(320, 320)
+	main.add_child(ring)
+	ring.setup(cid, cls, brk_up, _rl_break_stat, all_mults, level)
+	ring.stat_selected.connect(func(stat):
+		_rl_break_stat = stat
+		_open_roguelike_break_page())
+
+	var right_panel := PanelContainer.new()
+	right_panel.custom_minimum_size = Vector2(360, 0)
+	right_panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.92),
+			Color(0.35, 0.45, 0.55, 0.45), 1, 6))
+	main.add_child(right_panel)
+	var right_mg := MarginContainer.new()
+	right_mg.add_theme_constant_override("margin_left", 14)
+	right_mg.add_theme_constant_override("margin_right", 14)
+	right_mg.add_theme_constant_override("margin_top", 10)
+	right_mg.add_theme_constant_override("margin_bottom", 10)
+	right_panel.add_child(right_mg)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 6)
+	right_mg.add_child(right)
+	var stat_s := _rl_break_stat
+	var stat_name := String(RL_DATA.BREAK_STAT_NAMES.get(stat_s, stat_s))
+	var stat_short := String({"atk": "攻击", "def": "防御", "hp": "生命"}.get(stat_s, stat_s))
+	var cur_mult := float(all_mults.get(stat_s, 1.0))
+	var next_mult := cur_mult + RL_DATA.BREAK_STAT_UPGRADE_STEP
+	var cost: int = RL_DATA.break_stat_cost(stat_s)
+	var next_mults: Dictionary = all_mults.duplicate()
+	next_mults[stat_s] = next_mult
+	var now_stats := _rl_break_preview_stats(cid, all_mults)
+	var next_stats := _rl_break_preview_stats(cid, next_mults)
+	right.add_child(GameTheme.label("属性详情", 12, CYAN))
+	var stat_title := GameTheme.label("%s ×%.2f → ×%.2f" % [stat_name, cur_mult, next_mult], 20, GOLD)
+	stat_title.name = "RlBreakStatTitle"
+	stat_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(stat_title)
+	right.add_child(GameTheme.label("本职业已强化 %d 次 · 破局者 Lv.%d" % [int(counts.get(stat_s, 0)), level], 11, TEXT_DIM))
+	right.add_child(GameTheme.label("职业基础值（开局生效）", 12, CYAN))
+	for key in RL_DATA.BREAK_STAT_KEYS:
+		var key_s := String(key)
+		var label_key := String(RL_DATA.BREAK_STAT_NAMES.get(key_s, key_s))
+		var now_v := float(now_stats.get(key_s, 0.0))
+		var next_v := float(next_stats.get(key_s, 0.0))
+		var is_selected := key_s == stat_s
+		var line_lbl := GameTheme.label("%s：%.1f → %.1f%s" % [label_key, now_v, next_v,
+				"  ← 本次" if is_selected else ""], 12, GOLD if is_selected else TEXT)
+		right.add_child(line_lbl)
+	right.add_child(GameTheme.label("说明", 12, CYAN))
+	var desc := GameTheme.label("强化只提升该职业所选属性的倍率；四职业各自独立计算，破局者等级与秘法上限四职业通用。开局时：最终基础值 = 职业基础值 × 当前倍率，再加装备的固定加成。", 11, TEXT_DIM)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(desc)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(spacer)
+	var cost_lbl := GameTheme.label("本次消耗：%d 残片 ｜ 持有：%d" % [cost, shards], 13,
+			GOLD if shards >= cost else Color("#ec8a8a"))
+	cost_lbl.name = "RlBreakCost"
+	right.add_child(cost_lbl)
+	if shards < cost:
+		right.add_child(GameTheme.label("残片不足，还差 %d。" % (cost - shards), 11, Color("#ec8a8a")))
 
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
@@ -2198,9 +2592,10 @@ func _open_roguelike_break_page() -> void:
 	var hint := GameTheme.label("破局者等级与秘法上限账号通用；职业倍率在开局时按所选职业生效。", 12, TEXT_DIM)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(hint)
-	var up_btn := GameTheme.make_button("消耗 %d 残片强化  Lv.%d → Lv.%d" % [cost, level, level + 1], Color("#3d6b52"), 14, 18)
+	var up_btn := GameTheme.make_button("消耗 %d 残片强化  %s ×%.2f → ×%.2f" % [cost, stat_short, cur_mult, next_mult],
+			Color("#3d6b52"), 14, 16)
 	up_btn.name = "RlBreakUpgrade"
-	up_btn.custom_minimum_size = Vector2(300, 42)
+	up_btn.custom_minimum_size = Vector2(390, 42)
 	up_btn.disabled = shards < cost
 	up_btn.pressed.connect(_rl_on_break_upgrade)
 	actions.add_child(up_btn)
@@ -2211,11 +2606,13 @@ func _open_roguelike_break_page() -> void:
 
 func _rl_on_break_upgrade() -> void:
 	var store = _rl_store()
-	var res: Dictionary = store.upgrade_break_level()
+	var res: Dictionary = store.upgrade_break_stat(_rl_break_cid, _rl_break_stat)
 	if bool(res.get("ok", false)):
-		_rl_break_note = "破局者升至 Lv.%d（消耗 %d 残片，剩余 %d）" % [int(res.get("level", 1)), int(res.get("cost", 0)), int(res.get("shards", 0))]
+		_rl_break_note = "强化成功：%s·%s 倍率升至 ×%.2f（消耗 %d 残片，剩余 %d，破局者 Lv.%d）" % [
+				RL_DATA.class_name_of(_rl_break_cid), String(RL_DATA.BREAK_STAT_NAMES.get(_rl_break_stat, _rl_break_stat)),
+				float(res.get("value", 1.0)), int(res.get("cost", 0)), int(res.get("shards", 0)), int(res.get("level", 1))]
 	else:
-		_rl_break_note = "升级失败：%s" % String(res.get("reason", "未知原因"))
+		_rl_break_note = "强化失败：%s" % String(res.get("reason", "未知原因"))
 	_open_roguelike_break_page()
 
 
@@ -2473,8 +2870,9 @@ func _open_roguelike_upgrade_page(cid: String = "", view: String = "") -> void:
 		note.name = "RlUpgradeNote"
 		body.add_child(note)
 		_rl_upgrade_note = ""
+	body.add_child(_rl_build_loadout_strip(cid))
 	if items.is_empty():
-		var empty := GameTheme.label("仓库里还没有 %s 可用的装备。" % RL_DATA.class_name_of(cid), 14, TEXT_DIM)
+		var empty := GameTheme.label("仓库里还没有 %s 可用的装备，槽位可点击替换已存入仓库的装备，或先清一轮残卷带出装备。" % RL_DATA.class_name_of(cid), 14, TEXT_DIM)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		body.add_child(empty)
 		return
@@ -3839,7 +4237,11 @@ func _maybe_shot() -> void:
 			_open_roguelike_lobby_page()
 			var rl_view := _str_arg(args, "--rl-lobby-view", "")
 			if rl_view == "stash":
-				_open_roguelike_stash_page(_str_arg(args, "--rl-class", "triangle"))
+				var stash_cid := _str_arg(args, "--rl-class", "triangle")
+				_open_roguelike_stash_page(stash_cid)
+				if args.has("--rl-stash-pick") and is_instance_valid(_page):
+					_rl_open_slot_picker(stash_cid, _str_arg(args, "--rl-stash-pick", "weapon"),
+							_open_roguelike_stash_page.bind(stash_cid))
 			elif rl_view == "skills":
 				var sk_cid := _str_arg(args, "--rl-class", "triangle")
 				_open_roguelike_skills_page(sk_cid)
@@ -3851,6 +4253,8 @@ func _maybe_shot() -> void:
 				if args.has("--rl-edit"):
 					_rl_toggle_skills_edit()
 			elif rl_view == "break":
+				_rl_break_cid = _str_arg(args, "--rl-break-class", "triangle")
+				_rl_break_stat = _str_arg(args, "--rl-break-stat", "atk")
 				_open_roguelike_break_page()
 			elif rl_view == "upgrade":
 				_open_roguelike_upgrade_page(_str_arg(args, "--rl-class", ""))
@@ -3860,6 +4264,9 @@ func _maybe_shot() -> void:
 					if first_uid != "":
 						_rl_on_upgrade_item_pressed(first_uid)
 					up_page = _page as Control
+				if args.has("--rl-upgrade-pick") and is_instance_valid(_page):
+					_rl_open_slot_picker(_rl_upgrade_cid, _str_arg(args, "--rl-upgrade-pick", "weapon"),
+							_open_roguelike_upgrade_page.bind(_rl_upgrade_cid))
 			elif args.has("--rl-lobby-hover") and is_instance_valid(_page):
 				var lobby_node := _page.find_child("RoguelikeLobby", true, false)
 				if lobby_node != null:

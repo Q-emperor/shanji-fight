@@ -263,21 +263,32 @@ func load_skill_presets() -> Dictionary:
 	return _clean_presets(merged)
 
 
-## 破局者等级：消耗残片在肉鸽大厅升级（upgrade_break_level）；等级无上限，升级不回退。
-func load_break_progress() -> Dictionary:
+## 破局者强化：四个职业三项属性的强化等级。旧存档只有全局 break_level 时自动迁移。
+func load_break_upgrades() -> Dictionary:
+	var best := DATA.empty_break_upgrades()
 	var best_level := 1
-	var best_progress := 0
 	for p in _search_paths():
 		var raw := _read_dict(String(p))
-		var lv := maxi(1, int(raw.get("break_level", 1)))
-		var pr := clampi(int(raw.get("break_progress", 0)), 0, 4)
-		if lv > best_level or (lv == best_level and pr > best_progress):
+		if raw.is_empty():
+			continue
+		var cand: Dictionary
+		if raw.has("break_upgrades") and raw.get("break_upgrades") is Dictionary:
+			cand = DATA.clean_break_upgrades(raw.get("break_upgrades"))
+		else:
+			cand = DATA.legacy_break_upgrades(maxi(1, int(raw.get("break_level", 1))))
+		var lv := DATA.break_level_from_upgrades(cand)
+		if lv > best_level:
+			best = cand
 			best_level = lv
-			best_progress = pr
-	return {"level": best_level, "progress": best_progress}
+	return best
 
 
-func _save_state(items: Array, shards: int, loadout, presets, break_level: int = -1, break_progress: int = -1) -> bool:
+## 供大厅/对局显示用：等级由强化次数推导，progress 保留 0 兼容旧接口。
+func load_break_progress() -> Dictionary:
+	return {"level": DATA.break_level_from_upgrades(load_break_upgrades()), "progress": 0}
+
+
+func _save_state(items: Array, shards: int, loadout, presets, break_upgrades = null) -> bool:
 	var clean: Array = []
 	var valid_uids: Dictionary = {}
 	for it in items:
@@ -287,20 +298,21 @@ func _save_state(items: Array, shards: int, loadout, presets, break_level: int =
 				copy["uid"] = new_uid()
 			valid_uids[String(copy.get("uid", ""))] = true
 			clean.append(copy)
-	if break_level < 0 or break_progress < 0:
-		var brk := load_break_progress()
-		if break_level < 0:
-			break_level = int(brk.get("level", 1))
-		if break_progress < 0:
-			break_progress = int(brk.get("progress", 0))
+	var use_brk: Dictionary
+	if break_upgrades is Dictionary:
+		use_brk = DATA.clean_break_upgrades(break_upgrades)
+	else:
+		use_brk = load_break_upgrades()
+	var brk_level := DATA.break_level_from_upgrades(use_brk)
 	var payload := {
-		"version": 4,
+		"version": 5,
 		"items": clean,
 		"relic_shards": maxi(0, shards),
 		"loadout": _clean_loadout(loadout, valid_uids),
 		"skill_presets": _clean_presets(presets),
-		"break_level": maxi(1, break_level),
-		"break_progress": clampi(break_progress, 0, 4),
+		"break_upgrades": use_brk,
+		"break_level": brk_level,
+		"break_progress": 0,
 	}
 	var text := JSON.stringify(payload, "  ")
 	for p in _search_paths():
@@ -349,25 +361,33 @@ func record_run_result(items: Array, shard_gain: int, _layers_cleared: int = 0) 
 	var shards := load_relic_shards() + maxi(0, shard_gain)
 	var brk := load_break_progress()
 	var level := int(brk.get("level", 1))
-	var progress := int(brk.get("progress", 0))
-	var ok := _save_state(all, shards, load_loadout(), load_skill_presets(), level, progress)
-	return {"ok": ok, "items": all, "shards": shards, "level": level, "progress": progress,
-		"before_level": level, "leveled_up": 0}
+	var ok := _save_state(all, shards, load_loadout(), load_skill_presets(), load_break_upgrades())
+	return {"ok": ok, "items": all, "shards": shards, "level": level, "progress": 0,
+		"before_level": level, "leveled_up": 0,
+		"break_upgrades": load_break_upgrades()}
 
 
-## 用残片提升破局者等级；等级不回退，秘法上限随等级解锁。
-func upgrade_break_level() -> Dictionary:
-	var brk := load_break_progress()
-	var level := maxi(1, int(brk.get("level", 1)))
+## 消耗残片强化某个职业的一项破局者倍率；每升 1 级该属性倍率 +0.05。
+func upgrade_break_stat(class_id: String, stat: String) -> Dictionary:
+	var cur := load_break_upgrades()
+	if not cur.has(class_id) or not (cur[class_id] as Dictionary).has(stat):
+		return {"ok": false, "reason": "未知的强化项目", "class_id": class_id, "stat": stat,
+			"cost": 0, "shards": load_relic_shards(), "level": load_break_progress().get("level", 1)}
+	var level := DATA.break_level_from_upgrades(cur)
 	var shards := load_relic_shards()
-	var cost := DATA.break_upgrade_cost(level)
+	var cost := DATA.break_stat_cost(stat)
 	if shards < cost:
 		return {"ok": false, "reason": "残片不足（需要 %d，当前 %d）" % [cost, shards],
-			"cost": cost, "shards": shards, "level": level}
+			"cost": cost, "shards": shards, "level": level, "class_id": class_id, "stat": stat}
+	var nxt: Dictionary = cur.duplicate(true)
+	nxt[class_id][stat] = int(nxt[class_id].get(stat, 0)) + 1
 	var left := shards - cost
-	if not _save_state(load_items(), left, load_loadout(), load_skill_presets(), level + 1, 0):
-		return {"ok": false, "reason": "存档写入失败", "cost": cost, "shards": shards, "level": level}
-	return {"ok": true, "reason": "", "cost": cost, "shards": left, "level": level + 1}
+	if not _save_state(load_items(), left, load_loadout(), load_skill_presets(), nxt):
+		return {"ok": false, "reason": "存档写入失败", "cost": cost, "shards": shards, "level": level,
+			"class_id": class_id, "stat": stat}
+	return {"ok": true, "reason": "", "cost": cost, "shards": left,
+		"level": DATA.break_level_from_upgrades(nxt), "class_id": class_id, "stat": stat,
+		"value": int(nxt[class_id].get(stat, 0)), "break_upgrades": nxt}
 
 
 ## 强化一件仓库装备：消耗残卷碎片提升一级；返回 {ok, reason, item, cost, shards}。

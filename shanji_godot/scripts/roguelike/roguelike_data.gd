@@ -39,15 +39,18 @@ const ENEMY_MASTERY_BASE := 10.0
 const ENEMY_MASTERY_PER_WAVE := 10.0
 ## 残片与破局者：每清 5 波发一次残片，发放数量按 5 波段递增（第 5 波 1 个、第 10 波 2 个…）。
 const WAVE_SHARD_BLOCK := 5
-## 破局者每升 1 级增加的基础属性；各职业用不同倍率放大（仅用于理解数值方向，可调）。
-const BREAK_LEVEL_BASE_GAINS := {"atk": 1.0, "def": 1.0, "hp": 8.0}
+## 破局者：四个职业各自用残片强化三项基础属性倍率。基础属性在开局时按所属职业的倍率放大，
+## 再加上装备词条的固定加成。每升 1 级该属性倍率 +BREAK_STAT_UPGRADE_STEP。
+const BREAK_STAT_KEYS := ["atk", "def", "hp"]
+const BREAK_STAT_NAMES := {"atk": "攻击", "def": "防御", "hp": "生命"}
+const BREAK_STAT_UPGRADE_STEP := 0.05
+const BREAK_STAT_COSTS := {"atk": 3, "def": 1, "hp": 2}
 const BREAK_LEVEL_CLASS_MULT := {
 	"triangle": {"atk": 1.25, "def": 1.0, "hp": 1.15},
 	"square": {"atk": 0.85, "def": 1.35, "hp": 1.25},
 	"circle": {"atk": 0.95, "def": 0.9, "hp": 0.9},
 	"diamond": {"atk": 1.1, "def": 0.85, "hp": 0.9},
 }
-const BREAK_UPGRADE_COST_BASE := 2
 const BASE_MAX_HP := 100.0
 const BASE_X := 900.0
 const BASE_STOP_GAP := 54.0
@@ -685,19 +688,68 @@ static func break_passive_cap(level: int) -> int:
 	return clampi(2 + (maxi(1, level) - 1), 2, MAX_PASSIVES)
 
 
-static func break_upgrade_cost(level: int) -> int:
-	return BREAK_UPGRADE_COST_BASE + maxi(0, level - 1)
+static func break_stat_cost(_stat: String) -> int:
+	return int(BREAK_STAT_COSTS.get(_stat, 2))
 
 
-## 破局者等级带来的基础属性加成（等级 1 时为 0，Lv.2 起每级叠加）。
-static func break_stat_bonus(class_id: String, level: int) -> Dictionary:
-	var steps := float(maxi(0, level - 1))
-	var mult: Dictionary = BREAK_LEVEL_CLASS_MULT.get(class_id, BREAK_LEVEL_CLASS_MULT["triangle"])
-	return {
-		"atk": float(BREAK_LEVEL_BASE_GAINS["atk"]) * steps * float(mult.get("atk", 1.0)),
-		"def": float(BREAK_LEVEL_BASE_GAINS["def"]) * steps * float(mult.get("def", 1.0)),
-		"hp": float(BREAK_LEVEL_BASE_GAINS["hp"]) * steps * float(mult.get("hp", 1.0)),
-	}
+## 破局者强化存档结构：{class_id: {"atk": 等级, "def": 等级, "hp": 等级}}。
+static func empty_break_upgrades() -> Dictionary:
+	var out: Dictionary = {}
+	for cls in CLASSES:
+		out[String(cls.get("id", "triangle"))] = {"atk": 0, "def": 0, "hp": 0}
+	return out
+
+
+static func clean_break_upgrades(raw) -> Dictionary:
+	var out := empty_break_upgrades()
+	if not (raw is Dictionary):
+		return out
+	for cid in out.keys():
+		var src = (raw as Dictionary).get(cid, {})
+		if not (src is Dictionary):
+			continue
+		for stat in BREAK_STAT_KEYS:
+			out[cid][stat] = maxi(0, int((src as Dictionary).get(stat, 0)))
+	return out
+
+
+## 旧版全局破局者等级迁移：把多出来的等级按顺序折算到四项职业的基础强化里，等级不丢。
+static func legacy_break_upgrades(level: int) -> Dictionary:
+	var out := empty_break_upgrades()
+	var remaining := maxi(0, level - 1)
+	for cls in CLASSES:
+		var cid := String(cls.get("id", "triangle"))
+		for stat in BREAK_STAT_KEYS:
+			if remaining <= 0:
+				return out
+			out[cid][stat] = int(out[cid][stat]) + 1
+			remaining -= 1
+	return out
+
+
+## 破局者等级（账号通用）= 1 + 四个职业所有属性强化次数总和。
+static func break_level_from_upgrades(upgrades) -> int:
+	var clean := clean_break_upgrades(upgrades)
+	var total := 0
+	for cid in clean.keys():
+		for stat in BREAK_STAT_KEYS:
+			total += int(clean[cid].get(stat, 0))
+	return 1 + total
+
+
+static func break_stat_mult(class_id: String, upgrades, stat: String) -> float:
+	var mults := break_class_mults(class_id, upgrades)
+	return float(mults.get(stat, 1.0))
+
+
+static func break_class_mults(class_id: String, upgrades) -> Dictionary:
+	var clean := clean_break_upgrades(upgrades)
+	var row: Dictionary = clean.get(class_id, clean.get("triangle", {}))
+	var base: Dictionary = BREAK_LEVEL_CLASS_MULT.get(class_id, BREAK_LEVEL_CLASS_MULT["triangle"])
+	var out: Dictionary = {}
+	for stat in BREAK_STAT_KEYS:
+		out[stat] = float(base.get(stat, 1.0)) + BREAK_STAT_UPGRADE_STEP * float(int(row.get(stat, 0)))
+	return out
 
 
 ## 清掉第 wave 波时发放的残片；不是 5 的倍数时返回 0。

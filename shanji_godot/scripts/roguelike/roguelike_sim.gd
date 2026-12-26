@@ -22,6 +22,7 @@ var battle_log: Array = []
 var elapsed := 0.0
 var break_level := 1
 var break_progress := 0
+var break_upgrades: Dictionary = {}
 var run_layers_cleared := 0
 var run_shard_base := 0
 var run_shards_total := 0
@@ -94,6 +95,7 @@ func _reset_run_state() -> void:
 	elapsed = 0.0
 	break_level = 1
 	break_progress = 0
+	break_upgrades = D.empty_break_upgrades()
 	run_layers_cleared = 0
 	run_shard_base = 0
 	run_shards_total = 0
@@ -131,11 +133,16 @@ func _reset_run_state() -> void:
 	_hero_dot_accum = 0.0
 
 
-func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Dictionary = {}, brk_level: int = 1, brk_progress: int = 0) -> void:
+func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Dictionary = {}, brk_level: int = 1, brk_progress: int = 0, brk_upgrades = null) -> void:
 	_reset_run_state()
 	hero_class = D.class_by_id(cid).duplicate(true)
 	class_id = String(hero_class.get("id", "triangle"))
-	break_level = maxi(1, brk_level)
+	if brk_upgrades is Dictionary:
+		break_upgrades = D.clean_break_upgrades(brk_upgrades)
+		break_level = D.break_level_from_upgrades(break_upgrades)
+	else:
+		break_upgrades = D.empty_break_upgrades()
+		break_level = maxi(1, brk_level)
 	break_progress = clampi(brk_progress, 0, 4)
 	var chosen_skills: Array = D.default_skills_for(class_id)
 	var chosen_passives: Array = D.default_passives_for(class_id)
@@ -211,12 +218,12 @@ func stats() -> Dictionary:
 	var horses := int(counts.get("horse", 0))
 	var soldier_bonus := D.SOLDIER_BUFF_DMG + float(mods.get("soldier_bonus_pct", 0.0)) / 100.0
 	var horse_bonus := D.HORSE_BUFF_HASTE + float(mods.get("horse_bonus_pct", 0.0))
-	var brk_bonus := D.break_stat_bonus(class_id, break_level)
-	var atk := (float(hero_class.get("atk", 10.0)) + float(flat.get("atk", 0.0)) + float(brk_bonus.get("atk", 0.0))) \
+	var brk_mults := D.break_class_mults(class_id, break_upgrades)
+	var atk := (float(hero_class.get("atk", 10.0)) * float(brk_mults.get("atk", 1.0)) + float(flat.get("atk", 0.0))) \
 			* (1.0 + float(mods.get("atk_pct", 0.0)) / 100.0) * (1.0 + soldier_bonus * soldier)
-	var mhp := (float(hero_class.get("hp", 100.0)) + float(flat.get("hp", 0.0)) + float(brk_bonus.get("hp", 0.0))) \
+	var mhp := (float(hero_class.get("hp", 100.0)) * float(brk_mults.get("hp", 1.0)) + float(flat.get("hp", 0.0))) \
 			* (1.0 + float(mods.get("hp_pct", 0.0)) / 100.0)
-	var defense := (float(hero_class.get("def", 0.0)) + float(flat.get("def", 0.0)) + float(brk_bonus.get("def", 0.0))) \
+	var defense := (float(hero_class.get("def", 0.0)) * float(brk_mults.get("def", 1.0)) + float(flat.get("def", 0.0))) \
 			* (1.0 + float(mods.get("def_pct", 0.0)) / 100.0)
 	var atkspd_pct := float(flat.get("atkspd_pct", 0.0)) + float(mods.get("atkspd_pct", 0.0))
 	var haste_pct := horse_bonus * horses + float(mods.get("skill_haste", 0.0))
@@ -662,14 +669,14 @@ func _finish_run(kind: String) -> void:
 		extracted_items = items
 		state = "victory"
 		last_run_result = {"kind": "victory", "layers": run_layers_cleared, "shards": run_shards_total,
-			"base_shards": run_shard_base, "break_level": break_level}
+			"base_shards": run_shard_base, "break_level": break_level, "break_upgrades": break_upgrades.duplicate(true)}
 		_emit({"type": "victory", "items": extracted_items.duplicate(true), "count": extracted_items.size(),
 			"shards": run_shards_total, "base_shards": run_shard_base, "layers": run_layers_cleared})
 	else:
 		extracted_items = items
 		state = "extracted"
 		last_run_result = {"kind": "extracted", "layers": run_layers_cleared, "shards": run_shards_total,
-			"base_shards": run_shard_base, "break_level": break_level}
+			"base_shards": run_shard_base, "break_level": break_level, "break_upgrades": break_upgrades.duplicate(true)}
 		_emit({"type": "extracted", "items": extracted_items.duplicate(true), "count": extracted_items.size(),
 			"shards": run_shards_total, "base_shards": run_shard_base, "layers": run_layers_cleared})
 

@@ -50,6 +50,7 @@ var _rest_timer_lbl: Label
 var _rest_skip_btn: Button
 var _break_level := 1
 var _break_progress := 0
+var _break_upgrades: Dictionary = {}
 var _attr_expanded := true
 var _log_scroll := 0
 var _log_rect := Rect2()
@@ -111,6 +112,7 @@ func _ready() -> void:
 	var brk: Dictionary = store.load_break_progress()
 	_break_level = int(brk.get("level", 1))
 	_break_progress = int(brk.get("progress", 0))
+	_break_upgrades = store.load_break_upgrades()
 	_build_controls()
 	_layout_controls()
 	_refresh_warehouse()
@@ -835,8 +837,9 @@ func _start_class(cid: String) -> void:
 	var brk: Dictionary = store.load_break_progress()
 	_break_level = int(brk.get("level", 1))
 	_break_progress = int(brk.get("progress", 0))
+	_break_upgrades = store.load_break_upgrades()
 	_stored_shards = store.load_relic_shards()
-	sim.start_run(cid, initial, preset, _break_level, _break_progress)
+	sim.start_run(cid, initial, preset, _break_level, _break_progress, _break_upgrades)
 	_log_scroll = 0
 	_saved_result_state = ""
 	_warehouse_items = store.load_items()
@@ -1380,7 +1383,8 @@ func _show_result_overlay() -> void:
 		_warehouse_items = store.load_items()
 		_stored_shards = int(res.get("shards", _stored_shards))
 		_break_level = int(res.get("level", _break_level))
-		_break_progress = int(res.get("progress", _break_progress))
+		_break_progress = 0
+		_break_upgrades = store.load_break_upgrades()
 		_refresh_warehouse()
 	var brk_txt := "破局者 Lv.%d" % int(_break_level)
 	if win:

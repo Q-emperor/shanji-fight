@@ -835,7 +835,7 @@ func _check_grand_modes(menu: Node) -> void:
 	rng_menu.seed = 4242
 	rl_store.add_items([RL_DATA.make_item("weapon", 1, rng_menu, "triangle")])
 	rl_store.add_relic_shards(50)
-	var brk_seed: Dictionary = rl_store.upgrade_break_level()
+	var brk_seed: Dictionary = rl_store.upgrade_break_stat("triangle", "def")
 	_eq("测试预置：破局者先升到 2 级（秘法上限 3）", bool(brk_seed.get("ok", false)), true)
 	menu.set("_rl_store_ref", rl_store)
 	var lobby_page := menu.get("_page") as Control
@@ -914,6 +914,22 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("大厅进入仓库页", String(menu.get("_page_kind")), "rl_stash")
 	var stash_page := menu.get("_page") as Control
 	_eq("仓库页有职业页签", stash_page != null and stash_page.find_child("StashClass_triangle", true, false) != null, true)
+	_eq("仓库页有槽位替换按钮", stash_page != null and stash_page.find_child("StashPick_triangle_weapon", true, false) != null, true)
+	var stash_pick_btn := stash_page.find_child("StashPick_triangle_weapon", true, false) as Button if stash_page != null else null
+	var stash_item_uid := ""
+	var stash_items: Array = rl_store.load_items()
+	if not stash_items.is_empty() and stash_items[0] is Dictionary:
+		stash_item_uid = String((stash_items[0] as Dictionary).get("uid", ""))
+	if stash_pick_btn != null:
+		stash_pick_btn.pressed.emit()
+	var stash_pick_page := menu.get("_page") as Control
+	var take_btn := stash_pick_page.find_child("RlPickerTake_" + stash_item_uid, true, false) as Button if stash_pick_page != null else null
+	_eq("装备选择器列出可出阵装备并带出阵按钮", take_btn != null, true)
+	if take_btn != null:
+		take_btn.pressed.emit()
+	var loadout_after_pick: Dictionary = rl_store.load_loadout()
+	var tri_after_pick: Dictionary = loadout_after_pick.get("triangle", {}) if loadout_after_pick.get("triangle", {}) is Dictionary else {}
+	_eq("点击出阵后装备写入对应槽位", String(tri_after_pick.get("weapon", "")), stash_item_uid)
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page3 := menu.get("_page") as Control
 	var upgrade_entry := lobby_page3.find_child("RogueMenu_upgrade", true, false) as Button if lobby_page3 != null else null
@@ -929,6 +945,17 @@ func _check_grand_modes(menu: Node) -> void:
 			break
 	_eq("强化页列出装备牌", up_card != null, true)
 	_eq("轮播页未进详情不显示强化按钮", upgrade_page.find_child("UpgradeEnhance", true, false) == null, true)
+	_eq("强化页展示出阵装备栏", upgrade_page.find_child("UpgradeLoadout", true, false) != null, true)
+	var upgrade_slot := upgrade_page.find_child("UpgradeSlot_weapon", true, false) as Button
+	_eq("出阵装备栏有空槽位/槽位按钮", upgrade_slot != null, true)
+	if upgrade_slot != null:
+		upgrade_slot.pressed.emit()
+	upgrade_page = menu.get("_page") as Control
+	var picker := upgrade_page.find_child("RlSlotPicker", true, false)
+	_eq("点击槽位打开装备替换选择器", picker != null, true)
+	var picker_close := picker.find_child("RlPickerClose", true, false) as Button if picker != null else null
+	if picker_close != null:
+		picker_close.pressed.emit()
 	var upgrade_enter := upgrade_page.find_child("RlUpgradeEnter", true, false) as Button
 	_eq("强化页有进入强化界面按钮", upgrade_enter != null, true)
 	if upgrade_enter != null:
@@ -965,14 +992,29 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("破局者页显示等级与残片", brk_page != null
 			and brk_page.find_child("RlBreakLevel", true, false) != null
 			and brk_page.find_child("RlBreakShards", true, false) != null, true)
+	_eq("破局者页有职业页签", brk_page != null
+			and brk_page.find_child("RlBreakClass_triangle", true, false) != null, true)
+	_eq("破局者页有圆环与属性列表", brk_page != null
+			and brk_page.find_child("RlBreakRing", true, false) != null
+			and brk_page.find_child("RlBreakStat_atk", true, false) != null
+			and brk_page.find_child("RlBreakStat_def", true, false) != null
+			and brk_page.find_child("RlBreakStat_hp", true, false) != null, true)
+	var def_row := brk_page.find_child("RlBreakStat_def", true, false) as Button if brk_page != null else null
+	if def_row != null:
+		def_row.pressed.emit()
+	brk_page = menu.get("_page") as Control
+	var def_title := brk_page.find_child("RlBreakStatTitle", true, false) as Label if brk_page != null else null
+	_eq("点击属性行显示对应倍率预览", def_title != null and def_title.text.contains("防御"), true)
 	var brk_before := int(rl_store.load_break_progress().get("level", 1))
+	var def_before := int((rl_store.load_break_upgrades().get("triangle", {}) as Dictionary).get("def", 0))
 	var shards_brk_before := int(rl_store.load_relic_shards())
 	var brk_up_btn := brk_page.find_child("RlBreakUpgrade", true, false) as Button if brk_page != null else null
 	_eq("破局者页有升级按钮", brk_up_btn != null, true)
 	if brk_up_btn != null and not brk_up_btn.disabled:
 		brk_up_btn.pressed.emit()
-	_eq("破局者按钮能用残片升级", int(rl_store.load_break_progress().get("level", 1)), brk_before + 1)
-	_eq("破局者升级消耗残片", int(rl_store.load_relic_shards()) < shards_brk_before, true)
+	_eq("破局者按钮能用残片强化属性", int((rl_store.load_break_upgrades().get("triangle", {}) as Dictionary).get("def", 0)), def_before + 1)
+	_eq("破局者强化推进等级", int(rl_store.load_break_progress().get("level", 1)), brk_before + 1)
+	_eq("破局者强化消耗残片", int(rl_store.load_relic_shards()) < shards_brk_before, true)
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page4 := menu.get("_page") as Control
 	var start_btn := lobby_page4.find_child("RogueLobbyStart", true, false) as Button if lobby_page4 != null else null
