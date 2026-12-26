@@ -98,6 +98,9 @@ var _draft: HeroDraft
 var _settings: SettingsHub
 var _detail_overlay: HeroDetailOverlay
 var _enter_btn: Button
+var _enter_btn_tween: Tween
+const ENTER_BTN_BASE_OFFSETS := [-300.0, -92.0, -36.0, -34.0]
+const ENTER_BTN_PORTAL_SHIFT := Vector2(96.0, 64.0)
 var _history_hot: Control
 var _history_row: Control
 var _portal_option: Button
@@ -777,8 +780,60 @@ func _open_history_portal() -> void:
 		_portal_option_tween.tween_property(opt, "modulate:a", 1.0, 0.30) \
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_show_portal_preview(true)
+	_set_enter_button_portal_hidden(true, false)
 	if DisplayServer.get_name() != "headless":
 		_portal_poll_timer.start()
+
+
+func _set_enter_button_portal_hidden(hidden: bool, instant: bool) -> void:
+	if _enter_btn == null or not is_instance_valid(_enter_btn):
+		return
+	if _enter_btn_tween != null and _enter_btn_tween.is_valid():
+		_enter_btn_tween.kill()
+	_enter_btn_tween = null
+	var dx: float = ENTER_BTN_PORTAL_SHIFT.x if hidden else 0.0
+	var dy: float = ENTER_BTN_PORTAL_SHIFT.y if hidden else 0.0
+	var alpha: float = 0.0 if hidden else 1.0
+	if instant:
+		_enter_btn.offset_left = float(ENTER_BTN_BASE_OFFSETS[0]) + dx
+		_enter_btn.offset_top = float(ENTER_BTN_BASE_OFFSETS[1]) + dy
+		_enter_btn.offset_right = float(ENTER_BTN_BASE_OFFSETS[2]) + dx
+		_enter_btn.offset_bottom = float(ENTER_BTN_BASE_OFFSETS[3]) + dy
+		_enter_btn.modulate.a = alpha
+		_enter_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE if hidden else Control.MOUSE_FILTER_STOP
+		if not hidden and _home != null and _home.visible and _page_kind == "":
+			_enter_btn.visible = true
+		return
+	_enter_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if hidden:
+		_enter_btn_tween = create_tween()
+		_enter_btn_tween.set_parallel(true)
+		_enter_btn_tween.tween_property(_enter_btn, "modulate:a", 0.0, 0.26) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		for pair in [["offset_left", 0], ["offset_top", 1], ["offset_right", 2], ["offset_bottom", 3]]:
+			var target: float = float(ENTER_BTN_BASE_OFFSETS[int(pair[1])]) + (float(ENTER_BTN_PORTAL_SHIFT.x) if int(pair[1]) in [0, 2] else float(ENTER_BTN_PORTAL_SHIFT.y))
+			_enter_btn_tween.tween_property(_enter_btn, String(pair[0]), target, 0.30) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_enter_btn_tween.chain().tween_callback(func():
+			if is_instance_valid(_enter_btn) and _portal_active:
+				_enter_btn.visible = false)
+	else:
+		_enter_btn.visible = true
+		_enter_btn.modulate.a = 0.0
+		_enter_btn.offset_left = float(ENTER_BTN_BASE_OFFSETS[0]) + ENTER_BTN_PORTAL_SHIFT.x
+		_enter_btn.offset_top = float(ENTER_BTN_BASE_OFFSETS[1]) + ENTER_BTN_PORTAL_SHIFT.y
+		_enter_btn.offset_right = float(ENTER_BTN_BASE_OFFSETS[2]) + ENTER_BTN_PORTAL_SHIFT.x
+		_enter_btn.offset_bottom = float(ENTER_BTN_BASE_OFFSETS[3]) + ENTER_BTN_PORTAL_SHIFT.y
+		_enter_btn_tween = create_tween()
+		_enter_btn_tween.set_parallel(true)
+		_enter_btn_tween.tween_property(_enter_btn, "modulate:a", 1.0, 0.32) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		for pair in [["offset_left", 0], ["offset_top", 1], ["offset_right", 2], ["offset_bottom", 3]]:
+			_enter_btn_tween.tween_property(_enter_btn, String(pair[0]), float(ENTER_BTN_BASE_OFFSETS[int(pair[1])]), 0.34) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_enter_btn_tween.chain().tween_callback(func():
+			if is_instance_valid(_enter_btn) and not _portal_active:
+				_enter_btn.mouse_filter = Control.MOUSE_FILTER_STOP)
 
 
 func _show_portal_preview(show_it: bool) -> void:
@@ -949,6 +1004,10 @@ func _reset_history_portal(instant: bool) -> void:
 			_portal_preview_tween.chain().tween_callback(func():
 				if is_instance_valid(prev) and not _portal_active:
 					prev.visible = false)
+	if instant:
+		_set_enter_button_portal_hidden(false, true)
+	elif was_active:
+		_set_enter_button_portal_hidden(false, false)
 
 
 func _start_tips_timer() -> void:
@@ -1066,10 +1125,10 @@ func _build_enter_button() -> void:
 	_enter_btn.text = "开始游戏  ▶"
 	_enter_btn.add_theme_font_size_override("font_size", 20)
 	_enter_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_enter_btn.offset_left = -300.0
-	_enter_btn.offset_top = -92.0
-	_enter_btn.offset_right = -36.0
-	_enter_btn.offset_bottom = -34.0
+	_enter_btn.offset_left = ENTER_BTN_BASE_OFFSETS[0]
+	_enter_btn.offset_top = ENTER_BTN_BASE_OFFSETS[1]
+	_enter_btn.offset_right = ENTER_BTN_BASE_OFFSETS[2]
+	_enter_btn.offset_bottom = ENTER_BTN_BASE_OFFSETS[3]
 	var normal := _flat_box(Color(0.10, 0.20, 0.27, 0.92), GOLD, 1)
 	var hover := _flat_box(Color(0.14, 0.27, 0.35, 0.98), GOLD.lightened(0.1), 1)
 	var pressed := _flat_box(Color(0.07, 0.15, 0.21, 0.98), GOLD, 1)

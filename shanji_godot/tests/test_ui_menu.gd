@@ -863,6 +863,8 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("残卷选项停在栏位内", opt != null and opt.offset_left <= 4.0 and opt.offset_top <= 5.0, true)
 	_eq("残卷预览从右下淡入可见", portal_preview != null and portal_preview.visible and portal_preview.modulate.a > 0.9, true)
 	_eq("残卷预览停在右下", portal_preview != null and portal_preview.offset_left <= -700.0 and portal_preview.offset_bottom <= -100.0, true)
+	_eq("残卷入口出现时开始游戏向右下淡出", enter_btn != null and not enter_btn.visible
+			and enter_btn.offset_left > -300.0 and enter_btn.offset_top > -92.0, true)
 	var preview_titles: Array = []
 	if portal_preview != null:
 		for n in portal_preview.find_children("*", "Label", true, false):
@@ -876,6 +878,9 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("山鸡往事一栏淡出后恢复", hist_row != null and hist_row.modulate.a > 0.9, true)
 	_eq("残卷选项淡出后隐藏", opt != null and opt.modulate.a < 0.1 and not opt.visible, true)
 	_eq("残卷预览淡出后隐藏", portal_preview != null and portal_preview.modulate.a < 0.1 and not portal_preview.visible, true)
+	_eq("直接切到其他菜单后开始游戏淡入恢复", enter_btn != null and enter_btn.visible
+			and enter_btn.modulate.a > 0.9 and is_equal_approx(enter_btn.offset_left, -300.0)
+			and is_equal_approx(enter_btn.offset_top, -92.0), true)
 	if hot != null:
 		hot.emit_signal("mouse_entered")
 	await create_timer(0.65).timeout
@@ -1091,8 +1096,9 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("破局者强化消耗残片", int(rl_store.load_relic_shards()) < shards_brk_before, true)
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page4 := menu.get("_page") as Control
-	var start_btn := lobby_page4.find_child("RogueLobbyStart", true, false) as Button if lobby_page4 != null else null
-	_eq("肉鸽大厅有开始/继续按钮", start_btn != null, true)
+	_eq("肉鸽大厅不再有右下开始按钮", lobby_page4 != null and lobby_page4.find_child("RogueLobbyStart", true, false) == null, true)
+	var start_btn := lobby_page4.find_child("RogueMenu_start", true, false) as Button if lobby_page4 != null else null
+	_eq("肉鸽大厅有开始残卷入口", start_btn != null, true)
 	if start_btn != null:
 		start_btn.pressed.emit()
 	_eq("大厅开始进入对局页", String(menu.get("_page_kind")), "roguelike")

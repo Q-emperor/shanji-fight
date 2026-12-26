@@ -43,7 +43,6 @@ var _preview_icon: LobbyIcon
 var _preview_desc: Label
 var _preview_tween: Tween
 var _summary_lbl: Label
-var _enter_btn: Button
 
 
 func _ready() -> void:
@@ -51,7 +50,6 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_left()
 	_build_preview()
-	_build_enter_button()
 	_build_return_button()
 	_refresh_summary()
 	queue_redraw()
@@ -252,33 +250,6 @@ func _build_preview() -> void:
 	_preview_desc.custom_minimum_size = Vector2(460, 0)
 	_preview_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_preview_desc)
-
-
-func _build_enter_button() -> void:
-	_enter_btn = Button.new()
-	_enter_btn.name = "RogueLobbyStart"
-	_enter_btn.text = "开始残卷  ▶"
-	_enter_btn.add_theme_font_size_override("font_size", 20)
-	_enter_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_enter_btn.offset_left = -300.0
-	_enter_btn.offset_top = -92.0
-	_enter_btn.offset_right = -36.0
-	_enter_btn.offset_bottom = -34.0
-	var normal := _flat_box(Color(0.10, 0.20, 0.27, 0.92), GOLD, 1)
-	var hover := _flat_box(Color(0.14, 0.27, 0.35, 0.98), GOLD.lightened(0.1), 1)
-	var pressed := _flat_box(Color(0.07, 0.15, 0.21, 0.98), GOLD, 1)
-	_enter_btn.add_theme_stylebox_override("normal", normal)
-	_enter_btn.add_theme_stylebox_override("hover", hover)
-	_enter_btn.add_theme_stylebox_override("pressed", pressed)
-	_enter_btn.add_theme_color_override("font_color", GOLD)
-	_enter_btn.add_theme_color_override("font_hover_color", Color("#fff3c4"))
-	_enter_btn.add_theme_color_override("font_pressed_color", GOLD)
-	_enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	GameTheme.attach_click_fx(_enter_btn)
-	_enter_btn.pressed.connect(func():
-		Sfx.play("keypress")
-		start_requested.emit())
-	add_child(_enter_btn)
 
 
 func _build_return_button() -> void:
