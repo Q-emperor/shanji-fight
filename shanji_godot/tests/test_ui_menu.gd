@@ -1041,7 +1041,29 @@ func _check_grand_modes(menu: Node) -> void:
 		upgrade_enter.pressed.emit()
 	_eq("进入强化界面后仍是强化页", String(menu.get("_page_kind")), "rl_upgrade")
 	upgrade_page = menu.get("_page") as Control
+	_eq("强化详情以弹窗形式显示", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailModal", true, false) != null, true)
 	_eq("强化详情页有装备大牌", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailCard", true, false) != null, true)
+	_eq("强化详情有培养/替换页签", upgrade_page.find_child("RlUpgradeModeTrain", true, false) != null
+			and upgrade_page.find_child("RlUpgradeModeReplace", true, false) != null, true)
+	var replace_tab := upgrade_page.find_child("RlUpgradeModeReplace", true, false) as Button
+	if replace_tab != null:
+		replace_tab.pressed.emit()
+		upgrade_page = menu.get("_page") as Control
+		_eq("替换页签显示打开替换面板按钮", upgrade_page.find_child("RlUpgradeReplaceOpen", true, false) != null, true)
+		var train_tab := upgrade_page.find_child("RlUpgradeModeTrain", true, false) as Button
+		if train_tab != null:
+			train_tab.pressed.emit()
+		upgrade_page = menu.get("_page") as Control
+	var refine_tab := upgrade_page.find_child("RlUpgradeTrainRefine", true, false) as Button if upgrade_page != null else null
+	if refine_tab != null:
+		refine_tab.pressed.emit()
+		upgrade_page = menu.get("_page") as Control
+		_eq("洗练页签有锁定词条或洗练按钮", upgrade_page.find_child("RlUpgradeLock_0", true, false) == null
+				or upgrade_page.find_child("RlUpgradeRefineGo", true, false) != null, true)
+		var enh_tab := upgrade_page.find_child("RlUpgradeTrainEnhance", true, false) as Button
+		if enh_tab != null:
+			enh_tab.pressed.emit()
+		upgrade_page = menu.get("_page") as Control
 	var enh_btn := upgrade_page.find_child("UpgradeEnhance", true, false) as Button if upgrade_page != null else null
 	_eq("强化详情页有强化按钮", enh_btn != null, true)
 	var shards_before := int(rl_store.load_relic_shards())

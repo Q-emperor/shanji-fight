@@ -13,6 +13,7 @@ const DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 var base_path := DEFAULT_PATH
 var fallback_path := ""
 var _uid_counter := 0
+var rng := RandomNumberGenerator.new()
 
 
 func _fallback_path() -> String:
@@ -288,7 +289,30 @@ func load_break_progress() -> Dictionary:
 	return {"level": DATA.break_level_from_upgrades(load_break_upgrades()), "progress": 0}
 
 
-func _save_state(items: Array, shards: int, loadout, presets, break_upgrades = null) -> bool:
+## 破局者突破次数（内部用于等级上限与职业强化上限，界面不展示次数）。
+func load_break_breakthroughs() -> int:
+	var best := 0
+	for p in _search_paths():
+		var raw := _read_dict(String(p))
+		if raw.is_empty():
+			continue
+		if raw.has("break_breakthroughs"):
+			best = maxi(best, int(raw.get("break_breakthroughs", 0)))
+		else:
+			var lv := maxi(1, int(raw.get("break_level", 1)))
+			best = maxi(best, int((lv - 1) / DATA.BREAK_STEP_LEVELS))
+	return maxi(0, best)
+
+
+func load_refine_stones() -> int:
+	var best := 0
+	for p in _search_paths():
+		best = maxi(best, int(_read_dict(String(p)).get("refine_stones", 0)))
+	return maxi(0, best)
+
+
+func _save_state(items: Array, shards: int, loadout, presets, break_upgrades = null,
+		breakthroughs: int = -1, refine_stones: int = -1) -> bool:
 	var clean: Array = []
 	var valid_uids: Dictionary = {}
 	for it in items:
@@ -303,9 +327,17 @@ func _save_state(items: Array, shards: int, loadout, presets, break_upgrades = n
 		use_brk = DATA.clean_break_upgrades(break_upgrades)
 	else:
 		use_brk = load_break_upgrades()
+	var use_bt := breakthroughs
+	if use_bt < 0:
+		use_bt = load_break_breakthroughs()
+	use_bt = maxi(0, use_bt)
+	var use_stones := refine_stones
+	if use_stones < 0:
+		use_stones = load_refine_stones()
+	use_stones = maxi(0, use_stones)
 	var brk_level := DATA.break_level_from_upgrades(use_brk)
 	var payload := {
-		"version": 5,
+		"version": 6,
 		"items": clean,
 		"relic_shards": maxi(0, shards),
 		"loadout": _clean_loadout(loadout, valid_uids),
@@ -313,6 +345,8 @@ func _save_state(items: Array, shards: int, loadout, presets, break_upgrades = n
 		"break_upgrades": use_brk,
 		"break_level": brk_level,
 		"break_progress": 0,
+		"break_breakthroughs": use_bt,
+		"refine_stones": use_stones,
 	}
 	var text := JSON.stringify(payload, "  ")
 	for p in _search_paths():
@@ -349,7 +383,7 @@ func add_relic_shards(amount: int) -> int:
 
 
 ## 结算一局：带出的装备入仓，残片入账；破局者等级只能在“破局者”页用残片手动提升。
-func record_run_result(items: Array, shard_gain: int, _layers_cleared: int = 0) -> Dictionary:
+func record_run_result(items: Array, shard_gain: int, _layers_cleared: int = 0, refine_stones: int = -1) -> Dictionary:
 	var all := load_items()
 	for it in items:
 		if not (it is Dictionary) or (it as Dictionary).is_empty():
@@ -361,20 +395,30 @@ func record_run_result(items: Array, shard_gain: int, _layers_cleared: int = 0) 
 	var shards := load_relic_shards() + maxi(0, shard_gain)
 	var brk := load_break_progress()
 	var level := int(brk.get("level", 1))
-	var ok := _save_state(all, shards, load_loadout(), load_skill_presets(), load_break_upgrades())
+	var stones := refine_stones if refine_stones >= 0 else load_refine_stones()
+	var ok := _save_state(all, shards, load_loadout(), load_skill_presets(), load_break_upgrades(),
+		load_break_breakthroughs(), stones)
 	return {"ok": ok, "items": all, "shards": shards, "level": level, "progress": 0,
-		"before_level": level, "leveled_up": 0,
+		"before_level": level, "leveled_up": 0, "refine_stones": maxi(0, stones),
 		"break_upgrades": load_break_upgrades()}
 
 
 ## 消耗残片强化某个职业的一项破局者倍率；每升 1 级该属性倍率 +0.05。
 func upgrade_break_stat(class_id: String, stat: String) -> Dictionary:
 	var cur := load_break_upgrades()
-	if not cur.has(class_id) or not (cur[class_id] as Dictionary).has(stat):
-		return {"ok": false, "reason": "未知的强化项目", "class_id": class_id, "stat": stat,
-			"cost": 0, "shards": load_relic_shards(), "level": load_break_progress().get("level", 1)}
+	var bt := load_break_breakthroughs()
 	var level := DATA.break_level_from_upgrades(cur)
 	var shards := load_relic_shards()
+	if not cur.has(class_id) or not (cur[class_id] as Dictionary).has(stat):
+		return {"ok": false, "reason": "未知的强化项目", "class_id": class_id, "stat": stat,
+			"cost": 0, "shards": shards, "level": level}
+	if DATA.break_needs_breakthrough(cur, bt):
+		return {"ok": false, "reason": "破局者等级已达上限，需要先突破", "class_id": class_id, "stat": stat,
+			"cost": 0, "shards": shards, "level": level, "need_breakthrough": true}
+	var class_cap := DATA.break_class_stat_cap(bt)
+	if DATA.break_class_total_upgrades(cur, class_id) >= class_cap:
+		return {"ok": false, "reason": "该职业强化已达上限（需突破提升）", "class_id": class_id, "stat": stat,
+			"cost": 0, "shards": shards, "level": level, "class_cap": class_cap}
 	var cost := DATA.break_stat_cost(stat)
 	if shards < cost:
 		return {"ok": false, "reason": "残片不足（需要 %d，当前 %d）" % [cost, shards],
@@ -382,12 +426,97 @@ func upgrade_break_stat(class_id: String, stat: String) -> Dictionary:
 	var nxt: Dictionary = cur.duplicate(true)
 	nxt[class_id][stat] = int(nxt[class_id].get(stat, 0)) + 1
 	var left := shards - cost
-	if not _save_state(load_items(), left, load_loadout(), load_skill_presets(), nxt):
+	if not _save_state(load_items(), left, load_loadout(), load_skill_presets(), nxt, bt):
 		return {"ok": false, "reason": "存档写入失败", "cost": cost, "shards": shards, "level": level,
 			"class_id": class_id, "stat": stat}
 	return {"ok": true, "reason": "", "cost": cost, "shards": left,
 		"level": DATA.break_level_from_upgrades(nxt), "class_id": class_id, "stat": stat,
 		"value": int(nxt[class_id].get(stat, 0)), "break_upgrades": nxt}
+
+
+## 突破：破局者总等级达到当前 10 级上限时，消耗残片突破一次。
+func breakthrough_break() -> Dictionary:
+	var cur := load_break_upgrades()
+	var bt := load_break_breakthroughs()
+	var level := DATA.break_level_from_upgrades(cur)
+	var max_level := DATA.break_max_level_for(bt)
+	var shards := load_relic_shards()
+	if level < max_level:
+		return {"ok": false, "reason": "等级尚未达到突破要求（%d / %d）" % [level, max_level],
+			"shards": shards, "level": level, "max_level": max_level}
+	var cost := DATA.breakthrough_cost(bt)
+	if shards < cost:
+		return {"ok": false, "reason": "残片不足（需要 %d，当前 %d）" % [cost, shards],
+			"shards": shards, "level": level, "max_level": max_level, "cost": cost}
+	var next_bt := bt + 1
+	if not _save_state(load_items(), shards - cost, load_loadout(), load_skill_presets(), cur, next_bt):
+		return {"ok": false, "reason": "存档写入失败", "shards": shards, "level": level, "max_level": max_level}
+	return {"ok": true, "reason": "", "cost": cost, "shards": shards - cost, "level": level,
+		"max_level": DATA.break_max_level_for(next_bt), "breakthroughs": next_bt}
+
+
+func set_refine_stones(amount: int) -> bool:
+	var v := maxi(0, amount)
+	return _save_state(load_items(), load_relic_shards(), load_loadout(), load_skill_presets(),
+		null, -1, v)
+
+
+func add_refine_stones(amount: int) -> int:
+	var total := load_refine_stones() + maxi(0, amount)
+	set_refine_stones(total)
+	return total
+
+
+## 仓库装备洗练：生成预览时立即扣除洗练石，确认保留新/旧词条时不再重复扣。
+func preview_refine_item(uid: String, locked_indices: Array = []) -> Dictionary:
+	var all := load_items()
+	var item: Dictionary = {}
+	for it in all:
+		if String((it as Dictionary).get("uid", "")) == uid:
+			item = it
+			break
+	if item.is_empty():
+		return {"ok": false, "reason": "仓库里找不到这件装备"}
+	var locks := DATA.clean_refine_locks(locked_indices, (item.get("subs", []) as Array).size())
+	var cost := DATA.refine_stone_cost(int(item.get("rarity", 0)), locks.size())
+	var stones := load_refine_stones()
+	if stones < cost:
+		return {"ok": false, "reason": "洗练石不足（需要 %d，当前 %d）" % [cost, stones],
+			"cost": cost, "stones": stones, "item": item.duplicate(true)}
+	var preview: Dictionary = DATA.reroll_subs(item, rng, locks)
+	var left := stones - cost
+	if not _save_state(all, load_relic_shards(), load_loadout(), load_skill_presets(), null, -1, left):
+		return {"ok": false, "reason": "存档写入失败", "cost": cost, "stones": stones, "item": item.duplicate(true)}
+	return {"ok": true, "reason": "", "cost": cost, "stones": left, "locks": locks,
+		"old": item.duplicate(true), "new": preview, "item": item.duplicate(true)}
+
+
+func apply_refine_item(uid: String, new_subs: Array, cost: int) -> Dictionary:
+	var all := load_items()
+	var target := -1
+	for i in all.size():
+		if String((all[i] as Dictionary).get("uid", "")) == uid:
+			target = i
+			break
+	if target < 0:
+		return {"ok": false, "reason": "仓库里找不到这件装备"}
+	var stones := load_refine_stones()
+	var use_cost := maxi(0, cost)
+	if stones < use_cost:
+		return {"ok": false, "reason": "洗练石不足（需要 %d，当前 %d）" % [use_cost, stones],
+			"cost": use_cost, "shards": load_relic_shards(), "stones": stones}
+	var updated: Dictionary = (all[target] as Dictionary).duplicate(true)
+	var cleaned: Array = []
+	for s in new_subs:
+		if s is Dictionary:
+			cleaned.append((s as Dictionary).duplicate(true))
+	updated["subs"] = cleaned
+	all[target] = updated
+	var left := stones - use_cost
+	if not _save_state(all, load_relic_shards(), load_loadout(), load_skill_presets(), null, -1, left):
+		return {"ok": false, "reason": "存档写入失败", "cost": use_cost, "stones": stones}
+	return {"ok": true, "reason": "", "item": updated.duplicate(true), "cost": use_cost,
+		"stones": left, "shards": load_relic_shards()}
 
 
 ## 强化一件仓库装备：消耗残卷碎片提升一级；返回 {ok, reason, item, cost, shards}。

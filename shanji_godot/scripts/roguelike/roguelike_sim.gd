@@ -3,7 +3,8 @@ class_name RoguelikeSim
 
 ## 肉鸽塔防：纯逻辑模拟，界面只负责画和点。
 ## 状态：select（选英雄）/ playing / reward（三选一：2 件装备 + 1 枚古遗物，只选一个）/ leave_choice（离开或继续）/
-##       victory（通关并带出）/ extracted（主动离开并带出）/ defeat（阵亡，本局装备全丢）。
+##       victory（兼容旧流程）/ extracted（主动离开并带出）/ defeat（阵亡，本局装备全丢）。
+## 每 WAVES_PER_ROUND 波为一轮；每轮结束才可选择离开或继续，其余波清完后只进入中场休息。
 
 const D := preload("res://scripts/roguelike/roguelike_data.gd")
 
@@ -14,7 +15,8 @@ var hero_class: Dictionary = {}
 var wave := 0
 var pieces: Array = []
 var piece_tokens := 0
-var free_refines := 0
+var refine_stones := 0
+var breakthroughs := 0
 var reward_chosen := false
 var reward_choices: Array = []
 var last_reward_choice: Dictionary = {}
@@ -29,7 +31,7 @@ var run_shards_total := 0
 var run_wave_shards := 0
 var rest_time := 0.0
 var last_run_result: Dictionary = {}
-## 洗练预览：{source, key, old, new}；洗练先扣免费次数，再由玩家选择保留新词条或原词条。
+## 洗练预览：{source, key, old, new, cost, locks}；洗练先扣洗练石，再由玩家选择保留新词条或原词条。
 var refine_preview: Dictionary = {}
 var equipment: Dictionary = {}
 var backpack: Array = []
@@ -87,7 +89,7 @@ func _reset_run_state() -> void:
 	for i in pieces.size():
 		pieces[i] = ""
 	piece_tokens = 0
-	free_refines = 0
+	refine_stones = 0
 	reward_chosen = false
 	reward_choices = []
 	last_reward_choice = {}
@@ -133,7 +135,7 @@ func _reset_run_state() -> void:
 	_hero_dot_accum = 0.0
 
 
-func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Dictionary = {}, brk_level: int = 1, brk_progress: int = 0, brk_upgrades = null) -> void:
+func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Dictionary = {}, brk_level: int = 1, brk_progress: int = 0, brk_upgrades = null, stones: int = 0, bt: int = 0) -> void:
 	_reset_run_state()
 	hero_class = D.class_by_id(cid).duplicate(true)
 	class_id = String(hero_class.get("id", "triangle"))
@@ -143,7 +145,8 @@ func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Di
 	else:
 		break_upgrades = D.empty_break_upgrades()
 		break_level = maxi(1, brk_level)
-	break_progress = clampi(brk_progress, 0, 4)
+	break_progress = clampi(brk_progress, 0, 9)
+	breakthroughs = maxi(0, bt)
 	var chosen_skills: Array = D.default_skills_for(class_id)
 	var chosen_passives: Array = D.default_passives_for(class_id)
 	if not skill_preset.is_empty():
@@ -189,7 +192,7 @@ func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Di
 	state = "playing"
 	wave = 1
 	piece_tokens = D.START_PIECE_TOKENS
-	free_refines = 0
+	refine_stones = maxi(0, stones)
 	attack_cd = 0.0
 	skill_cd = 0.0
 	var st := stats()
@@ -455,9 +458,17 @@ func unequip_slot(slot: String) -> bool:
 
 
 ## 洗练：只随机子词条；source = "equip"（key 为槽位）或 "backpack"（key 为编号）。
-## 洗练预览：扣 1 次免费洗练，生成新子词条但暂不替换，等待玩家确认保留哪一份。
-func preview_refine(source: String, key) -> bool:
-	if not _can_manage_items() or free_refines <= 0 or not refine_preview.is_empty():
+## 洗练预览：按品质与锁定数量扣除洗练石，生成新子词条但暂不替换，等待玩家确认保留哪一份。
+func refine_stone_cost_for(item: Dictionary, locked_indices: Array) -> int:
+	return D.refine_stone_cost(int(item.get("rarity", 0)), locked_indices.size())
+
+
+func _clean_lock_indices(locked_indices: Array, subs_count: int) -> Array:
+	return D.clean_refine_locks(locked_indices, subs_count)
+
+
+func preview_refine(source: String, key, locked_indices: Array = []) -> bool:
+	if not _can_manage_items() or not refine_preview.is_empty():
 		return false
 	var item: Dictionary = {}
 	if source == "equip":
@@ -474,11 +485,18 @@ func preview_refine(source: String, key) -> bool:
 		return false
 	if item.is_empty():
 		return false
+	var subs: Array = item.get("subs", [])
+	var locks := _clean_lock_indices(locked_indices, subs.size())
+	var cost := refine_stone_cost_for(item, locks)
+	if refine_stones < cost:
+		return false
 	var old_item: Dictionary = item.duplicate(true)
-	var new_item: Dictionary = D.reroll_subs(item, rng)
-	free_refines -= 1
-	refine_preview = {"source": source, "key": key, "old": old_item, "new": new_item}
-	_emit({"type": "refine_preview", "slot": String(old_item.get("slot", "")), "name": String(old_item.get("name", ""))})
+	var new_item: Dictionary = D.reroll_subs(item, rng, locks)
+	refine_stones -= cost
+	refine_preview = {"source": source, "key": key, "old": old_item, "new": new_item,
+		"cost": cost, "locks": locks.duplicate()}
+	_emit({"type": "refine_preview", "slot": String(old_item.get("slot", "")),
+		"name": String(old_item.get("name", "")), "cost": cost})
 	return true
 
 
@@ -512,10 +530,8 @@ func confirm_refine(keep_new: bool) -> bool:
 
 
 ## 洗练：只随机子词条；source = "equip"（key 为槽位）或 "backpack"（key 为编号）。直接应用版（保留兼容）。
-func refine_item(source: String, key) -> bool:
+func refine_item(source: String, key, locked_indices: Array = []) -> bool:
 	if not _can_manage_items():
-		return false
-	if free_refines <= 0:
 		return false
 	var item: Dictionary = {}
 	var old_max := float(stats().get("max_hp", 100.0))
@@ -526,22 +542,30 @@ func refine_item(source: String, key) -> bool:
 		item = equipment.get(slot, {})
 		if item.is_empty():
 			return false
-		var refined := D.reroll_subs(item, rng)
+		var locks := _clean_lock_indices(locked_indices, (item.get("subs", []) as Array).size())
+		var cost := refine_stone_cost_for(item, locks)
+		if refine_stones < cost:
+			return false
+		var refined := D.reroll_subs(item, rng, locks)
 		equipment[slot] = refined
-		free_refines -= 1
+		refine_stones -= cost
 		_sync_hp(old_max)
-		_emit({"type": "refine", "slot": slot, "name": String(refined.get("name", ""))})
+		_emit({"type": "refine", "slot": slot, "name": String(refined.get("name", "")), "cost": cost})
 		return true
 	if source == "backpack":
 		var idx := int(key)
 		if idx < 0 or idx >= backpack.size():
 			return false
 		item = backpack[idx]
-		var refined2 := D.reroll_subs(item, rng)
+		var locks2 := _clean_lock_indices(locked_indices, (item.get("subs", []) as Array).size())
+		var cost2 := refine_stone_cost_for(item, locks2)
+		if refine_stones < cost2:
+			return false
+		var refined2 := D.reroll_subs(item, rng, locks2)
 		backpack[idx] = refined2
-		free_refines -= 1
+		refine_stones -= cost2
 		_sync_hp(old_max)
-		_emit({"type": "refine", "slot": String(refined2.get("slot", "")), "name": String(refined2.get("name", ""))})
+		_emit({"type": "refine", "slot": String(refined2.get("slot", "")), "name": String(refined2.get("name", "")), "cost": cost2})
 		return true
 	return false
 
@@ -590,8 +614,13 @@ func choose_reward(index: int) -> bool:
 	else:
 		return false
 	reward_chosen = true
-	state = "leave_choice"
-	_emit({"type": "leave_choice"})
+	if wave % D.WAVES_PER_ROUND == 0:
+		state = "leave_choice"
+		_emit({"type": "leave_choice"})
+	else:
+		state = "rest"
+		rest_time = D.REST_DURATION
+		_emit({"type": "rest", "seconds": rest_time})
 	return true
 
 
@@ -669,14 +698,16 @@ func _finish_run(kind: String) -> void:
 		extracted_items = items
 		state = "victory"
 		last_run_result = {"kind": "victory", "layers": run_layers_cleared, "shards": run_shards_total,
-			"base_shards": run_shard_base, "break_level": break_level, "break_upgrades": break_upgrades.duplicate(true)}
+			"base_shards": run_shard_base, "break_level": break_level, "refine_stones": refine_stones,
+			"break_upgrades": break_upgrades.duplicate(true)}
 		_emit({"type": "victory", "items": extracted_items.duplicate(true), "count": extracted_items.size(),
 			"shards": run_shards_total, "base_shards": run_shard_base, "layers": run_layers_cleared})
 	else:
 		extracted_items = items
 		state = "extracted"
 		last_run_result = {"kind": "extracted", "layers": run_layers_cleared, "shards": run_shards_total,
-			"base_shards": run_shard_base, "break_level": break_level, "break_upgrades": break_upgrades.duplicate(true)}
+			"base_shards": run_shard_base, "break_level": break_level, "refine_stones": refine_stones,
+			"break_upgrades": break_upgrades.duplicate(true)}
 		_emit({"type": "extracted", "items": extracted_items.duplicate(true), "count": extracted_items.size(),
 			"shards": run_shards_total, "base_shards": run_shard_base, "layers": run_layers_cleared})
 
@@ -756,7 +787,7 @@ func tick(dt: float) -> void:
 	if _wave_spawned < _wave_total:
 		_spawn_timer -= dt
 		if _spawn_timer <= 0.0:
-			var is_boss := wave >= D.MAX_WAVE and _wave_spawned >= _wave_total - 1
+			var is_boss := wave % D.WAVES_PER_ROUND == 0 and _wave_spawned >= _wave_total - 1
 			_spawn_enemy(is_boss)
 			_wave_spawned += 1
 			_spawn_timer = 0.72
@@ -916,23 +947,21 @@ func tick(dt: float) -> void:
 		return
 	_cleanup_dead()
 
-	# 清完一波：普通波从「2 件装备 + 1 枚古遗物」里三选一，只能选一个；选完后继续/离开；最后一波通关并带出装备。
+	# 清完一波：三选一；每轮（5 波）结束才在选完后进入离开/继续选择，其余波自动进入中场休息。
 	if _wave_spawned >= _wave_total and enemies.is_empty():
 		run_layers_cleared += 1
 		var shard_gain := D.wave_shard_reward(run_layers_cleared)
 		if shard_gain > 0:
 			run_wave_shards += shard_gain
 			_emit({"type": "shards", "amount": shard_gain, "total": run_wave_shards})
+		refine_stones += D.REFINE_STONES_PER_WAVE
+		_emit({"type": "refine_stones", "amount": D.REFINE_STONES_PER_WAVE, "total": refine_stones})
 		_emit({"type": "wave_clear", "wave": wave, "layers": run_layers_cleared})
-		if wave >= D.MAX_WAVE:
-			_finish_run("victory")
-		else:
-			state = "reward"
-			reward_chosen = false
-			piece_tokens += 1
-			free_refines += D.FREE_REFINES_PER_WAVE
-			reward_choices = _roll_reward_choices()
-			_emit({"type": "reward"})
+		state = "reward"
+		reward_chosen = false
+		piece_tokens += 1
+		reward_choices = _roll_reward_choices()
+		_emit({"type": "reward"})
 		return
 
 
@@ -1204,7 +1233,7 @@ func _defeat() -> void:
 	if state != "playing":
 		return
 	lost_items = _clear_run_items()
-	last_run_result = {"kind": "defeat", "layers": run_layers_cleared, "shards": 0}
+	last_run_result = {"kind": "defeat", "layers": run_layers_cleared, "shards": 0, "refine_stones": refine_stones}
 	state = "defeat"
 	_emit({"type": "defeat", "lost": lost_items.duplicate(true), "count": lost_items.size()})
 
@@ -1283,6 +1312,10 @@ func _emit(ev: Dictionary) -> void:
 			line = "第 %d 层开始，敌人 ×%d" % [int(ev.get("wave", 1)), int(ev.get("total", 0))]
 		"wave_clear":
 			line = "第 %d 层清理完成" % int(ev.get("wave", 1))
+		"refine_stones":
+			line = "洗练石 +%d（共 %d）" % [int(ev.get("amount", 0)), int(ev.get("total", 0))]
+		"shards":
+			line = "残片 +%d（本局 %d）" % [int(ev.get("amount", 0)), int(ev.get("total", 0))]
 		"skill":
 			line = "施放【%s】" % String(ev.get("name", ""))
 		"skill_hit":

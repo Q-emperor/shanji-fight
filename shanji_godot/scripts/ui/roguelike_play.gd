@@ -33,7 +33,9 @@ var _flashes: Array = []
 var _last_state := ""
 var _last_wave := -1
 var _last_class := ""
-var _last_free_refines := -1
+var _last_refine_stones := -1
+var _stored_refine_stones := 0
+var _break_bt := 0
 var _class_overlay: Control
 var _reward_overlay: Control
 var _leave_overlay: Control
@@ -44,6 +46,17 @@ var _refine_overlay: Control
 var _refine_title: Label
 var _refine_old_box: VBoxContainer
 var _refine_new_box: VBoxContainer
+var _refine_sub_lbl: Label
+var _refine_setup_overlay: Control
+var _refine_setup_title: Label
+var _refine_setup_info: Label
+var _refine_setup_locks_box: VBoxContainer
+var _refine_setup_cost_lbl: Label
+var _refine_setup_start_btn: Button
+var _refine_setup_source := ""
+var _refine_setup_key = ""
+var _refine_locks: Array = []
+var _refine_lock_btns: Dictionary = {}
 var _warehouse_overlay: Control
 var _plan_overlay: Control
 var _rest_overlay: Control
@@ -114,6 +127,8 @@ func _ready() -> void:
 	_break_level = int(brk.get("level", 1))
 	_break_progress = int(brk.get("progress", 0))
 	_break_upgrades = store.load_break_upgrades()
+	_break_bt = store.load_break_breakthroughs()
+	_stored_refine_stones = store.load_refine_stones()
 	_build_controls()
 	_layout_controls()
 	_refresh_warehouse()
@@ -160,6 +175,7 @@ func _build_controls() -> void:
 	_build_piece_overlay()
 	_build_bag_overlay()
 	_build_refine_overlay()
+	_build_refine_setup_overlay()
 	_build_warehouse_overlay()
 
 
@@ -210,7 +226,7 @@ func _build_class_overlay() -> void:
 		btn.pressed.connect(_on_class_pressed.bind(i))
 		class_row.add_child(btn)
 		_class_buttons.append(btn)
-	class_col.add_child(GameTheme.label("棋子：小兵 = 全局伤害 +15%；马 = 全局技能急速 +15%（均可叠加）。每清一波 +1 棋子、+1 免费洗练。",
+	class_col.add_child(GameTheme.label("棋子：小兵 = 全局伤害 +15%；马 = 全局技能急速 +15%（均可叠加）。每清一波 +1 棋子、+1 洗练石。",
 			12, DIM))
 	add_child(_class_overlay)
 
@@ -609,7 +625,7 @@ func _build_bag_overlay() -> void:
 	_bag_backpack_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bag_backpack_list.add_theme_constant_override("separation", 6)
 	bag_scroll.add_child(_bag_backpack_list)
-	var foot := GameTheme.label("洗练只随机子词条（主词条与副词条不变）。武器/副武器限本职业，其余装备通用。", 12, DIM)
+	var foot := GameTheme.label("洗练只随机子词条（主词条与副词条不变），洗练石按品质与锁定词条数消耗；武器/副武器限本职业，其余装备通用。", 12, DIM)
 	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(foot)
 	add_child(_bag_overlay)
@@ -641,10 +657,10 @@ func _build_refine_overlay() -> void:
 	_refine_title = GameTheme.label("洗练结果", 24, GOLD)
 	_refine_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_refine_title)
-	var sub := GameTheme.label("主词条与副词条保持不变，仅子词条重新随机。本次已消耗 1 次免费洗练，请选择保留哪一份：", 13, DIM)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(sub)
+	_refine_sub_lbl = GameTheme.label("主词条与副词条保持不变，仅子词条重新随机。", 13, DIM)
+	_refine_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_refine_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_refine_sub_lbl)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	col.add_child(row)
@@ -692,6 +708,164 @@ func _build_refine_overlay() -> void:
 	_refine_overlay.visible = false
 
 
+func _build_refine_setup_overlay() -> void:
+	_refine_setup_overlay = Control.new()
+	_refine_setup_overlay.name = "RefineSetupOverlay"
+	_refine_setup_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_refine_setup_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.012, 0.022, 0.036, 0.84)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_refine_setup_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_refine_setup_overlay.add_child(center)
+	var panel := GameTheme.make_panel(PANEL_BG, 8)
+	panel.custom_minimum_size = Vector2(640, 0)
+	panel.add_theme_constant_override("margin_left", 22)
+	panel.add_theme_constant_override("margin_right", 22)
+	panel.add_theme_constant_override("margin_top", 18)
+	panel.add_theme_constant_override("margin_bottom", 18)
+	center.add_child(panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	panel.add_child(col)
+	_refine_setup_title = GameTheme.label("洗练 · 选择锁定词条", 22, GOLD)
+	_refine_setup_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_refine_setup_title)
+	_refine_setup_info = GameTheme.label("", 13, TEXT)
+	_refine_setup_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_refine_setup_info)
+	var hint := GameTheme.label("勾选要锁定的子词条（最多 4 条且至少保留 1 条随机）；锁定越多消耗洗练石越多，主词条与副词条保持不变。", 12, DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(hint)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 220)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	_refine_setup_locks_box = VBoxContainer.new()
+	_refine_setup_locks_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_refine_setup_locks_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(_refine_setup_locks_box)
+	_refine_setup_cost_lbl = GameTheme.label("", 14, GOLD)
+	_refine_setup_cost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_refine_setup_cost_lbl)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 12)
+	col.add_child(actions)
+	var cancel := GameTheme.make_button("取消", Color("#4a3a4f"), 14, 14)
+	cancel.name = "RefineSetupCancel"
+	cancel.pressed.connect(_on_refine_setup_cancel)
+	actions.add_child(cancel)
+	_refine_setup_start_btn = GameTheme.make_button("开始洗练", Color("#3f6b52"), 14, 16)
+	_refine_setup_start_btn.name = "RefineSetupStart"
+	_refine_setup_start_btn.pressed.connect(_on_refine_setup_confirm)
+	actions.add_child(_refine_setup_start_btn)
+	add_child(_refine_setup_overlay)
+	_refine_setup_overlay.visible = false
+
+
+func _open_refine_setup(source: String, key, item: Dictionary) -> void:
+	if item.is_empty():
+		return
+	_refine_setup_source = source
+	_refine_setup_key = key
+	_refine_locks = []
+	_refine_lock_btns.clear()
+	_clear_list(_refine_setup_locks_box)
+	var rar_col := Color(String(item.get("color", "e8eef5")))
+	_refine_setup_title.text = "洗练 · [%s] %s" % [String(item.get("rarity_name", "白")), String(item.get("name", "装备"))]
+	_refine_setup_title.add_theme_color_override("font_color", rar_col.lightened(0.15))
+	var subs: Array = item.get("subs", [])
+	var lines: Array = []
+	for e in D.affix_entries(item):
+		lines.append(String(e.get("label", "")) + " " + String(e.get("text", "")))
+	_refine_setup_info.text = "主词条与副词条固定不变：\n" + " ｜ ".join(lines)
+	if subs.is_empty():
+		_refine_setup_locks_box.add_child(GameTheme.label("这件装备没有子词条，无法洗练。", 13, DIM))
+	else:
+		var max_locks := mini(D.REFINE_MAX_LOCKS, maxi(0, subs.size() - 1))
+		for i in subs.size():
+			var sub: Dictionary = subs[i]
+			var cb := CheckBox.new()
+			cb.name = "RefineLock_%d" % i
+			cb.text = "锁定子词条 %d｜%s" % [i + 1, D.stat_value_text(String(sub.get("stat", "")), float(sub.get("value", 0.0)))]
+			cb.add_theme_font_size_override("font_size", 14)
+			cb.add_theme_color_override("font_color", Color(0.88, 0.93, 0.97))
+			cb.add_theme_color_override("font_color_hover", GOLD)
+			if max_locks <= 0:
+				cb.disabled = true
+				cb.tooltip_text = "至少保留 1 条子词条随机，不能再锁定"
+			cb.toggled.connect(_on_refine_lock_toggled.bind(i))
+			_refine_setup_locks_box.add_child(cb)
+			_refine_lock_btns[i] = cb
+	_refresh_refine_setup()
+	_refine_setup_overlay.visible = true
+	_refine_setup_overlay.move_to_front()
+
+
+func _refresh_refine_setup() -> void:
+	if _refine_setup_start_btn == null:
+		return
+	var item := _find_refine_item(_refine_setup_source, _refine_setup_key)
+	if item.is_empty():
+		_refine_setup_start_btn.disabled = true
+		_refine_setup_cost_lbl.text = "找不到这件装备"
+		return
+	var subs: Array = item.get("subs", [])
+	var max_locks := mini(D.REFINE_MAX_LOCKS, maxi(0, subs.size() - 1))
+	for i in _refine_lock_btns.keys():
+		var cb: CheckBox = _refine_lock_btns[i]
+		var locked := _refine_locks.has(i)
+		cb.set_pressed_no_signal(locked)
+		cb.disabled = (subs.size() <= 1) or ((not locked) and _refine_locks.size() >= max_locks)
+	var cost := int(D.refine_stone_cost(int(item.get("rarity", 0)), _refine_locks.size()))
+	var stones := int(sim.refine_stones)
+	var enough := stones >= cost and subs.size() >= 1
+	_refine_setup_cost_lbl.text = "本次洗练消耗 %d 洗练石（当前拥有 %d）｜已锁定 %d / %d 条" % [cost, stones, _refine_locks.size(), max_locks]
+	_refine_setup_cost_lbl.add_theme_color_override("font_color", GOLD if enough else RED)
+	_refine_setup_start_btn.disabled = not enough
+	_refine_setup_start_btn.text = "开始洗练（%d 洗练石）" % cost if enough else "洗练石不足（需要 %d）" % cost
+
+
+func _on_refine_lock_toggled(pressed: bool, index: int) -> void:
+	if pressed:
+		if not _refine_locks.has(index):
+			_refine_locks.append(index)
+	elif _refine_locks.has(index):
+		_refine_locks.erase(index)
+	_refresh_refine_setup()
+
+
+func _on_refine_setup_cancel() -> void:
+	if _refine_setup_overlay != null:
+		_refine_setup_overlay.visible = false
+	_refine_locks = []
+
+
+func _on_refine_setup_confirm() -> void:
+	if _refine_setup_overlay == null or not _refine_setup_overlay.visible:
+		return
+	var locks := _refine_locks.duplicate()
+	if sim.preview_refine(_refine_setup_source, _refine_setup_key, locks):
+		_refine_setup_overlay.visible = false
+		_refine_locks = []
+		_show_refine_overlay()
+	else:
+		_refresh_refine_setup()
+
+
+func _find_refine_item(source: String, key) -> Dictionary:
+	if source == "equip":
+		return sim.equipment.get(String(key), {})
+	if source == "backpack":
+		var idx := int(key)
+		if idx >= 0 and idx < sim.backpack.size() and sim.backpack[idx] is Dictionary:
+			return sim.backpack[idx]
+	return {}
+
+
 func _fill_refine_subs(box: VBoxContainer, item: Dictionary, color: Color) -> void:
 	_clear_list(box)
 	var subs: Array = item.get("subs", [])
@@ -717,6 +891,8 @@ func _show_refine_overlay() -> void:
 	_refine_title.text = "洗练结果 · [%s] %s" % [String(new_item.get("rarity_name", "白")), String(new_item.get("name", "装备"))]
 	_fill_refine_subs(_refine_old_box, old_item, Color("#aeb9c6"))
 	_fill_refine_subs(_refine_new_box, new_item, Color("#f0e2b4"))
+	if _refine_sub_lbl != null:
+		_refine_sub_lbl.text = "主词条与副词条保持不变，仅子词条重新随机。本次已消耗 %d 洗练石（剩余 %d），请选择保留哪一份：" % [int(sim.refine_preview.get("cost", 0)), int(sim.refine_stones)]
 	_refine_overlay.visible = true
 	_refine_overlay.move_to_front()
 
@@ -778,7 +954,7 @@ func _build_warehouse_overlay() -> void:
 
 
 func _layout_controls() -> void:
-	for overlay in [_class_overlay, _reward_overlay, _plan_overlay, _leave_overlay, _rest_overlay, _result_overlay, _piece_overlay, _bag_overlay, _warehouse_overlay]:
+	for overlay in [_class_overlay, _reward_overlay, _plan_overlay, _leave_overlay, _rest_overlay, _result_overlay, _piece_overlay, _bag_overlay, _refine_overlay, _refine_setup_overlay, _warehouse_overlay]:
 		if overlay != null:
 			(overlay as Control).set_anchors_preset(Control.PRESET_FULL_RECT)
 	var sx := size.x - SIDE_W
@@ -839,8 +1015,10 @@ func _start_class(cid: String) -> void:
 	_break_level = int(brk.get("level", 1))
 	_break_progress = int(brk.get("progress", 0))
 	_break_upgrades = store.load_break_upgrades()
+	_break_bt = store.load_break_breakthroughs()
 	_stored_shards = store.load_relic_shards()
-	sim.start_run(cid, initial, preset, _break_level, _break_progress, _break_upgrades)
+	_stored_refine_stones = store.load_refine_stones()
+	sim.start_run(cid, initial, preset, _break_level, _break_progress, _break_upgrades, _stored_refine_stones, _break_bt)
 	_log_scroll = 0
 	_saved_result_state = ""
 	_warehouse_items = store.load_items()
@@ -851,13 +1029,13 @@ func _start_class(cid: String) -> void:
 	_last_state = ""
 	_last_wave = -1
 	_last_class = ""
-	_last_free_refines = -1
+	_last_refine_stones = int(sim.refine_stones)
 	_sync_controls()
 	queue_redraw()
 
 
 func _close_all_overlays() -> void:
-	for overlay in [_reward_overlay, _plan_overlay, _leave_overlay, _rest_overlay, _result_overlay, _piece_overlay, _bag_overlay, _refine_overlay, _warehouse_overlay]:
+	for overlay in [_reward_overlay, _plan_overlay, _leave_overlay, _rest_overlay, _result_overlay, _piece_overlay, _bag_overlay, _refine_overlay, _refine_setup_overlay, _warehouse_overlay]:
 		if overlay != null:
 			(overlay as Control).visible = false
 	_chooser_slot = -1
@@ -1073,9 +1251,6 @@ func _process(delta: float) -> void:
 	for pf in _projectiles:
 		pf["age"] = float(pf.get("age", 0.0)) + delta
 	_projectiles = _projectiles.filter(func(f): return float(f.get("age", 0.0)) < float(f.get("life", 0.22)))
-	if _bag_overlay != null and _bag_overlay.visible:
-		if int(sim.free_refines) != _last_free_refines or String(sim.state) != _last_state:
-			pass
 	_sync_controls()
 	queue_redraw()
 
@@ -1180,7 +1355,9 @@ func _drain_events() -> void:
 			"rest":
 				_add_floater(Vector2(D.HERO_X, D.HERO_Y - 60), "中场休息", CYAN, 14)
 			"rest_done":
-				_add_floater(Vector2(D.HERO_X, D.HERO_Y - 60), "继续挑战", GOLD, 14)
+				_add_floater(Vector2(D.HERO_X, D.HERO_Y - 60.0), "继续挑战", GOLD, 14)
+			"refine_stones":
+				_add_floater(Vector2(D.HERO_X, D.HERO_Y - 78.0), "+%d 洗练石" % int(ev.get("amount", 0)), CYAN, 13)
 
 
 func _add_floater(world_pos: Vector2, text: String, color: Color, font_size: int) -> void:
@@ -1215,9 +1392,6 @@ func _sync_state_ui() -> void:
 			_rebuild_bag()
 		if _refine_overlay != null and _refine_overlay.visible and sim.refine_preview.is_empty():
 			_refine_overlay.visible = false
-		var fr := int(sim.free_refines)
-		if fr != _last_free_refines:
-			_last_free_refines = fr
 	if st == "rest" and _rest_overlay != null and _rest_overlay.visible and _rest_timer_lbl != null:
 		_rest_timer_lbl.text = "倒计时 %.1f 秒" % float(sim.rest_time)
 
@@ -1239,7 +1413,7 @@ func _show_reward_overlay() -> void:
 	for c in _reward_list.get_children():
 		_reward_list.remove_child(c)
 		c.queue_free()
-	_reward_title.text = "第 %d 层清空！三选一（棋子 +1 · 洗练 +1）" % int(sim.wave)
+	_reward_title.text = "第 %d 层清空！三选一（棋子 +1 · 洗练石 +1）" % int(sim.wave)
 	var foot := _reward_list.get_parent().get_child(_reward_list.get_parent().get_child_count() - 1) as Label
 	if foot != null:
 		foot.text = "三选一只能拿一个：装备进背包（对应槽位为空自动装备），古遗物本局生效（重复获得转残片）。"
@@ -1368,9 +1542,9 @@ func _show_leave_overlay() -> void:
 	if _reward_overlay != null:
 		_reward_overlay.visible = false
 	var count: int = sim._run_items().size()
-	_leave_title.text = "第 %d 层清空！继续还是离开？" % int(sim.wave)
-	_leave_info.text = "当前本局共有 %d 件装备（已装备 + 背包），残片累计 %d。\n继续：先进入中场休息，休息结束后进入第 %d 层；离开：带出全部装备与已累积的残片，并入仓库。" % [
-		count, int(sim.run_shards_total), int(sim.wave) + 1]
+	_leave_title.text = "第 %d 轮结束！继续还是离开？" % maxi(1, int(ceil(float(sim.wave) / float(D.WAVES_PER_ROUND))))
+	_leave_info.text = "当前本局共有 %d 件装备（已装备 + 背包），残片累计 %d，洗练石剩余 %d。\n继续：先进入中场休息，休息结束后进入第 %d 层；离开：带出全部装备、残片与剩余洗练石，并入仓库。" % [
+		count, int(sim.run_shards_total), int(sim.refine_stones), int(sim.wave) + 1]
 	_leave_overlay.visible = true
 	_leave_overlay.move_to_front()
 
@@ -1381,9 +1555,10 @@ func _show_result_overlay() -> void:
 	var left := st == "extracted"
 	if (win or left) and _saved_result_state != st:
 		_saved_result_state = st
-		var res: Dictionary = store.record_run_result(sim.extracted_items, int(sim.run_shards_total), int(sim.run_layers_cleared))
+		var res: Dictionary = store.record_run_result(sim.extracted_items, int(sim.run_shards_total), int(sim.run_layers_cleared), int(sim.refine_stones))
 		_warehouse_items = store.load_items()
 		_stored_shards = int(res.get("shards", _stored_shards))
+		_stored_refine_stones = int(res.get("refine_stones", _stored_refine_stones))
 		_break_level = int(res.get("level", _break_level))
 		_break_progress = 0
 		_break_upgrades = store.load_break_upgrades()
@@ -1392,22 +1567,22 @@ func _show_result_overlay() -> void:
 	if win:
 		_result_title.text = "残卷通关"
 		_result_title.add_theme_color_override("font_color", GOLD)
-		_result_info.text = "打通 %d 层 · 击破 %d · 造成伤害 %d\n带出装备 %d 件，获得残片 %d（波次 %d + 重复遗物 %d）\n%s，已存入仓库。" % [
+		_result_info.text = "打通 %d 层 · 击破 %d · 造成伤害 %d\n带出装备 %d 件，获得残片 %d（波次 %d + 重复遗物 %d），剩余洗练石 %d\n%s，已存入仓库。" % [
 			int(sim.run_layers_cleared), int(sim.total_kills), int(round(sim.total_damage)),
 			int(sim.extracted_items.size()), int(sim.run_shards_total), int(sim.run_shard_base),
-			int(sim.relic_shards), brk_txt]
+			int(sim.relic_shards), int(sim.refine_stones), brk_txt]
 	elif left:
 		_result_title.text = "已离开残卷"
 		_result_title.add_theme_color_override("font_color", CYAN)
-		_result_info.text = "打通 %d 层 · 击破 %d · 造成伤害 %d\n带出装备 %d 件，获得残片 %d（波次 %d + 重复遗物 %d）\n%s，已存入仓库。" % [
+		_result_info.text = "打通 %d 层 · 击破 %d · 造成伤害 %d\n带出装备 %d 件，获得残片 %d（波次 %d + 重复遗物 %d），剩余洗练石 %d\n%s，已存入仓库。" % [
 			int(sim.run_layers_cleared), int(sim.total_kills), int(round(sim.total_damage)),
 			int(sim.extracted_items.size()), int(sim.run_shards_total), int(sim.run_shard_base),
-			int(sim.relic_shards), brk_txt]
+			int(sim.relic_shards), int(sim.refine_stones), brk_txt]
 	else:
 		_result_title.text = "英雄倒下了"
 		_result_title.add_theme_color_override("font_color", Color("#e07b2f"))
-		_result_info.text = "到达第 %d / %d 层 · 击破 %d · 造成伤害 %d\n本局 %d 件装备全部丢失，无残片产出。" % [
-			int(sim.wave), D.MAX_WAVE, int(sim.total_kills), int(round(sim.total_damage)),
+		_result_info.text = "到达第 %d 层 · 击破 %d · 造成伤害 %d\n本局 %d 件装备全部丢失，无残片产出。" % [
+			int(sim.wave), int(sim.total_kills), int(round(sim.total_damage)),
 			int(sim.lost_items.size())]
 	if _leave_overlay != null:
 		_leave_overlay.visible = false
@@ -1458,7 +1633,7 @@ func _make_item_row(item: Dictionary, mode: String, key) -> PanelContainer:
 		btns.add_child(un)
 		var rf := GameTheme.make_button("洗练", Color("#2f5a6b"), 12, 6)
 		rf.name = "Refine_" + String(key)
-		rf.disabled = int(sim.free_refines) <= 0
+		rf.disabled = int(sim.refine_stones) < int(D.refine_stone_cost(int(item.get("rarity", 0)), 0))
 		rf.pressed.connect(_on_refine_pressed.bind("equip", key))
 		btns.add_child(rf)
 	elif mode == "backpack":
@@ -1469,7 +1644,7 @@ func _make_item_row(item: Dictionary, mode: String, key) -> PanelContainer:
 		btns.add_child(eq)
 		var rf2 := GameTheme.make_button("洗练", Color("#2f5a6b"), 12, 6)
 		rf2.name = "RefineBag_" + str(key)
-		rf2.disabled = int(sim.free_refines) <= 0
+		rf2.disabled = int(sim.refine_stones) < int(D.refine_stone_cost(int(item.get("rarity", 0)), 0))
 		rf2.pressed.connect(_on_refine_pressed.bind("backpack", key))
 		btns.add_child(rf2)
 	elif mode == "warehouse":
@@ -1491,8 +1666,8 @@ func _rebuild_bag() -> void:
 		return
 	_clear_list(_bag_equip_list)
 	_clear_list(_bag_backpack_list)
-	_bag_resource_lbl.text = "免费洗练次数：%d（每清一波 +%d） · 背包 %d 件 · 本局装备合计 %d 件 · 遗物碎片 %d" % [
-		int(sim.free_refines), D.FREE_REFINES_PER_WAVE, sim.backpack.size(), sim._run_items().size(), _stored_shards]
+	_bag_resource_lbl.text = "洗练石：%d（每清一波 +%d） · 背包 %d 件 · 本局装备合计 %d 件 · 遗物碎片 %d" % [
+		int(sim.refine_stones), D.REFINE_STONES_PER_WAVE, sim.backpack.size(), sim._run_items().size(), _stored_shards]
 	if String(sim.class_id) == "":
 		_bag_equip_list.add_child(GameTheme.label("尚未选择英雄。", 13, DIM))
 	else:
@@ -1539,8 +1714,17 @@ func _on_equip_pressed(index: int) -> void:
 
 
 func _on_refine_pressed(source: String, key) -> void:
-	if sim.preview_refine(source, key):
-		_show_refine_overlay()
+	if sim.refine_preview.size() > 0:
+		return
+	var item := _find_refine_item(source, key)
+	if item.is_empty():
+		return
+	if String(sim.state) == "" or not (String(sim.state) in ["playing", "rest"]):
+		return
+	if int(sim.refine_stones) < int(D.refine_stone_cost(int(item.get("rarity", 0)), 0)):
+		_add_floater(Vector2(D.HERO_X, D.HERO_Y - 60), "洗练石不足", RED, 13)
+		return
+	_open_refine_setup(source, key, item)
 
 
 func _on_warehouse_drop(index: int) -> void:
@@ -1894,10 +2078,10 @@ func _draw_top_hud() -> void:
 	var hw := size.x - SIDE_W
 	var remain := int(sim.enemies.size()) + maxi(0, int(sim._wave_total) - int(sim._wave_spawned))
 	var y1 := 18.0
-	# 第一行：层数 / 回合 / 生命条 / 基地条。
-	draw_string(_font, Vector2(10.0, y1 + 4.0), "第 %d / %d 层" % [int(sim.wave), D.MAX_WAVE], HORIZONTAL_ALIGNMENT_LEFT, 100.0, 15, GOLD)
-	draw_string(_font, Vector2(116.0, y1 + 4.0), "回合 %d" % (int(sim.elapsed / 6.0) + 1), HORIZONTAL_ALIGNMENT_LEFT, 80.0, 13, TEXT)
-	draw_string(_font, Vector2(196.0, y1 + 4.0), "剩余 %d" % remain, HORIZONTAL_ALIGNMENT_LEFT, 70.0, 12, DIM)
+	# 第一行：层数 / 轮次 / 生命条 / 基地条。
+	draw_string(_font, Vector2(10.0, y1 + 4.0), "第 %d 层" % int(sim.wave), HORIZONTAL_ALIGNMENT_LEFT, 100.0, 15, GOLD)
+	draw_string(_font, Vector2(106.0, y1 + 4.0), "第 %d 轮" % (int((int(sim.wave) - 1) / D.WAVES_PER_ROUND) + 1), HORIZONTAL_ALIGNMENT_LEFT, 80.0, 13, TEXT)
+	draw_string(_font, Vector2(186.0, y1 + 4.0), "剩余 %d" % remain, HORIZONTAL_ALIGNMENT_LEFT, 70.0, 12, DIM)
 	var hp_w := 200.0
 	var hp_rect := Rect2(270.0, y1 - 5.0, hp_w, 14.0)
 	var hp_ratio := clampf(float(sim.hp) / maxf(1.0, float(sim.max_hp)), 0.0, 1.0) if not sim.hero_class.is_empty() else 0.0
@@ -1917,8 +2101,8 @@ func _draw_top_hud() -> void:
 	draw_string(_font, Vector2(ix + 16.0, y2), "棋 %d" % int(sim.piece_tokens), HORIZONTAL_ALIGNMENT_LEFT, 50.0, 12, GOLD)
 	ix += 62.0
 	_draw_res_icon(Vector2(ix + 6.0, y2 - 4.0), Color("#8fd3e8"), "circle")
-	draw_string(_font, Vector2(ix + 16.0, y2), "洗练 %d" % int(sim.free_refines), HORIZONTAL_ALIGNMENT_LEFT, 64.0, 12, CYAN)
-	ix += 76.0
+	draw_string(_font, Vector2(ix + 16.0, y2), "洗练石 %d" % int(sim.refine_stones), HORIZONTAL_ALIGNMENT_LEFT, 84.0, 12, CYAN)
+	ix += 96.0
 	_draw_res_icon(Vector2(ix + 6.0, y2 - 4.0), Color("#c7a9ff"), "diamond")
 	draw_string(_font, Vector2(ix + 16.0, y2), "残片 %d" % int(sim.run_shards_total if String(sim.state) != "playing" and String(sim.state) != "rest" else int(sim.relic_shards) + int(sim.run_wave_shards)),
 		HORIZONTAL_ALIGNMENT_LEFT, 90.0, 12, Color("#c7a9ff"))
@@ -2209,8 +2393,8 @@ func debug_open_warehouse() -> void:
 func debug_open_refine() -> void:
 	if sim.equipment.get("weapon", {}).is_empty():
 		debug_demo_items()
-	if int(sim.free_refines) <= 0:
-		sim.free_refines = 1
+	if int(sim.refine_stones) < 200:
+		sim.refine_stones = 200
 	_rebuild_bag()
 	_bag_overlay.visible = true
 	_bag_overlay.move_to_front()

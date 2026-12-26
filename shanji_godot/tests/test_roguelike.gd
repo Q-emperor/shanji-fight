@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 ## 山鸡往事·残卷：战斗模拟、五档装备/强化/洗练、状态与遗物、战技/秘法、预设与仓库、界面挂载。
 
 const SIM := preload("res://scripts/roguelike/roguelike_sim.gd")
@@ -89,7 +89,7 @@ func _test_wave_flow() -> void:
 	sim._wave_spawned = sim._wave_total
 	sim.enemies.clear()
 	var tokens_before := int(sim.piece_tokens)
-	var refines_before := int(sim.free_refines)
+	var refines_before := int(sim.refine_stones)
 	sim.tick(0.05)
 	_eq("清波进入三选一", String(sim.state), "reward")
 	_eq("装备与遗物合并为三选一", sim.reward_choices.size(), 3)
@@ -103,39 +103,44 @@ func _test_wave_flow() -> void:
 	_eq("奖励里有 2 件装备", item_opts, 2)
 	_eq("奖励里有 1 枚古遗物", relic_opts, 1)
 	_eq("清波奖励一枚棋子", int(sim.piece_tokens), tokens_before + 1)
-	_eq("清波奖励免费洗练", int(sim.free_refines), refines_before + DATA.FREE_REFINES_PER_WAVE)
+	_eq("清波奖励一枚洗练石", int(sim.refine_stones), refines_before + DATA.REFINE_STONES_PER_WAVE)
 	var pick_item := -1
 	for i in sim.reward_choices.size():
 		if String(sim.reward_choices[i].get("kind", "")) == "item":
 			pick_item = i
 			break
 	_eq("选择装备成功", sim.choose_reward(pick_item), true)
-	_eq("选完直接进入离开选择", String(sim.state), "leave_choice")
+	_eq("非轮末波次选完进入中场休息", String(sim.state), "rest")
 	_eq("奖励只能选一次", sim.choose_reward(pick_item), false)
-	_eq("继续挑战进入中场休息", sim.continue_run(), true)
-	_eq("休息状态", String(sim.state), "rest")
+	_eq("非轮末不允许离开", sim.leave_run(), false)
 	_check("休息时长 8 秒", absf(float(sim.rest_time) - DATA.REST_DURATION) < 0.01)
 	_eq("跳过休息进入下一波", sim.skip_rest(), true)
 	_eq("跳过休息后回到战斗", String(sim.state), "playing")
 	_eq("进入下一波", int(sim.wave), 2)
-	# 再清一波，选择离开带出装备。
-	sim._wave_spawned = sim._wave_total
-	sim.enemies.clear()
-	sim.tick(0.05)
-	_eq("第二波清完再次进入三选一", String(sim.state), "reward")
-	_eq("第二次奖励也是三选一", sim.reward_choices.size(), 3)
-	var pick_item2 := 0
-	for i in sim.reward_choices.size():
-		if String(sim.reward_choices[i].get("kind", "")) == "item":
-			pick_item2 = i
-			break
-	sim.choose_reward(pick_item2)
-	_eq("离开前处于离开选择", String(sim.state), "leave_choice")
+	# 清到第 5 波（一轮结束），轮末选择离开带出装备。
+	for w in range(2, DATA.WAVES_PER_ROUND + 1):
+		sim._wave_spawned = sim._wave_total
+		sim.enemies.clear()
+		sim.tick(0.05)
+		_eq("第 %d 波清完进入三选一" % w, String(sim.state), "reward")
+		_eq("第 %d 波奖励也是三选一" % w, sim.reward_choices.size(), 3)
+		var pick_w := 0
+		for i in sim.reward_choices.size():
+			if String(sim.reward_choices[i].get("kind", "")) == "item":
+				pick_w = i
+				break
+		sim.choose_reward(pick_w)
+		if w < DATA.WAVES_PER_ROUND:
+			_eq("第 %d 波选完进入中场休息" % w, String(sim.state), "rest")
+			_eq("第 %d 波跳过休息" % w, sim.skip_rest(), true)
+	_eq("第 5 波选完进入轮末离开/继续选择", String(sim.state), "leave_choice")
 	_eq("离开成功", sim.leave_run(), true)
 	_eq("离开后结算状态", String(sim.state), "extracted")
 	_check("带出装备", sim.extracted_items.size() >= 1)
-	_check("结算层数含两波", int(sim.last_run_result.get("layers", 0)) == 2)
-	_eq("未满 5 波不发残片", int(sim.last_run_result.get("base_shards", 0)), 0)
+	_check("结算层数含五波", int(sim.last_run_result.get("layers", 0)) == DATA.WAVES_PER_ROUND)
+	_eq("满一轮给 1 残片", int(sim.last_run_result.get("base_shards", 0)), 1)
+	_eq("满一轮带出 5 洗练石", int(sim.last_run_result.get("refine_stones", 0)),
+			DATA.WAVES_PER_ROUND * DATA.REFINE_STONES_PER_WAVE)
 
 
 func _test_combat_mechanics() -> void:
@@ -353,7 +358,7 @@ func _test_skills_statuses_relics() -> void:
 	_eq("重复古遗物仍可选择", sim2.choose_relic(0), "war_banner")
 	_eq("重复古遗物转为碎片", int(sim2.relic_shards), int(DATA.relic_by_id("war_banner").get("shard", 10)))
 	_eq("重复古遗物不重复计数", sim2.relic_count(), 1)
-	_eq("古遗物选择后进入离开选择", String(sim2.state), "leave_choice")
+	_eq("非轮末古遗物选择后进入中场休息", String(sim2.state), "rest")
 	_eq("奖励只能选一次", sim2.choose_reward(1), false)
 
 
@@ -472,9 +477,11 @@ func _test_store_and_break() -> void:
 	var brk0: Dictionary = st.load_break_progress()
 	_eq("初始破局者 1 级", int(brk0.get("level", 1)), 1)
 	var shards_before := st.load_relic_shards()
-	var res6: Dictionary = st.record_run_result([DATA.make_item("helmet", 1, rng, "")], 12, 6)
+	var res6: Dictionary = st.record_run_result([DATA.make_item("helmet", 1, rng, "")], 12, 6, 7)
 	_eq("结算写入装备", (res6.get("items", []) as Array).size(), 1)
 	_eq("结算写入残片", int(res6.get("shards", 0)), shards_before + 12)
+	_eq("结算带出洗练石", int(res6.get("refine_stones", 0)), 7)
+	_eq("洗练石写入存档", int(st.load_refine_stones()), 7)
 	_eq("结算不自动升级破局者", int(res6.get("level", 1)), 1)
 	var brk1: Dictionary = st.load_break_progress()
 	_eq("破局者等级与进度不变", int(brk1.get("level", 0)) == 1 and int(brk1.get("progress", 0)) == 0, true)
@@ -486,6 +493,33 @@ func _test_store_and_break() -> void:
 	_eq("职业强化次数写入存档", int(((st.load_break_upgrades().get("triangle", {}) as Dictionary).get("def", 0))), 1)
 	var brk2: Dictionary = st.load_break_progress()
 	_eq("破局者升级持久化", int(brk2.get("level", 0)), 2)
+	_eq("未到 10 级不能突破", bool(st.breakthrough_break().get("ok", true)), false)
+	st.add_relic_shards(300)
+	var extra_tri := 0
+	for i in 4:
+		var rr: Dictionary = st.upgrade_break_stat("triangle", ["atk", "hp", "def"][i % 3])
+		if bool(rr.get("ok", false)):
+			extra_tri += 1
+	_eq("单职业初段最多强化 5 次", extra_tri, 4)
+	_eq("达到职业强化上限后拒绝", bool(st.upgrade_break_stat("triangle", "atk").get("ok", true)), false)
+	var extra_sq := 0
+	for i in 4:
+		var rs: Dictionary = st.upgrade_break_stat("square", ["atk", "def", "hp"][i % 3])
+		if bool(rs.get("ok", false)):
+			extra_sq += 1
+	_eq("其他职业补 4 次成功", extra_sq, 4)
+	_eq("凑满总等级 10", DATA.break_level_from_upgrades(st.load_break_upgrades()), 10)
+	var bt_block: Dictionary = st.upgrade_break_stat("diamond", "atk")
+	_eq("10 级后未突破不能继续强化", bool(bt_block.get("ok", true)), false)
+	_eq("拒绝原因提示突破", String(bt_block.get("reason", "")).contains("突破"), true)
+	var shards_bt := int(st.load_relic_shards())
+	var bt_ok: Dictionary = st.breakthrough_break()
+	_eq("达到 10 级后用残片突破", bool(bt_ok.get("ok", false)), true)
+	_eq("突破扣除 10 残片", int(bt_ok.get("shards", -1)), shards_bt - 10)
+	_eq("突破后上限 20 级", int(bt_ok.get("max_level", 0)), 20)
+	_eq("突破次数写入存档", st.load_break_breakthroughs(), 1)
+	_eq("突破后可继续强化", bool(st.upgrade_break_stat("diamond", "atk").get("ok", false)), true)
+	_eq("突破后破局者 11 级", int(st.load_break_progress().get("level", 0)), 11)
 	for p in [path, "user://roguelike_test_store_fallback.json"]:
 		var ap := ProjectSettings.globalize_path(p)
 		if FileAccess.file_exists(ap):
@@ -493,6 +527,23 @@ func _test_store_and_break() -> void:
 	st.clear()
 	var up_fail: Dictionary = st.upgrade_break_stat("triangle", "def")
 	_eq("残片不足升级失败", bool(up_fail.get("ok", true)), false)
+	# 仓库洗练：锁定词条消耗与确认流程。
+	st.clear()
+	rng.seed = 41
+	var legend_arr: Array = st.add_items([DATA.make_item("weapon", 4, rng, "triangle")])
+	var legend_uid := String((legend_arr[0] as Dictionary).get("uid", ""))
+	st.record_run_result([], 0, 0, 500)
+	var prev: Dictionary = st.preview_refine_item(legend_uid, [0])
+	_eq("仓库预览洗练成功", bool(prev.get("ok", false)), true)
+	_eq("锁定 1 条消耗 300 洗练石", int(prev.get("cost", 0)), 300)
+	_eq("预览时立即扣洗练石", int(st.load_refine_stones()), 200)
+	var prev_new_subs: Array = (prev.get("new", {}) as Dictionary).get("subs", [])
+	_eq("锁定词条预览保持不变", prev_new_subs[0], ((prev.get("old", {}) as Dictionary).get("subs", []) as Array)[0])
+	var applied: Dictionary = st.apply_refine_item(legend_uid, prev_new_subs, 0)
+	_eq("确认保留新词条成功", bool(applied.get("ok", false)), true)
+	_eq("确认不重复扣洗练石", int(st.load_refine_stones()), 200)
+	var stored_after: Array = st.load_items()
+	_eq("洗练结果写入仓库", (stored_after[0] as Dictionary).get("subs", []), prev_new_subs)
 	st.clear()
 	for p in [path, "user://roguelike_test_store_fallback.json"]:
 		var ap := ProjectSettings.globalize_path(p)
@@ -547,24 +598,51 @@ func _test_break_growth() -> void:
 	var st_sq: Dictionary = sim_sq.stats()
 	_approx("骑士不享受战士攻击强化", float(st_sq.get("atk", 0.0)), 11.0 * 0.85, 0.01)
 	_approx("骑士享受自身防御强化", float(st_sq.get("def", 0.0)), 10.0 * 1.40, 0.01)
-	# 清 5 波：第 5 波发放 1 残片，通关结算带出。
+	# 清 10 波：第 5 波给 1 残片、第 10 波给 2 残片；轮末可离开结算。
 	var sim = SIM.new()
 	sim.set_seed(11)
 	sim.start_run("triangle")
-	for w in range(1, DATA.MAX_WAVE + 1):
+	for w in range(1, DATA.WAVES_PER_ROUND * 2 + 1):
 		sim._wave_spawned = sim._wave_total
 		sim._spawn_timer = 999.0
 		sim.enemies.clear()
 		sim.tick(0.05)
-		if w < DATA.MAX_WAVE:
-			_eq("第 %d 波进入奖励" % w, String(sim.state), "reward")
-			sim.choose_reward(0)
-			sim.choose_relic(0)
-			sim.continue_run()
+		_eq("第 %d 波进入奖励" % w, String(sim.state), "reward")
+		sim.choose_reward(0)
+		if w % DATA.WAVES_PER_ROUND != 0:
+			_eq("第 %d 波选完进入中场休息" % w, String(sim.state), "rest")
 			sim.skip_rest()
-	_eq("清完 5 波通关", String(sim.state), "victory")
-	_eq("本局波次残片累计 1", int(sim.run_wave_shards), 1)
-	_eq("通关结算基础残片 1", int(sim.last_run_result.get("base_shards", 0)), 1)
+		elif w < DATA.WAVES_PER_ROUND * 2:
+			_eq("第 %d 波轮末可离开" % w, String(sim.state), "leave_choice")
+			_eq("第 %d 波选择继续" % w, sim.continue_run(), true)
+			sim.skip_rest()
+	_eq("第 10 波轮末进入离开选择", String(sim.state), "leave_choice")
+	_eq("本局波次残片累计 3", int(sim.run_wave_shards), 3)
+	_eq("本局洗练石累计 10", int(sim.refine_stones), DATA.WAVES_PER_ROUND * 2 * DATA.REFINE_STONES_PER_WAVE)
+	_eq("离开成功", sim.leave_run(), true)
+	_eq("离开结算基础残片 3", int(sim.last_run_result.get("base_shards", 0)), 3)
+	# 洗练石品质/锁定消耗与突破规则。
+	_eq("白装洗练石 5", DATA.refine_stone_cost(0, 0), 5)
+	_eq("传说装备 100 洗练石", DATA.refine_stone_cost(4, 0), 100)
+	_eq("传说锁 1 条 300", DATA.refine_stone_cost(4, 1), 300)
+	_eq("传说锁 2 条 1200", DATA.refine_stone_cost(4, 2), 1200)
+	_eq("传说锁 3 条 3200", DATA.refine_stone_cost(4, 3), 3200)
+	_eq("传说锁 4 条 8000", DATA.refine_stone_cost(4, 4), 8000)
+	_eq("锁词条最多 4 且至少留 1 条可洗", DATA.clean_refine_locks([0, 1, 2, 3, 4], 5), [0, 1, 2, 3])
+	_eq("初段等级上限 10", DATA.break_max_level_for(0), 10)
+	_eq("初段职业强化上限 5", DATA.break_class_stat_cap(0), 5)
+	_eq("首次突破消耗 10 残片", DATA.breakthrough_cost(0), 10)
+	_eq("突破后上限 +10 级", DATA.break_max_level_for(1), 20)
+	_eq("突破后职业上限 +5 次", DATA.break_class_stat_cap(1), 10)
+	_eq("突破后再次突破消耗 20 残片", DATA.breakthrough_cost(1), 20)
+	# 锁定词条洗练只重随未锁定项；消耗洗练石。
+	var rng_lock := RandomNumberGenerator.new()
+	rng_lock.seed = 99
+	var test_item: Dictionary = DATA.make_item("weapon", 4, rng_lock, "triangle")
+	var locked_before: Dictionary = ((test_item.get("subs", []) as Array)[0] as Dictionary).duplicate(true)
+	var rerolled: Dictionary = DATA.reroll_subs(test_item, rng_lock, [0])
+	_eq("锁定词条保持不变", (rerolled.get("subs", []) as Array)[0], locked_before)
+	_eq("洗练石按品质与锁定扣费", DATA.refine_stone_cost(int(test_item.get("rarity", 0)), 1), 300)
 
 
 func _test_ui() -> void:
@@ -628,8 +706,8 @@ func _test_ui() -> void:
 	await process_frame
 	_eq("确认后放置成功", String(sim.pieces[2]), String(play.get("_chooser_kind")))
 	_eq("确认后关闭选择浮层", bool(play.get("_piece_overlay").visible), false)
-	# 背包/洗练（预览 → 选择保留/放弃）。
-	sim.free_refines = 1
+	# 背包/洗练（锁词条选择 → 预览 → 选择保留/放弃）。
+	sim.refine_stones = 400
 	play.call("debug_demo_items")
 	await process_frame
 	var wpn_before: Dictionary = (sim.equipment.get("weapon", {}) as Dictionary).duplicate(true)
@@ -637,16 +715,23 @@ func _test_ui() -> void:
 	await process_frame
 	_eq("背包浮层显示", bool(play.get("_bag_overlay").visible), true)
 	_eq("已装备列表 5 行", (play.get("_bag_equip_list") as Node).get_child_count(), 5)
+	var stones_before := int(sim.refine_stones)
 	play.call("_on_refine_pressed", "equip", "weapon")
 	await process_frame
-	_eq("洗练预览消耗免费次数", int(sim.free_refines), 0)
+	_check("打开洗练锁定选择浮层", bool(play.get("_refine_setup_overlay").visible))
+	play.call("_on_refine_lock_toggled", true, 0)
+	await process_frame
+	play.call("_on_refine_setup_confirm")
+	await process_frame
+	_eq("锁定后扣对应洗练石", int(sim.refine_stones), stones_before - DATA.refine_stone_cost(int(wpn_before.get("rarity", 0)), 1))
 	_check("洗练结果浮层显示", bool(play.get("_refine_overlay").visible))
+	_eq("锁定词条保持不变", (sim.refine_preview.get("new", {}).get("subs", []) as Array)[0], (wpn_before.get("subs", []) as Array)[0])
 	_eq("预览时装备尚未改变", sim.equipment.get("weapon", {}).get("subs", []), wpn_before.get("subs", []))
 	play.call("_on_refine_decision", false)
 	await process_frame
 	_eq("放弃后关闭洗练浮层", bool(play.get("_refine_overlay").visible), false)
 	_eq("放弃后保留原子词条", sim.equipment.get("weapon", {}).get("subs", []), wpn_before.get("subs", []))
-	# 清波 → 装备/遗物同时三选一 → 离开选择 → 继续 → 中场休息 → 跳过 → 下一层。
+	# 清波 → 三选一 → 非轮末中场休息 → 跳过 → 下一层。
 	play.call("_close_all_overlays")
 	play.call("debug_start", "diamond", true, true)
 	await process_frame
@@ -656,21 +741,16 @@ func _test_ui() -> void:
 	_eq("合并奖励卡片数量为三选一", (play.get("_reward_list") as Node).get_child_count(), 3)
 	play.call("_on_reward_choice", 0)
 	await process_frame
-	_eq("选完一项进入离开选择", String(sim.state), "leave_choice")
-	_eq("离开浮层显示", bool(play.get("_leave_overlay").visible), true)
-	play.call("_on_continue_pressed")
-	await process_frame
-	_eq("继续后进入中场休息", String(sim.state), "rest")
+	_eq("非轮末选完一项进入中场休息", String(sim.state), "rest")
 	_eq("休息浮层显示", bool(play.get("_rest_overlay").visible), true)
 	play.call("_on_rest_skip_pressed")
 	await process_frame
 	_eq("跳过后进入下一层", int(sim.wave), 2)
 	_eq("跳过后回到战斗", String(sim.state), "playing")
-	# 清波后离开，带出装备并结算。
-	sim._wave_spawned = sim._wave_total
-	sim.enemies.clear()
+	# 清到轮末离开，带出装备并结算。
 	play.call("debug_start", "diamond", true, true)
 	sim = play.get("sim")
+	sim.wave = DATA.WAVES_PER_ROUND
 	var pick_reward := 0
 	for ri in sim.reward_choices.size():
 		if String(sim.reward_choices[ri].get("kind", "")) == "item":
@@ -678,6 +758,8 @@ func _test_ui() -> void:
 			break
 	play.call("_on_reward_choice", pick_reward)
 	await process_frame
+	_eq("轮末选完进入离开选择", String(sim.state), "leave_choice")
+	_eq("离开浮层显示", bool(play.get("_leave_overlay").visible), true)
 	play.call("_on_leave_pressed")
 	await process_frame
 	_eq("离开后结果状态", String(sim.state), "extracted")

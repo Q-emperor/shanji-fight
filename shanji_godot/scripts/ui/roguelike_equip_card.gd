@@ -6,6 +6,7 @@ class_name RogueEquipCard
 
 var item: Dictionary = {}
 var highlighted := false
+var compact_view := false
 var _hovered := false
 
 
@@ -24,9 +25,10 @@ func _ready() -> void:
 	queue_redraw()
 
 
-func setup(item_data: Dictionary, is_highlighted: bool = false) -> void:
+func setup(item_data: Dictionary, is_highlighted: bool = false, compact: bool = false) -> void:
 	item = item_data
 	highlighted = is_highlighted
+	compact_view = compact
 	queue_redraw()
 
 
@@ -133,25 +135,43 @@ func _draw() -> void:
 		var star_c := Vector2(w - 18 * s, 18 * s)
 		draw_circle(star_c, 2.6 * s, GameTheme.GOLD)
 
-	var entries: Array = RoguelikeData.affix_entries(item)
-	for i in range(mini(entries.size(), 2)):
-		var entry: Dictionary = entries[i]
-		var kind := String(entry.get("kind", ""))
-		var tag_txt := String(entry.get("label", ""))
-		var val_txt := String(entry.get("text", ""))
-		var tag_size_i := int(round((10.0 if kind == "main" else 9.0) * s))
-		var val_size_i := int(round((13.0 if kind == "main" else 11.0) * s))
-		var y_base := bottom_y + (66.0 if i == 0 else 88.0) * s
-		_draw_tagged_center(font, w, y_base, tag_txt, val_txt, tag_size_i, val_size_i,
-			GameTheme.GOLD if kind == "main" else Color(0.70, 0.76, 0.84, 0.72),
-			Color("#efe6d2") if kind == "main" else Color("#c4cfdc"))
+	if compact_view:
+		# 轮播常态只展示强化次数，词条留给点击后的详情弹窗
+		var cnt_rect := Rect2(inner.position.x + 14 * s, bottom_y + 56 * s, inner.size.x - 28 * s, 58 * s)
+		var cnt_box := StyleBoxFlat.new()
+		cnt_box.bg_color = Color(rar_color.r, rar_color.g, rar_color.b, 0.08)
+		cnt_box.border_color = Color(rar_color.r, rar_color.g, rar_color.b, 0.55)
+		cnt_box.set_border_width_all(1)
+		cnt_box.set_corner_radius_all(int(round(5.0 * s)))
+		draw_style_box(cnt_box, cnt_rect)
+		_draw_text_center(font, "强化次数", Rect2(cnt_rect.position.x, cnt_rect.position.y + 2 * s,
+			cnt_rect.size.x, 17 * s), int(round(9.0 * s)), Color(0.70, 0.76, 0.84, 0.72))
+		var enh_txt := "+%d / %d" % [level, RoguelikeData.MAX_ENHANCE]
+		_draw_text_center(font, enh_txt, Rect2(cnt_rect.position.x, cnt_rect.position.y + 18 * s,
+			cnt_rect.size.x, 36 * s), int(round(21.0 * s)),
+			GameTheme.GOLD if level > 0 else Color("#e8ddc4"))
+		_draw_text_center(font, "点击查看详情", Rect2(inner.position.x, h - 26 * s, inner.size.x, 20 * s),
+			int(round(9.0 * s)), Color(0.65, 0.72, 0.80, 0.55))
+	else:
+		var entries: Array = RoguelikeData.affix_entries(item)
+		for i in range(mini(entries.size(), 2)):
+			var entry: Dictionary = entries[i]
+			var kind := String(entry.get("kind", ""))
+			var tag_txt := String(entry.get("label", ""))
+			var val_txt := String(entry.get("text", ""))
+			var tag_size_i := int(round((10.0 if kind == "main" else 9.0) * s))
+			var val_size_i := int(round((13.0 if kind == "main" else 11.0) * s))
+			var y_base := bottom_y + (66.0 if i == 0 else 88.0) * s
+			_draw_tagged_center(font, w, y_base, tag_txt, val_txt, tag_size_i, val_size_i,
+				GameTheme.GOLD if kind == "main" else Color(0.70, 0.76, 0.84, 0.72),
+				Color("#efe6d2") if kind == "main" else Color("#c4cfdc"))
 
-	# 底部留白
-	var footer := "装备牌 · 点击查看"
-	if not highlighted:
-		footer = "点击切换"
-	_draw_text_center(font, footer, Rect2(inner.position.x, h - 26 * s, inner.size.x, 20 * s),
-		int(round(9.0 * s)), Color(0.65, 0.72, 0.80, 0.50))
+		# 底部留白
+		var footer := "装备牌 · 点击查看"
+		if not highlighted:
+			footer = "点击切换"
+		_draw_text_center(font, footer, Rect2(inner.position.x, h - 26 * s, inner.size.x, 20 * s),
+			int(round(9.0 * s)), Color(0.65, 0.72, 0.80, 0.50))
 
 
 func _draw_text_center(font: Font, text: String, rect: Rect2, font_size: int, color: Color,

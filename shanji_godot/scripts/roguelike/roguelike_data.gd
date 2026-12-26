@@ -14,7 +14,7 @@ const LANE_HALF_H := 56.0
 const HERO_X := 560.0
 const HERO_Y := 210.0
 const HERO_RADIUS := 22.0
-const MAX_WAVE := 5
+const WAVES_PER_ROUND := 5
 const REST_DURATION := 8.0
 
 const WAVE_BASE_COUNT := 4
@@ -23,7 +23,7 @@ const ENEMY_RANK_GAP := 30.0
 const ENEMY_ATTACK_RANGE := 68.0
 const ENEMY_SPAWN_X := 72.0
 const START_PIECE_TOKENS := 2
-const FREE_REFINES_PER_WAVE := 1
+const REFINE_STONES_PER_WAVE := 1
 const PIECE_SLOW_SCALE := 0.1
 const SLOT_HALF := 24.0
 
@@ -45,6 +45,15 @@ const BREAK_STAT_KEYS := ["atk", "def", "hp"]
 const BREAK_STAT_NAMES := {"atk": "攻击", "def": "防御", "hp": "生命"}
 const BREAK_STAT_UPGRADE_STEP := 0.05
 const BREAK_STAT_COSTS := {"atk": 3, "def": 1, "hp": 2}
+## 破局者总等级每 10 级需突破一次；突破消耗残片，不显示突破次数。
+const BREAK_STEP_LEVELS := 10
+const BREAK_BREAKTHROUGH_COST_BASE := 10
+## 单个职业的全部强化次数上限：每次突破 +5。
+const BREAK_CLASS_CAP_PER_BREAK := 5
+## 洗练石：按品质基础消耗；每锁定一条子词条消耗倍率递增（传说：100/300/1200/3200/8000）。
+const REFINE_BASE_COST_BY_RARITY := [5, 10, 20, 50, 100]
+const REFINE_LOCK_COST_MULT := [1, 3, 12, 32, 80]
+const REFINE_MAX_LOCKS := 4
 const BREAK_LEVEL_CLASS_MULT := {
 	"triangle": {"atk": 1.25, "def": 1.0, "hp": 1.15},
 	"square": {"atk": 0.85, "def": 1.35, "hp": 1.25},
@@ -590,7 +599,8 @@ static func is_compatible(item: Dictionary, class_id: String) -> bool:
 
 
 ## 只洗子词条：主词条与副词条不变，子词条数量不变、重新随机属性与数值。
-static func reroll_subs(item: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+## locked_indices 为不参与重随的子词条下标列表。
+static func reroll_subs(item: Dictionary, rng: RandomNumberGenerator, locked_indices: Array = []) -> Dictionary:
 	if item.is_empty():
 		return {}
 	var out: Dictionary = item.duplicate(true)
@@ -599,11 +609,65 @@ static func reroll_subs(item: Dictionary, rng: RandomNumberGenerator) -> Diction
 	var count := subs.size()
 	if count <= 0:
 		count = int(RARITIES[tier].get("subs", 1))
+	var locked := {}
+	for idx in clean_refine_locks(locked_indices, subs.size()):
+		var i := int(idx)
+		if i >= 0 and i < count:
+			locked[i] = true
 	var fresh: Array = []
 	for i in count:
-		fresh.append(roll_affix(rng, tier))
+		if locked.has(i) and i < subs.size():
+			fresh.append((subs[i] as Dictionary).duplicate(true))
+		else:
+			fresh.append(roll_affix(rng, tier))
 	out["subs"] = fresh
 	return out
+
+
+static func refine_stone_cost(rarity: int, locked_count: int) -> int:
+	var tier := clampi(rarity, 0, REFINE_BASE_COST_BY_RARITY.size() - 1)
+	var locks := clampi(locked_count, 0, REFINE_MAX_LOCKS)
+	var base := int(REFINE_BASE_COST_BY_RARITY[tier])
+	return base * int(REFINE_LOCK_COST_MULT[locks])
+
+
+## 锁定词条最多 4 条，且不能把全部子词条都锁死（至少留 1 条参与重随）。
+static func clean_refine_locks(locked_indices, subs_count: int) -> Array:
+	var out: Array = []
+	var cap := mini(REFINE_MAX_LOCKS, maxi(0, subs_count - 1))
+	for idx in locked_indices:
+		var i := int(idx)
+		if i < 0 or i >= subs_count or out.has(i):
+			continue
+		out.append(i)
+		if out.size() >= cap:
+			break
+	return out
+
+
+static func break_max_level_for(breakthroughs: int) -> int:
+	return (maxi(0, breakthroughs) + 1) * BREAK_STEP_LEVELS
+
+
+static func break_class_stat_cap(breakthroughs: int) -> int:
+	return (maxi(0, breakthroughs) + 1) * BREAK_CLASS_CAP_PER_BREAK
+
+
+static func breakthrough_cost(breakthroughs: int) -> int:
+	return BREAK_BREAKTHROUGH_COST_BASE + maxi(0, breakthroughs) * BREAK_BREAKTHROUGH_COST_BASE
+
+
+static func break_class_total_upgrades(upgrades, class_id: String) -> int:
+	var clean := clean_break_upgrades(upgrades)
+	var row: Dictionary = clean.get(class_id, {})
+	var total := 0
+	for stat in BREAK_STAT_KEYS:
+		total += int(row.get(stat, 0))
+	return total
+
+
+static func break_needs_breakthrough(upgrades, breakthroughs: int) -> bool:
+	return break_level_from_upgrades(upgrades) >= break_max_level_for(breakthroughs)
 
 
 static func item_stat_entries(item: Dictionary) -> Array:

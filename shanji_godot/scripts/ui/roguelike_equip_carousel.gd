@@ -10,6 +10,7 @@ const CARD_SIZE := Vector2(240, 340)
 const EQUIP_CARD := preload("res://scripts/ui/roguelike_equip_card.gd")
 
 var items: Array = []
+var compact_cards := true
 var selected_index := 0
 var cards: Array = []
 var _tween: Tween
@@ -42,7 +43,7 @@ func set_items(list: Array, selected_uid: String = "") -> void:
 		card.custom_minimum_size = CARD_SIZE
 		card.size = CARD_SIZE
 		card.pivot_offset = CARD_SIZE * 0.5
-		card.setup(items[i], false)
+		card.setup(items[i], false, compact_cards)
 		card.pressed.connect(_on_card_pressed.bind(i))
 		add_child(card)
 		cards.append(card)
@@ -114,7 +115,7 @@ func _apply_layout(animate: bool) -> void:
 		if not is_instance_valid(card):
 			continue
 		if not (card.get("item") is Dictionary) or (card.item as Dictionary).is_empty():
-			card.setup(items[i], false)
+			card.setup(items[i], false, compact_cards)
 		var d := i - selected_index
 		var ad := absi(d)
 		card.visible = ad <= 2
