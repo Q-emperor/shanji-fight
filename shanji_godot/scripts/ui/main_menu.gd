@@ -946,6 +946,9 @@ func _reset_history_portal(instant: bool) -> void:
 					["offset_right", b[2], 150.0], ["offset_bottom", b[3], 180.0]]:
 				_portal_preview_tween.tween_property(prev, String(pair[0]), float(pair[1]) + float(pair[2]), 0.24) \
 					.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_portal_preview_tween.chain().tween_callback(func():
+				if is_instance_valid(prev) and not _portal_active:
+					prev.visible = false)
 
 
 func _start_tips_timer() -> void:
@@ -1003,7 +1006,7 @@ func _on_menu_hover_in(btn: Button, kind: String) -> void:
 	if btn == null or not is_instance_valid(btn):
 		return
 	if kind != "history" and _portal_active:
-		_reset_history_portal(true)
+		_reset_history_portal(false)
 	_show_home_preview(kind)
 	var row: Control = btn.get_meta("row", false) as Control
 	if row == null or not is_instance_valid(row):

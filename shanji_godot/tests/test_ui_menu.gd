@@ -868,6 +868,18 @@ func _check_grand_modes(menu: Node) -> void:
 		for n in portal_preview.find_children("*", "Label", true, false):
 			preview_titles.append((n as Label).text)
 	_eq("残卷预览带标题", preview_titles.has("山鸡往事 · 残卷"), true)
+	var prof := menu.find_child("MenuProfile", true, false) as Button
+	if prof != null:
+		prof.emit_signal("mouse_entered")
+	await create_timer(0.40).timeout
+	_eq("直接移入其他选项后残卷入口退出", bool(menu.get("_portal_active")), false)
+	_eq("山鸡往事一栏淡出后恢复", hist_row != null and hist_row.modulate.a > 0.9, true)
+	_eq("残卷选项淡出后隐藏", opt != null and opt.modulate.a < 0.1 and not opt.visible, true)
+	_eq("残卷预览淡出后隐藏", portal_preview != null and portal_preview.modulate.a < 0.1 and not portal_preview.visible, true)
+	if hot != null:
+		hot.emit_signal("mouse_entered")
+	await create_timer(0.65).timeout
+	_eq("再次悬停热区仍可进入残卷入口", bool(menu.get("_portal_active")), true)
 	if opt != null:
 		opt.pressed.emit()
 	await create_timer(1.25).timeout
