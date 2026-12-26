@@ -13,6 +13,7 @@ var items: Array = []
 var selected_index := 0
 var cards: Array = []
 var _tween: Tween
+var _idle_tween: Tween
 
 
 func _ready() -> void:
@@ -99,6 +100,8 @@ func _fallback_size() -> Vector2:
 func _apply_layout(animate: bool) -> void:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
+	if _idle_tween != null and _idle_tween.is_valid():
+		_idle_tween.kill()
 	var area := _fallback_size()
 	var center := Vector2(area.x * 0.5, area.y * 0.5 - 4.0)
 	var spacing := minf(205.0, area.x * 0.23)
@@ -135,3 +138,26 @@ func _apply_layout(animate: bool) -> void:
 			card.scale = target_scale
 			card.rotation = target_rot
 			card.modulate.a = alpha
+	if animate and _tween != null and _tween.is_valid() and is_inside_tree():
+		_tween.finished.connect(_start_idle_bob)
+	else:
+		call_deferred("_start_idle_bob")
+
+
+func _start_idle_bob() -> void:
+	if not is_inside_tree() or cards.is_empty():
+		return
+	if _idle_tween != null and _idle_tween.is_valid():
+		_idle_tween.kill()
+	if selected_index < 0 or selected_index >= cards.size():
+		return
+	var card: Control = cards[selected_index]
+	if card == null or not is_instance_valid(card):
+		return
+	var base_y := card.position.y
+	_idle_tween = create_tween()
+	_idle_tween.set_loops()
+	_idle_tween.tween_property(card, "position:y", base_y - 5.0, 1.7) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_idle_tween.tween_property(card, "position:y", base_y, 1.7) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)

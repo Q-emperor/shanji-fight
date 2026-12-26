@@ -43,6 +43,8 @@ var _preview_icon: LobbyIcon
 var _preview_desc: Label
 var _preview_tween: Tween
 var _summary_lbl: Label
+var _left_col: VBoxContainer
+var _intro_rows: Array = []
 
 
 func _ready() -> void:
@@ -71,6 +73,7 @@ func _build_left() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 0)
 	margin.add_child(col)
+	_left_col = col
 
 	var brand := HBoxContainer.new()
 	brand.add_theme_constant_override("separation", 16)
@@ -167,6 +170,7 @@ func _menu_row(kind: String, item: Dictionary) -> Button:
 	btn.set_meta("row", row)
 	btn.set_meta("kind", kind)
 	_menu_buttons[kind] = btn
+	_intro_rows.append(row)
 	btn.mouse_entered.connect(func(): _on_hover_in(btn, kind))
 	btn.mouse_exited.connect(func(): _on_hover_out(btn))
 
@@ -262,6 +266,24 @@ func _build_return_button() -> void:
 	btn.offset_bottom = 62.0
 	btn.add_theme_font_size_override("font_size", 14)
 	add_child(btn)
+
+
+func play_intro() -> void:
+	## 左侧菜单行错峰淡入；由主菜单在进入残卷大厅时调用。
+	if _intro_rows.is_empty():
+		return
+	for i in _intro_rows.size():
+		var row: Control = _intro_rows[i] as Control
+		if row == null or not is_instance_valid(row):
+			continue
+		row.modulate.a = 0.0
+		row.scale = Vector2(0.965, 0.965)
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(row, "modulate:a", 1.0, 0.30) \
+				.set_delay(0.05 + float(i) * 0.045).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(row, "scale", Vector2.ONE, 0.34) \
+				.set_delay(0.05 + float(i) * 0.045).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _refresh_summary() -> void:
@@ -369,6 +391,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			open_upgrade.emit()
 			accept_event()
 		KEY_3:
+			Sfx.play("keypress")
+			open_breakthrough.emit()
+			accept_event()
+		KEY_4:
 			Sfx.play("keypress")
 			open_stash.emit()
 			accept_event()

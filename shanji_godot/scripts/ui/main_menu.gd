@@ -17,6 +17,7 @@ const RL_SKILL_CARD := preload("res://scripts/ui/roguelike_skill_card.gd")
 const RL_EQUIP_CARD := preload("res://scripts/ui/roguelike_equip_card.gd")
 const RL_EQUIP_CAROUSEL := preload("res://scripts/ui/roguelike_equip_carousel.gd")
 const RL_BREAK_RING := preload("res://scripts/ui/roguelike_break_ring.gd")
+const ROGUE_AMBIENT := preload("res://scripts/ui/roguelike_ambient.gd")
 const MODE_ROGUE_BG := preload("res://assets/ui/mode_roguelike_bg.png")
 const MODE_ROGUE_PORTAL := preload("res://assets/ui/rogue_portal_card.jpg")
 const MODE_RIPPLE_SHADER := preload("res://scripts/ui/mode_ripple.gdshader")
@@ -207,6 +208,17 @@ var _rl_skills_passive_cap := 2
 var _rl_break_note := ""
 var _rl_break_cid := ""
 var _rl_break_stat := "atk"
+var _brk_tabs: HBoxContainer
+var _brk_level_lbl: Label
+var _brk_cap_lbl: Label
+var _brk_shards_lbl: Label
+var _brk_note_lbl: Label
+var _brk_rows_box: VBoxContainer
+var _brk_ring
+var _brk_right_box: VBoxContainer
+var _brk_up_btn: Button
+var _brk_lack_lbl: Label
+var _rl_page_enter_tween: Tween
 var _rl_upgrade_cid := ""
 var _rl_upgrade_uid := ""
 var _rl_upgrade_note := ""
@@ -1460,6 +1472,7 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	_page_layer.add_child(_page)
 
 	var bg_node: TextureRect = null
+	var rl_page := kind == "roguelike" or kind.begins_with("rl_")
 	if codex_page:
 		bg_node = _build_codex_bg(_page)
 	else:
@@ -1468,6 +1481,10 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 		overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 		overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_page.add_child(overlay)
+		if rl_page:
+			var ambient := ROGUE_AMBIENT.new()
+			ambient.name = "RogueAmbient"
+			_page.add_child(ambient)
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 44)
@@ -1525,13 +1542,46 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	if codex_page:
 		_build_codex_bottom_nav(back_label, on_back)
 		_play_codex_page_in(prev_codex, margin, bg_node)
+	elif rl_page:
+		_play_rl_page_enter(margin)
 	return body
+
+
+func _play_rl_page_enter(margin: MarginContainer) -> void:
+	if _page == null or not is_instance_valid(_page):
+		return
+	if _rl_page_enter_tween != null and _rl_page_enter_tween.is_valid():
+		_rl_page_enter_tween.kill()
+	margin.modulate.a = 0.0
+	margin.offset_top = 16.0
+	margin.offset_bottom = 12.0
+	_rl_page_enter_tween = create_tween()
+	_rl_page_enter_tween.set_parallel(true)
+	_rl_page_enter_tween.tween_property(margin, "modulate:a", 1.0, 0.26) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_rl_page_enter_tween.tween_property(margin, "offset_top", 0.0, 0.30) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_rl_page_enter_tween.tween_property(margin, "offset_bottom", 0.0, 0.30) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _clear_page() -> void:
 	if _codex_page_tween != null and _codex_page_tween.is_valid():
 		_codex_page_tween.kill()
 	_codex_page_tween = null
+	if _rl_page_enter_tween != null and _rl_page_enter_tween.is_valid():
+		_rl_page_enter_tween.kill()
+	_rl_page_enter_tween = null
+	_brk_tabs = null
+	_brk_level_lbl = null
+	_brk_cap_lbl = null
+	_brk_shards_lbl = null
+	_brk_note_lbl = null
+	_brk_rows_box = null
+	_brk_ring = null
+	_brk_right_box = null
+	_brk_up_btn = null
+	_brk_lack_lbl = null
 	_reset_history_portal(true)
 	_mode_boxes.clear()
 	_single_mode_title = null
@@ -1681,6 +1731,10 @@ func _open_roguelike_lobby_page() -> void:
 	left_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_page.add_child(left_shade)
+	var ambient := ROGUE_AMBIENT.new()
+	ambient.name = "RogueLobbyAmbient"
+	_page.add_child(ambient)
+	_page.move_child(ambient, left_shade.get_index())
 	var lobby: Control = ROGUELIKE_LOBBY.new()
 	lobby.name = "RoguelikeLobby"
 	lobby.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1693,6 +1747,20 @@ func _open_roguelike_lobby_page() -> void:
 	lobby.return_requested.connect(_leave_roguelike_to_paper)
 	lobby.quit_requested.connect(func(): get_tree().quit())
 	_page.add_child(lobby)
+	if lobby.has_method("play_intro"):
+		lobby.call("play_intro")
+	_play_lobby_enter(lobby)
+
+
+func _play_lobby_enter(lobby: Control) -> void:
+	if _rl_page_enter_tween != null and _rl_page_enter_tween.is_valid():
+		_rl_page_enter_tween.kill()
+	if lobby == null or not is_instance_valid(lobby):
+		return
+	lobby.modulate.a = 0.0
+	_rl_page_enter_tween = create_tween()
+	_rl_page_enter_tween.tween_property(lobby, "modulate:a", 1.0, 0.34) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 func _transition_to_mode(target: String, origin: Vector2) -> void:
@@ -3222,8 +3290,7 @@ func _rl_break_stat_row(cid: String, stat: String, upgrades: Dictionary, shards:
 	btn.add_theme_stylebox_override("pressed", n_box)
 	GameTheme.attach_click_fx(btn)
 	btn.pressed.connect(func():
-		_rl_break_stat = stat
-		_open_roguelike_break_page())
+		_rl_pick_break_stat(stat))
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.offset_left = 10.0
@@ -3280,11 +3347,6 @@ func _rl_break_stat_row(cid: String, stat: String, upgrades: Dictionary, shards:
 
 
 func _open_roguelike_break_page() -> void:
-	var store = _rl_store()
-	var brk_up: Dictionary = store.load_break_upgrades()
-	var level: int = RL_DATA.break_level_from_upgrades(brk_up)
-	var shards: int = int(store.load_relic_shards())
-	var pcap: int = RL_DATA.break_passive_cap(level)
 	var cid := _rl_break_cid
 	if cid == "" or RL_DATA.class_by_id(cid).is_empty():
 		cid = _rl_page_class
@@ -3293,12 +3355,13 @@ func _open_roguelike_break_page() -> void:
 	_rl_break_cid = cid
 	if not RL_DATA.BREAK_STAT_KEYS.has(_rl_break_stat):
 		_rl_break_stat = "atk"
-	var cls: Dictionary = RL_DATA.class_by_id(cid)
+	_rl_break_note = ""
 	var body := _make_page("rl_break", "破局者", "BREAKTHROUGH", "大厅", _open_roguelike_lobby_page)
-	body.add_child(_rl_class_tabs("RlBreakClass", cid, func(new_cid):
-		_rl_break_cid = new_cid
-		_rl_break_stat = "atk"
-		_open_roguelike_break_page()))
+	_brk_tabs = HBoxContainer.new()
+	_brk_tabs.name = "RlBreakClassTabs"
+	_brk_tabs.add_theme_constant_override("separation", 10)
+	body.add_child(_brk_tabs)
+
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 18)
 	body.add_child(top)
@@ -3307,10 +3370,12 @@ func _open_roguelike_break_page() -> void:
 	lv_box.add_theme_constant_override("separation", 0)
 	top.add_child(lv_box)
 	lv_box.add_child(GameTheme.label("破局者等级（四职业通用）", 11, CYAN))
-	var lv_lbl := GameTheme.label("Lv.%d" % level, 26, GOLD)
-	lv_lbl.name = "RlBreakLevel"
-	lv_box.add_child(lv_lbl)
-	lv_box.add_child(GameTheme.label("秘法上限 %d / %d（Lv.2 解锁第 3 格，Lv.3 解锁第 4 格）" % [pcap, RL_DATA.MAX_PASSIVES], 11, TEXT_DIM))
+	_brk_level_lbl = GameTheme.label("", 26, GOLD)
+	_brk_level_lbl.name = "RlBreakLevel"
+	lv_box.add_child(_brk_level_lbl)
+	_brk_cap_lbl = GameTheme.label("", 11, TEXT_DIM)
+	_brk_cap_lbl.name = "RlBreakCap"
+	lv_box.add_child(_brk_cap_lbl)
 	var sh_box := VBoxContainer.new()
 	sh_box.custom_minimum_size = Vector2(260, 0)
 	sh_box.add_theme_constant_override("separation", 0)
@@ -3318,27 +3383,22 @@ func _open_roguelike_break_page() -> void:
 	var sh_head := GameTheme.label("持有残片", 11, CYAN)
 	sh_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sh_box.add_child(sh_head)
-	var sh_lbl := GameTheme.label("%d" % shards, 26, GOLD)
-	sh_lbl.name = "RlBreakShards"
-	sh_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	sh_box.add_child(sh_lbl)
+	_brk_shards_lbl = GameTheme.label("", 26, GOLD)
+	_brk_shards_lbl.name = "RlBreakShards"
+	_brk_shards_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sh_box.add_child(_brk_shards_lbl)
 	var sh_hint := GameTheme.label("每清 5 波 +1 残片，逐段递增", 11, TEXT_DIM)
 	sh_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sh_box.add_child(sh_hint)
-	var note_text := _rl_break_note
-	if note_text == "":
-		note_text = "点击左侧属性或圆环节点选择要强化项，再点右下角强化。"
-	var note := GameTheme.label(note_text, 12, GOLD if _rl_break_note != "" else TEXT_DIM)
-	note.name = "RlBreakNote"
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(note)
-	_rl_break_note = ""
+	_brk_note_lbl = GameTheme.label("", 12, TEXT_DIM)
+	_brk_note_lbl.name = "RlBreakNote"
+	_brk_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(_brk_note_lbl)
+
 	var main := HBoxContainer.new()
 	main.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	main.add_theme_constant_override("separation", 14)
 	body.add_child(main)
-	var all_mults: Dictionary = RL_DATA.break_class_mults(cid, brk_up)
-	var counts: Dictionary = brk_up.get(cid, {}) if brk_up.get(cid, {}) is Dictionary else {}
 
 	var left_panel := PanelContainer.new()
 	left_panel.custom_minimum_size = Vector2(372, 0)
@@ -3354,21 +3414,19 @@ func _open_roguelike_break_page() -> void:
 	var left := VBoxContainer.new()
 	left.add_theme_constant_override("separation", 7)
 	left_mg.add_child(left)
-	left.add_child(GameTheme.label("属性强化 · %s" % String(cls.get("name", cid)), 14, CYAN))
+	left.add_child(GameTheme.label("属性强化", 14, CYAN))
 	left.add_child(GameTheme.label("每次强化对应倍率 +%.2f，消耗残片永久生效。" % RL_DATA.BREAK_STAT_UPGRADE_STEP, 11, TEXT_DIM))
-	for stat in RL_DATA.BREAK_STAT_KEYS:
-		left.add_child(_rl_break_stat_row(cid, stat, brk_up, shards))
+	_brk_rows_box = VBoxContainer.new()
+	_brk_rows_box.add_theme_constant_override("separation", 7)
+	left.add_child(_brk_rows_box)
 
-	var ring := RL_BREAK_RING.new()
-	ring.name = "RlBreakRing"
-	ring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ring.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ring.custom_minimum_size = Vector2(320, 320)
-	main.add_child(ring)
-	ring.setup(cid, cls, brk_up, _rl_break_stat, all_mults, level)
-	ring.stat_selected.connect(func(stat):
-		_rl_break_stat = stat
-		_open_roguelike_break_page())
+	_brk_ring = RL_BREAK_RING.new()
+	_brk_ring.name = "RlBreakRing"
+	_brk_ring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_brk_ring.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_brk_ring.custom_minimum_size = Vector2(320, 320)
+	main.add_child(_brk_ring)
+	_brk_ring.stat_selected.connect(func(stat): _rl_pick_break_stat(stat))
 
 	var right_panel := PanelContainer.new()
 	right_panel.custom_minimum_size = Vector2(360, 0)
@@ -3381,9 +3439,85 @@ func _open_roguelike_break_page() -> void:
 	right_mg.add_theme_constant_override("margin_top", 10)
 	right_mg.add_theme_constant_override("margin_bottom", 10)
 	right_panel.add_child(right_mg)
-	var right := VBoxContainer.new()
-	right.add_theme_constant_override("separation", 6)
-	right_mg.add_child(right)
+	_brk_right_box = VBoxContainer.new()
+	_brk_right_box.add_theme_constant_override("separation", 6)
+	right_mg.add_child(_brk_right_box)
+
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	body.add_child(actions)
+	var hint := GameTheme.label("破局者等级与秘法上限账号通用；职业倍率在开局时按所选职业生效。", 12, TEXT_DIM)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(hint)
+	_brk_up_btn = GameTheme.make_button("", Color("#3d6b52"), 14, 16)
+	_brk_up_btn.name = "RlBreakUpgrade"
+	_brk_up_btn.custom_minimum_size = Vector2(390, 42)
+	_brk_up_btn.pressed.connect(_rl_on_break_upgrade)
+	actions.add_child(_brk_up_btn)
+	_brk_lack_lbl = GameTheme.label("", 12, Color("#ec8a8a"))
+	_brk_lack_lbl.name = "RlBreakLack"
+	actions.add_child(_brk_lack_lbl)
+
+	_refresh_break_page(false)
+	if _brk_ring != null and is_instance_valid(_brk_ring):
+		_brk_ring.call("play_intro")
+
+
+func _refresh_break_page(animate: bool = true) -> void:
+	if _page == null or not is_instance_valid(_page) or _page_kind != "rl_break":
+		return
+	if _brk_rows_box == null or not is_instance_valid(_brk_rows_box):
+		return
+	var store = _rl_store()
+	var brk_up: Dictionary = store.load_break_upgrades()
+	var level: int = RL_DATA.break_level_from_upgrades(brk_up)
+	var shards: int = int(store.load_relic_shards())
+	var pcap: int = RL_DATA.break_passive_cap(level)
+	var cid := _rl_break_cid
+	var cls: Dictionary = RL_DATA.class_by_id(cid)
+	if cls.is_empty():
+		cid = "triangle"
+		cls = RL_DATA.class_by_id(cid)
+		_rl_break_cid = cid
+	if not RL_DATA.BREAK_STAT_KEYS.has(_rl_break_stat):
+		_rl_break_stat = "atk"
+	var all_mults: Dictionary = RL_DATA.break_class_mults(cid, brk_up)
+	var counts: Dictionary = brk_up.get(cid, {}) if brk_up.get(cid, {}) is Dictionary else {}
+
+	if _brk_tabs != null and is_instance_valid(_brk_tabs):
+		_rl_clear_children(_brk_tabs)
+		for tab_cls in RL_DATA.CLASSES:
+			var tab_cid := String(tab_cls.get("id", ""))
+			var tab_btn := GameTheme.make_button(String(tab_cls.get("name", tab_cid)),
+					Color("#445f3c") if tab_cid == cid else Color("#243247"), 15, 22)
+			tab_btn.name = "RlBreakClass_" + tab_cid
+			tab_btn.pressed.connect(func(): _rl_on_break_class(tab_cid))
+			_brk_tabs.add_child(tab_btn)
+	if _brk_level_lbl != null and is_instance_valid(_brk_level_lbl):
+		_brk_level_lbl.text = "Lv.%d" % level
+	if _brk_cap_lbl != null and is_instance_valid(_brk_cap_lbl):
+		_brk_cap_lbl.text = "秘法上限 %d / %d（Lv.2 解锁第 3 格，Lv.3 解锁第 4 格）" % [pcap, RL_DATA.MAX_PASSIVES]
+	if _brk_shards_lbl != null and is_instance_valid(_brk_shards_lbl):
+		_brk_shards_lbl.text = "%d" % shards
+	var note_text := _rl_break_note
+	if note_text == "":
+		note_text = "点击左侧属性或圆环节点选择要强化项，再点右下角强化。"
+	if _brk_note_lbl != null and is_instance_valid(_brk_note_lbl):
+		_brk_note_lbl.text = note_text
+		_brk_note_lbl.add_theme_color_override("font_color", GOLD if _rl_break_note != "" else TEXT_DIM)
+
+	_rl_clear_children(_brk_rows_box)
+	for stat in RL_DATA.BREAK_STAT_KEYS:
+		_brk_rows_box.add_child(_rl_break_stat_row(cid, stat, brk_up, shards))
+
+	if _brk_ring != null and is_instance_valid(_brk_ring):
+		_brk_ring.call("setup", cid, cls, brk_up, _rl_break_stat, all_mults, level)
+		if animate:
+			_brk_ring.call("set_selected", _rl_break_stat, true)
+
+	if _brk_right_box == null or not is_instance_valid(_brk_right_box):
+		return
+	_rl_clear_children(_brk_right_box)
 	var stat_s := _rl_break_stat
 	var stat_name := String(RL_DATA.BREAK_STAT_NAMES.get(stat_s, stat_s))
 	var stat_short := String({"atk": "攻击", "def": "防御", "hp": "生命"}.get(stat_s, stat_s))
@@ -3394,13 +3528,13 @@ func _open_roguelike_break_page() -> void:
 	next_mults[stat_s] = next_mult
 	var now_stats := _rl_break_preview_stats(cid, all_mults)
 	var next_stats := _rl_break_preview_stats(cid, next_mults)
-	right.add_child(GameTheme.label("属性详情", 12, CYAN))
+	_brk_right_box.add_child(GameTheme.label("属性详情 · %s" % String(cls.get("name", cid)), 12, CYAN))
 	var stat_title := GameTheme.label("%s ×%.2f → ×%.2f" % [stat_name, cur_mult, next_mult], 20, GOLD)
 	stat_title.name = "RlBreakStatTitle"
 	stat_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right.add_child(stat_title)
-	right.add_child(GameTheme.label("本职业已强化 %d 次 · 破局者 Lv.%d" % [int(counts.get(stat_s, 0)), level], 11, TEXT_DIM))
-	right.add_child(GameTheme.label("职业基础值（开局生效）", 12, CYAN))
+	_brk_right_box.add_child(stat_title)
+	_brk_right_box.add_child(GameTheme.label("本职业已强化 %d 次 · 破局者 Lv.%d" % [int(counts.get(stat_s, 0)), level], 11, TEXT_DIM))
+	_brk_right_box.add_child(GameTheme.label("职业基础值（开局生效）", 12, CYAN))
 	for key in RL_DATA.BREAK_STAT_KEYS:
 		var key_s := String(key)
 		var label_key := String(RL_DATA.BREAK_STAT_NAMES.get(key_s, key_s))
@@ -3409,49 +3543,59 @@ func _open_roguelike_break_page() -> void:
 		var is_selected := key_s == stat_s
 		var line_lbl := GameTheme.label("%s：%.1f → %.1f%s" % [label_key, now_v, next_v,
 				"  ← 本次" if is_selected else ""], 12, GOLD if is_selected else TEXT)
-		right.add_child(line_lbl)
-	right.add_child(GameTheme.label("说明", 12, CYAN))
+		_brk_right_box.add_child(line_lbl)
+	_brk_right_box.add_child(GameTheme.label("说明", 12, CYAN))
 	var desc := GameTheme.label("强化只提升该职业所选属性的倍率；四职业各自独立计算，破局者等级与秘法上限四职业通用。开局时：最终基础值 = 职业基础值 × 当前倍率，再加装备的固定加成。", 11, TEXT_DIM)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right.add_child(desc)
+	_brk_right_box.add_child(desc)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(spacer)
+	_brk_right_box.add_child(spacer)
 	var cost_lbl := GameTheme.label("本次消耗：%d 残片 ｜ 持有：%d" % [cost, shards], 13,
 			GOLD if shards >= cost else Color("#ec8a8a"))
 	cost_lbl.name = "RlBreakCost"
-	right.add_child(cost_lbl)
+	_brk_right_box.add_child(cost_lbl)
 	if shards < cost:
-		right.add_child(GameTheme.label("残片不足，还差 %d。" % (cost - shards), 11, Color("#ec8a8a")))
+		_brk_right_box.add_child(GameTheme.label("残片不足，还差 %d。" % (cost - shards), 11, Color("#ec8a8a")))
 
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 10)
-	body.add_child(actions)
-	var hint := GameTheme.label("破局者等级与秘法上限账号通用；职业倍率在开局时按所选职业生效。", 12, TEXT_DIM)
-	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_child(hint)
-	var up_btn := GameTheme.make_button("消耗 %d 残片强化  %s ×%.2f → ×%.2f" % [cost, stat_short, cur_mult, next_mult],
-			Color("#3d6b52"), 14, 16)
-	up_btn.name = "RlBreakUpgrade"
-	up_btn.custom_minimum_size = Vector2(390, 42)
-	up_btn.disabled = shards < cost
-	up_btn.pressed.connect(_rl_on_break_upgrade)
-	actions.add_child(up_btn)
-	if shards < cost:
-		var lack := GameTheme.label("还差 %d 残片" % (cost - shards), 12, Color("#ec8a8a"))
-		actions.add_child(lack)
+	if _brk_up_btn != null and is_instance_valid(_brk_up_btn):
+		_brk_up_btn.text = "消耗 %d 残片强化  %s ×%.2f → ×%.2f" % [cost, stat_short, cur_mult, next_mult]
+		_brk_up_btn.disabled = shards < cost
+	if _brk_lack_lbl != null and is_instance_valid(_brk_lack_lbl):
+		_brk_lack_lbl.visible = shards < cost
+		_brk_lack_lbl.text = "还差 %d 残片" % (cost - shards)
+
+
+func _rl_on_break_class(cid: String) -> void:
+	Sfx.play("keypress")
+	_rl_break_cid = cid
+	_rl_break_stat = "atk"
+	_rl_break_note = ""
+	_refresh_break_page(true)
+
+
+func _rl_pick_break_stat(stat: String) -> void:
+	if not RL_DATA.BREAK_STAT_KEYS.has(stat):
+		return
+	if stat != _rl_break_stat:
+		_rl_break_note = ""
+	_rl_break_stat = stat
+	_refresh_break_page(true)
 
 
 func _rl_on_break_upgrade() -> void:
 	var store = _rl_store()
 	var res: Dictionary = store.upgrade_break_stat(_rl_break_cid, _rl_break_stat)
-	if bool(res.get("ok", false)):
+	var ok := bool(res.get("ok", false))
+	if ok:
 		_rl_break_note = "强化成功：%s·%s 倍率升至 ×%.2f（消耗 %d 残片，剩余 %d，破局者 Lv.%d）" % [
 				RL_DATA.class_name_of(_rl_break_cid), String(RL_DATA.BREAK_STAT_NAMES.get(_rl_break_stat, _rl_break_stat)),
 				float(res.get("value", 1.0)), int(res.get("cost", 0)), int(res.get("shards", 0)), int(res.get("level", 1))]
 	else:
 		_rl_break_note = "强化失败：%s" % String(res.get("reason", "未知原因"))
-	_open_roguelike_break_page()
+	_refresh_break_page(false)
+	if ok and _brk_ring != null and is_instance_valid(_brk_ring):
+		_brk_ring.call("play_upgrade", _rl_break_stat)
 
 
 func _rl_upgrade_find(items: Array, uid: String) -> Dictionary:

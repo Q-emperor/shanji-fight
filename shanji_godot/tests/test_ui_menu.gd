@@ -1078,10 +1078,16 @@ func _check_grand_modes(menu: Node) -> void:
 			and brk_page.find_child("RlBreakStat_atk", true, false) != null
 			and brk_page.find_child("RlBreakStat_def", true, false) != null
 			and brk_page.find_child("RlBreakStat_hp", true, false) != null, true)
+	var ring_before := brk_page.find_child("RlBreakRing", true, false) if brk_page != null else null
+	_eq("破局者圆环带动态演出接口", ring_before != null
+			and ring_before.has_method("play_intro") and ring_before.has_method("play_upgrade")
+			and ring_before.has_method("set_selected"), true)
 	var def_row := brk_page.find_child("RlBreakStat_def", true, false) as Button if brk_page != null else null
 	if def_row != null:
 		def_row.pressed.emit()
 	brk_page = menu.get("_page") as Control
+	var ring_after := brk_page.find_child("RlBreakRing", true, false) if brk_page != null else null
+	_eq("切换属性只刷新页面内容、不重建圆环", ring_before != null and ring_before == ring_after, true)
 	var def_title := brk_page.find_child("RlBreakStatTitle", true, false) as Label if brk_page != null else null
 	_eq("点击属性行显示对应倍率预览", def_title != null and def_title.text.contains("防御"), true)
 	var brk_before := int(rl_store.load_break_progress().get("level", 1))

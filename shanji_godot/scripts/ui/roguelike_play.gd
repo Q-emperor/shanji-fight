@@ -28,6 +28,7 @@ var _font: Font
 var _warehouse_items: Array = []
 var _hover_slot := -1
 var _floaters: Array = []
+var _anim_t := 0.0
 var _flashes: Array = []
 var _last_state := ""
 var _last_wave := -1
@@ -1058,6 +1059,7 @@ func _show_rest_overlay() -> void:
 
 
 func _process(delta: float) -> void:
+	_anim_t += delta
 	_sync_state_ui()
 	if String(sim.state) in ["playing", "rest"]:
 		sim.tick(delta * _time_scale())
@@ -1703,10 +1705,24 @@ func _draw_board() -> void:
 	draw_rect(lane_rect, LANE_BG, true)
 	draw_rect(lane_rect, Color(0.62, 0.74, 0.84, 0.30), false, 1.0)
 	var cy := _world_to_screen(Vector2(0, D.LANE_Y)).y
-	var x := lane_x0 + 12.0
+	# 流光/粒子：道路虚线缓慢流动，边框随呼吸明暗。
+	var flow_t := fmod(_anim_t * 14.0, 40.0)
+	var x := lane_x0 + 12.0 - 40.0 + flow_t
 	while x < lane_x1 - 12.0:
-		draw_line(Vector2(x, cy), Vector2(minf(x + 22.0, lane_x1 - 12.0), cy), LANE_LINE, 2.0)
+		var x0 := maxf(x, lane_x0 + 12.0)
+		var x1 := minf(x + 22.0, lane_x1 - 12.0)
+		if x1 > x0:
+			draw_line(Vector2(x0, cy), Vector2(x1, cy), LANE_LINE, 2.0)
 		x += 40.0
+	var scan_t := fmod(_anim_t * 0.085, 1.0)
+	var scan_x := lerpf(lane_x0, lane_x1, scan_t)
+	draw_line(Vector2(scan_x, cy), Vector2(minf(scan_x + 46.0, lane_x1), cy),
+			Color(0.62, 0.86, 0.96, 0.16), 7.0)
+	for i in 20:
+		var fx := lane_x0 + 26.0 + fmod(float(i) * 137.3, maxf(40.0, lane_x1 - lane_x0 - 52.0))
+		var fy := lane_rect.end.y - 6.0 - fmod(float(i) * 31.7 + _anim_t * (7.0 + float(i % 5) * 2.0), maxf(20.0, lane_rect.size.y - 12.0))
+		var fa := 0.10 + 0.09 * (0.5 + 0.5 * sin(_anim_t * 1.3 + float(i) * 1.7))
+		draw_circle(Vector2(fx, fy), 1.6 + float(i % 3) * 0.6, Color(0.72, 0.88, 1.0, fa))
 	var sx := _world_to_screen(Vector2(D.LANE_LEFT - 18.0, D.LANE_Y))
 	draw_arc(sx, 26.0 * s, -PI * 0.5, PI * 0.5, 18, Color(0.9, 0.35, 0.3, 0.7), 2.0)
 	draw_string(_font, Vector2(lane_x0 + 6.0, lane_rect.position.y - 8.0), "出怪口", HORIZONTAL_ALIGNMENT_LEFT, 80.0, 12, Color(0.9, 0.55, 0.5, 0.8))
@@ -1786,7 +1802,11 @@ func _draw_board() -> void:
 	if not sim.hero_class.is_empty():
 		var hcol := Color(String(sim.hero_class.get("color", "e07b2f")))
 		var hr := D.HERO_RADIUS * s
-		draw_arc(hero_screen, hr + 8.0 * s, 0.0, TAU, 40, Color(hcol.r, hcol.g, hcol.b, 0.25), 2.0)
+		var pulse := 0.5 + 0.5 * sin(_anim_t * 2.4)
+		draw_arc(hero_screen, hr + (8.0 + 2.0 * pulse) * s, 0.0, TAU, 40,
+				Color(hcol.r, hcol.g, hcol.b, 0.16 + 0.14 * pulse), 2.0)
+		draw_arc(hero_screen, hr + (5.0 + 2.5 * pulse) * s, 0.0, TAU, 40,
+				Color(hcol.r, hcol.g, hcol.b, 0.08 + 0.08 * pulse), 1.0)
 		_draw_shape(hero_screen, hr, String(sim.hero_class.get("shape", "triangle")), hcol)
 		var hbw := 96.0 * s
 		var hby := hero_screen.y - hr - 24.0 * s
@@ -1817,6 +1837,9 @@ func _draw_board() -> void:
 	if float(sim.base_max_hp) > 0.0:
 		var base_screen := _world_to_screen(Vector2(D.BASE_X, D.LANE_Y))
 		var base_col := Color("#c9a35a")
+		var bpulse := 0.5 + 0.5 * sin(_anim_t * 1.9 + 0.7)
+		draw_arc(base_screen, D.BASE_RADIUS * s * (1.25 + 0.12 * bpulse), 0.0, TAU, 32,
+				Color(0.9, 0.76, 0.42, 0.10 + 0.10 * bpulse), 2.0)
 		_draw_shape(base_screen, D.BASE_RADIUS * s, "square", base_col)
 		_draw_shape(base_screen, D.BASE_RADIUS * 0.48 * s, "diamond", base_col.darkened(0.25))
 		var bbw := 96.0 * s
