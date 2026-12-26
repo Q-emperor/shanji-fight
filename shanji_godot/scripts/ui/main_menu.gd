@@ -22,6 +22,8 @@ const MODE_ROGUE_PORTAL := preload("res://assets/ui/rogue_portal_card.jpg")
 const MODE_RIPPLE_SHADER := preload("res://scripts/ui/mode_ripple.gdshader")
 const RL_DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 const RL_STORE := preload("res://scripts/roguelike/roguelike_store.gd")
+const CODEX_BG_PATH := "res://assets/ui/codex_bg.webp"
+const CODEX_PAGE_KINDS := ["codex", "heroes", "card_types", "cards", "events"]
 const MENU_BG_DIM := Color(0.020, 0.038, 0.060, 0.62)
 
 ## 左侧栏宽度 = 屏幕宽度 × 黄金分割的一半（0.618 / 2 ≈ 0.309）。
@@ -130,6 +132,11 @@ var _page_layer: Control
 var _page: Control
 var _page_kind := ""
 var _page_back := Callable()
+var _codex_bg_tex: Texture2D
+var _codex_bg_shade: GradientTexture2D
+var _codex_page_tween: Tween
+var _codex_exit_overlay: Control
+var _codex_exit_tween: Tween
 var _mode_boxes: Dictionary = {}
 var _single_mode_title: Label
 var _single_mode_desc: Label
@@ -1247,8 +1254,136 @@ func _section_title(text: String) -> Label:
 # 分页框架：每层独立绘制，页头「‹ 返回 ESC 标题 EN」
 # ---------------------------------------------------------------------------
 
+func _is_codex_page_kind(kind: String) -> bool:
+	return CODEX_PAGE_KINDS.has(kind)
+
+
+func _codex_bg_texture() -> Texture2D:
+	if _codex_bg_tex == null and ResourceLoader.exists(CODEX_BG_PATH):
+		_codex_bg_tex = load(CODEX_BG_PATH) as Texture2D
+	return _codex_bg_tex
+
+
+func _codex_bg_shade_texture() -> Texture2D:
+	if _codex_bg_shade == null:
+		var grad := Gradient.new()
+		grad.offsets = PackedFloat32Array([0.0, 0.18, 0.40, 0.58, 0.78, 1.0])
+		grad.colors = PackedColorArray([
+			Color(0.012, 0.024, 0.040, 0.88),
+			Color(0.012, 0.024, 0.040, 0.42),
+			Color(0.012, 0.024, 0.040, 0.26),
+			Color(0.012, 0.024, 0.040, 0.50),
+			Color(0.012, 0.024, 0.040, 0.82),
+			Color(0.012, 0.024, 0.040, 0.95),
+		])
+		var tex := GradientTexture2D.new()
+		tex.gradient = grad
+		tex.width = 8
+		tex.height = 256
+		tex.fill_from = Vector2(0.0, 0.0)
+		tex.fill_to = Vector2(0.0, 1.0)
+		_codex_bg_shade = tex
+	return _codex_bg_shade
+
+
+func _build_codex_bg(page: Control) -> TextureRect:
+	var bg := TextureRect.new()
+	bg.name = "CodexBg"
+	bg.texture = _codex_bg_texture()
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(bg)
+	var tint := ColorRect.new()
+	tint.name = "CodexBgTint"
+	tint.color = Color(0.018, 0.032, 0.050, 0.28)
+	tint.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(tint)
+	var shade := TextureRect.new()
+	shade.name = "CodexBgShade"
+	shade.texture = _codex_bg_shade_texture()
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(shade)
+	return bg
+
+
+func _build_codex_bottom_nav(back_label: String, on_back: Callable) -> void:
+	var nav := HBoxContainer.new()
+	nav.name = "CodexBottomNav"
+	nav.anchor_left = 0.0
+	nav.anchor_top = 1.0
+	nav.anchor_right = 0.0
+	nav.anchor_bottom = 1.0
+	nav.offset_left = 44.0
+	nav.offset_top = -66.0
+	nav.offset_right = 400.0
+	nav.offset_bottom = -24.0
+	nav.alignment = BoxContainer.ALIGNMENT_BEGIN
+	nav.add_theme_constant_override("separation", 12)
+	nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var back := _nav_button("‹ " + back_label, func():
+		Sfx.play("keypress")
+		on_back.call())
+	back.name = "PageBack"
+	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nav.add_child(back)
+	var esc := Label.new()
+	esc.text = "ESC"
+	esc.add_theme_font_size_override("font_size", 10)
+	esc.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.62))
+	esc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nav.add_child(esc)
+	_page.add_child(nav)
+
+
+func _start_codex_bg_motion(bg: TextureRect) -> void:
+	await get_tree().process_frame
+	if not is_instance_valid(bg) or bg.get_parent() != _page:
+		return
+	bg.pivot_offset = bg.size * 0.5
+	bg.scale = Vector2(1.055, 1.055)
+	var tw := bg.create_tween()
+	tw.tween_property(bg, "scale", Vector2.ONE, 1.4).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _play_codex_page_in(prev_codex: bool, margin: MarginContainer, bg: TextureRect) -> void:
+	if _page == null or not is_instance_valid(_page):
+		return
+	if _codex_page_tween != null and _codex_page_tween.is_valid():
+		_codex_page_tween.kill()
+	_codex_page_tween = create_tween()
+	_codex_page_tween.set_parallel(true)
+	if not prev_codex:
+		_page.modulate.a = 0.0
+		_codex_page_tween.tween_property(_page, "modulate:a", 1.0, 0.42) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		if bg != null:
+			call_deferred("_start_codex_bg_motion", bg)
+	margin.offset_top = 14.0
+	margin.offset_bottom = 14.0
+	margin.modulate.a = 0.0
+	_codex_page_tween.tween_property(margin, "offset_top", 0.0, 0.32) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).set_delay(0.04)
+	_codex_page_tween.tween_property(margin, "offset_bottom", 0.0, 0.32) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).set_delay(0.04)
+	_codex_page_tween.tween_property(margin, "modulate:a", 1.0, 0.30).set_delay(0.04)
+
+
 func _make_page(kind: String, title: String, en: String, back_label: String,
 		on_back: Callable) -> VBoxContainer:
+	var prev_codex := _is_codex_page_kind(_page_kind)
+	var codex_page := _is_codex_page_kind(kind)
+	if _codex_exit_overlay != null and is_instance_valid(_codex_exit_overlay):
+		_codex_exit_overlay.queue_free()
+		_codex_exit_overlay = null
+	if _codex_exit_tween != null and _codex_exit_tween.is_valid():
+		_codex_exit_tween.kill()
+		_codex_exit_tween = null
 	_clear_page()
 	_reset_home_hover()
 	_page_kind = kind
@@ -1262,17 +1397,21 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	_page.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_page_layer.add_child(_page)
 
-	var overlay := ColorRect.new()
-	overlay.color = Color(0.018, 0.032, 0.050, 0.90)
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_page.add_child(overlay)
+	var bg_node: TextureRect = null
+	if codex_page:
+		bg_node = _build_codex_bg(_page)
+	else:
+		var overlay := ColorRect.new()
+		overlay.color = Color(0.018, 0.032, 0.050, 0.90)
+		overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+		overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_page.add_child(overlay)
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 44)
 	margin.add_theme_constant_override("margin_top", 26)
 	margin.add_theme_constant_override("margin_right", 44)
-	margin.add_theme_constant_override("margin_bottom", 26)
+	margin.add_theme_constant_override("margin_bottom", 74 if codex_page else 26)
 	_page.add_child(margin)
 
 	var root := VBoxContainer.new()
@@ -1282,26 +1421,33 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 16)
 	root.add_child(header)
-	var back := _nav_button("‹ " + back_label, func():
-		Sfx.play("keypress")
-		on_back.call())
-	back.name = "PageBack"
-	header.add_child(back)
-	var esc := Label.new()
-	esc.text = "ESC"
-	esc.add_theme_font_size_override("font_size", 10)
-	esc.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.55))
-	esc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header.add_child(esc)
+	if not codex_page:
+		var back := _nav_button("‹ " + back_label, func():
+			Sfx.play("keypress")
+			on_back.call())
+		back.name = "PageBack"
+		header.add_child(back)
+		var esc := Label.new()
+		esc.text = "ESC"
+		esc.add_theme_font_size_override("font_size", 10)
+		esc.add_theme_color_override("font_color", Color(0.72, 0.79, 0.86, 0.55))
+		esc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		header.add_child(esc)
 	var title_lbl := Label.new()
 	title_lbl.text = title
 	title_lbl.add_theme_font_size_override("font_size", 34)
 	title_lbl.add_theme_color_override("font_color", Color("#f2f5f9"))
+	if codex_page:
+		title_lbl.add_theme_color_override("font_outline_color", Color(0.010, 0.020, 0.034, 0.92))
+		title_lbl.add_theme_constant_override("outline_size", 6)
 	header.add_child(title_lbl)
 	var en_lbl := Label.new()
 	en_lbl.text = en
 	en_lbl.add_theme_font_size_override("font_size", 11)
 	en_lbl.add_theme_color_override("font_color", TEXT_DIM)
+	if codex_page:
+		en_lbl.add_theme_color_override("font_outline_color", Color(0.010, 0.020, 0.034, 0.88))
+		en_lbl.add_theme_constant_override("outline_size", 4)
 	en_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(en_lbl)
 
@@ -1314,10 +1460,16 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 14)
 	root.add_child(body)
+	if codex_page:
+		_build_codex_bottom_nav(back_label, on_back)
+		_play_codex_page_in(prev_codex, margin, bg_node)
 	return body
 
 
 func _clear_page() -> void:
+	if _codex_page_tween != null and _codex_page_tween.is_valid():
+		_codex_page_tween.kill()
+	_codex_page_tween = null
 	_reset_history_portal(true)
 	_mode_boxes.clear()
 	_single_mode_title = null
@@ -1352,7 +1504,53 @@ func _clear_page() -> void:
 
 
 func _close_page() -> void:
+	if _is_codex_page_kind(_page_kind):
+		_play_codex_exit_snapshot()
 	_clear_page()
+
+
+## 退回大厅时留一张图鉴页快照，向左下角收拢淡出。
+func _play_codex_exit_snapshot() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var vtex := vp.get_texture()
+	if vtex == null:
+		return
+	var img := vtex.get_image()
+	if img == null or img.is_empty():
+		return
+	if _codex_exit_overlay != null and is_instance_valid(_codex_exit_overlay):
+		_codex_exit_overlay.queue_free()
+		_codex_exit_overlay = null
+	if _codex_exit_tween != null and _codex_exit_tween.is_valid():
+		_codex_exit_tween.kill()
+		_codex_exit_tween = null
+	var overlay := TextureRect.new()
+	overlay.name = "CodexExitSnapshot"
+	overlay.texture = ImageTexture.create_from_image(img)
+	overlay.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	overlay.stretch_mode = TextureRect.STRETCH_SCALE
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 100
+	overlay.pivot_offset = Vector2(0.0, size.y)
+	add_child(overlay)
+	_codex_exit_overlay = overlay
+	_codex_exit_tween = create_tween()
+	_codex_exit_tween.set_parallel(true)
+	_codex_exit_tween.tween_property(overlay, "position", Vector2(-170.0, 120.0), 0.42) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_codex_exit_tween.tween_property(overlay, "scale", Vector2(0.80, 0.80), 0.42) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_codex_exit_tween.tween_property(overlay, "modulate:a", 0.0, 0.26).set_delay(0.16)
+	_codex_exit_tween.chain().tween_callback(func():
+		if is_instance_valid(overlay):
+			overlay.queue_free()
+		if _codex_exit_overlay == overlay:
+			_codex_exit_overlay = null)
 
 
 func _on_page_back() -> void:
@@ -3936,7 +4134,7 @@ func _select_codex_hero(hero_name: String) -> void:
 			_codex_hero_skills_box.add_child(sk_desc)
 
 
-## 牌意一览第一层：基本牌 / 锦囊牌 / 装备牌，三张牌复用图鉴入口的牌面。
+## 牌意一览第一层：基本牌 / 锦囊牌 / 装备牌，三张牌使用单独设计的牌面。
 func _open_card_type_hub() -> void:
 	var body := _make_page("card_types", "牌意一览", "CARD GUIDE", "图鉴", _open_codex_hub)
 	var hub := CodexHub.new()
@@ -3951,6 +4149,7 @@ func _open_card_type_hub() -> void:
 			"icon": String(info["icon"]),
 			"type": String(info["type"]),
 			"badge": String(info["badge"]),
+			"face": kind,
 			"node": "CodexCard%s" % String(kind).capitalize(),
 		})
 	hub.entries_override = entries
@@ -4958,6 +5157,15 @@ func _maybe_shot() -> void:
 			_debug_ripple_freeze = -1.0
 		else:
 			await _transition_to_mode(rtarget, size * Vector2(0.55, 0.5))
+	if args.has("--codex-exit") and (_page_kind == "codex" or _page_kind == "card_types"):
+		await get_tree().create_timer(0.9).timeout
+		_on_page_back()
+		await get_tree().create_timer(0.17).timeout
+		var img_exit := get_viewport().get_texture().get_image()
+		img_exit.save_png("user://codex_exit_shot.png")
+		print("退场截图已存 ", OS.get_user_data_dir(), "/codex_exit_shot.png")
+		get_tree().quit()
+		return
 	await get_tree().create_timer(1.2).timeout
 	var img := get_viewport().get_texture().get_image()
 	img.save_png("user://menu_shot.png")

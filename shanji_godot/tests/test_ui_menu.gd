@@ -322,6 +322,19 @@ func _check_codex_pages(menu: Node) -> void:
 		return
 	var cards: Array = hub.call("cards")
 	_eq("图鉴入口三张闪光牌", cards.size(), 3)
+	var codex_faces: Array = []
+	for c in cards:
+		codex_faces.append((c as Node).get("_face_tex"))
+	var bg_rect := page.find_child("CodexBg", true, false) as TextureRect
+	_eq("图鉴页使用夜景阶梯背景图", bg_rect != null and bg_rect.texture != null, true)
+	var codex_nav := page.find_child("CodexBottomNav", true, false) as Control
+	_eq("图鉴回到大厅按钮移到左下角",
+			codex_nav != null and is_equal_approx(codex_nav.anchor_top, 1.0)
+			and is_equal_approx(codex_nav.anchor_bottom, 1.0), true)
+	_eq("左下角返回按钮就是大厅返回", codex_nav != null and codex_nav.find_child("PageBack", true, false) != null, true)
+	_eq("图鉴背景带暗色遮罩与上下渐变",
+			page.find_child("CodexBgTint", true, false) != null
+			and page.find_child("CodexBgShade", true, false) != null, true)
 	var titles: Array = []
 	for c in cards:
 		titles.append(String((c as Node).get("title")))
@@ -429,6 +442,19 @@ func _check_codex_pages(menu: Node) -> void:
 				String(type_cards[2].get("card_type"))], ["基本", "锦囊", "装备"])
 		_eq("牌类入口角标为基/锦/装", [String(type_cards[0].get("badge_text")), String(type_cards[1].get("badge_text")),
 				String(type_cards[2].get("badge_text"))], ["基", "锦", "装"])
+		_eq("牌类入口三张牌有独立牌面",
+				[String(type_cards[0].get("face_key")), String(type_cards[1].get("face_key")),
+				String(type_cards[2].get("face_key"))], ["basic", "stratagem", "equipment"])
+		var type_faces: Array = []
+		for c in type_cards:
+			type_faces.append((c as Node).get("_face_tex"))
+		_eq("牌类入口三张牌面都加载成功",
+				[type_faces[0] != null, type_faces[1] != null, type_faces[2] != null], [true, true, true])
+		_eq("牌类入口牌面与图鉴入口三张牌不同",
+				[type_faces[0] != codex_faces[0], type_faces[1] != codex_faces[1], type_faces[2] != codex_faces[2]],
+				[true, true, true])
+		_eq("牌类入口三张牌面各不相同",
+				type_faces[0] != type_faces[1] and type_faces[1] != type_faces[2] and type_faces[0] != type_faces[2], true)
 		await process_frame
 		_eq("牌类入口三张牌也有角落飞入动画", bool(type_hub.call("is_intro_running")), true)
 		type_hub.call("finish_intro")

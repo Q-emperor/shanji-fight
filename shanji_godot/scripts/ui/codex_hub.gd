@@ -71,6 +71,7 @@ func _build() -> void:
 		card.icon_kind = String(e["icon"])
 		card.card_type = String(e["type"])
 		card.badge_text = String(e["badge"])
+		card.face_key = String(e.get("face", ""))
 		card.chosen.connect(func(): chosen.emit(String(e["kind"])))
 		add_child(card)
 		_cards.append(card)

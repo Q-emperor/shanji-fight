@@ -16,11 +16,17 @@ const CONTROL_W := 236.0
 const CONTROL_H := 340.0
 const RADIUS := 10.0
 const ICON_SIZE := 78.0
-## 三张入口牌的生图牌面（按牌类型取用；资源缺失时退回纯纸色渐变）。
+## 图鉴入口牌面：按牌类型取用；资源缺失时退回纯纸色渐变。
 const FACE_BY_TYPE := {
 	"基本": "res://assets/ui/codex_face_heroes.webp",
 	"锦囊": "res://assets/ui/codex_face_cards.webp",
 	"装备": "res://assets/ui/codex_face_events.webp",
+}
+## 牌义一览三张牌单独设计的牌面（face_key 优先于 card_type）。
+const FACE_BY_KEY := {
+	"basic": "res://assets/ui/codex_face_basic.webp",
+	"stratagem": "res://assets/ui/codex_face_stratagem.webp",
+	"equipment": "res://assets/ui/codex_face_equipment.webp",
 }
 
 var title := ""
@@ -30,6 +36,8 @@ var icon_kind := "codex"
 var card_type := "基本"
 ## 右上角角标文字；空串时用类型主题里的「基/锦/装」。
 var badge_text := ""
+## 可选：指定独立牌面键（basic / stratagem / equipment），空串时按 card_type 取图鉴牌面。
+var face_key := ""
 
 var _hovered := false
 var _press := 0.0
@@ -65,7 +73,9 @@ func _paper() -> Dictionary:
 
 func _ready() -> void:
 	var th := _paper()
-	var face_path := String(FACE_BY_TYPE.get(card_type, ""))
+	var face_path := String(FACE_BY_KEY.get(face_key, "")) if face_key != "" else ""
+	if face_path == "":
+		face_path = String(FACE_BY_TYPE.get(card_type, ""))
 	if face_path != "" and ResourceLoader.exists(face_path):
 		_face_tex = load(face_path) as Texture2D
 	_icon = LobbyIcon.new()
@@ -156,11 +166,17 @@ func _draw() -> void:
 	## 牌下方：名称 + 英文小字
 	var name_size := 24
 	var name_w := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x
-	draw_string(font, Vector2((size.x - name_w) * 0.5, CARD_H + 34.0), title,
+	var name_pos := Vector2((size.x - name_w) * 0.5, CARD_H + 34.0)
+	draw_string(font, name_pos + Vector2(0.0, 2.0), title,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, name_size, Color(0.012, 0.020, 0.032, 0.82))
+	draw_string(font, name_pos, title,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, name_size, GameTheme.TEXT)
 	var en_size := 11
 	var en_w := font.get_string_size(en, HORIZONTAL_ALIGNMENT_LEFT, -1, en_size).x
-	draw_string(font, Vector2((size.x - en_w) * 0.5, CARD_H + 55.0), en,
+	var en_pos := Vector2((size.x - en_w) * 0.5, CARD_H + 55.0)
+	draw_string(font, en_pos + Vector2(0.0, 1.4), en,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, en_size, Color(0.012, 0.020, 0.032, 0.78))
+	draw_string(font, en_pos, en,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, en_size, GameTheme.TEXT_DIM)
 
 
