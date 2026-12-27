@@ -7,14 +7,15 @@
 - Release 标题：山鸡杀 V1 v0.9.0 朋友版 / 山鸡杀 V2 v0.27.1 朋友版
 - tag：v0.9.0（保持原样，不改历史 tag）；asset：shanji-fight-0.9.0-friends.zip（保持原样）
 - GitHub 只上传朋友版 zip；V2 同样上传。
-- 保留策略：本地每条线最近 5 个 + 该线最后稳定版；GitHub 每条线最近 3 个 + 该线最后稳定版。
+- 留存策略：GitHub 作为历史存档**全量留存，不自动清理**；本地每条线最近 5 个 + 该线最后稳定版，
+  方便回溯和修改最近版本的错误。retention 只清理本地即可。
 
 用法：
     python tools/release.py publish 0.27.1 --upload
     python tools/release.py publish 0.9.0 --zip ..\\历史版本\\0.9.0\\山鸡杀0.9.0朋友版.zip --skip-verify --upload
     python tools/release.py rename            # 只预览旧 Release 标题
     python tools/release.py rename --apply    # 改标题（不动 tag/asset）
-    python tools/release.py retention         # 出本地 + GitHub 清理清单（不动文件）
+    python tools/release.py retention         # 出本地清理清单 + GitHub 全量核对（不动文件）
 
 环境变量：
     GH_TOKEN / GITHUB_TOKEN   GitHub token（需要 repo 权限）
@@ -365,25 +366,17 @@ def cmd_retention(args) -> int:
     if not local_versions:
         print("（历史版本目录为空）")
 
-    # GitHub
-    print(f"\n== GitHub 保留（每条线最近 {args.github_keep} 个 + 该线最后稳定版） ==")
+    # GitHub：历史存档，全量留存，不提供自动清理
+    print("\n== GitHub 历史存档（全量留存，不自动清理） ==")
     releases = list_releases()
     gh_versions = [v for _, v in iter_versioned(releases)]
-    gh_keep = keep_map(gh_versions, args.github_keep)
-    gh_remove = []
-    for line in sorted(gh_keep):
-        keep, anchor = gh_keep[line]
+    for line in sorted({version_line(v) for v in gh_versions}):
         ordered = sorted([v for v in gh_versions if version_line(v) == line],
                          key=parse_version, reverse=True)
-        print(f"{line}：保留 {', '.join(sorted(keep, key=parse_version, reverse=True))}"
-              f"（线末稳定版 {anchor}）")
-        for v in ordered:
-            if v not in keep:
-                gh_remove.append(v)
-                print(f"  - 待清理：v{v}（{release_title(v)}）")
-    print(f"\n汇总：本地待清理 {len(local_remove)} 个目录；GitHub 待清理 {len(gh_remove)} 个 Release。")
-    if not args.apply_local and not args.apply_github:
-        print("[dry-run] 默认不删除任何东西；确认清单后再显式执行。")
+        print(f"{line}：{len(ordered)} 个 Release 全量留存（{', '.join(ordered)}）")
+    print(f"\n汇总：本地待清理 {len(local_remove)} 个目录；GitHub 全量留存 {len(gh_versions)} 个 Release（不删除）。")
+    if not args.apply_local:
+        print("[dry-run] 默认不删除任何东西；确认本地清理清单后再显式执行 --apply-local --yes。")
         return 0
     if args.apply_local:
         if not args.yes:
@@ -395,14 +388,6 @@ def cmd_retention(args) -> int:
             import shutil
             shutil.rmtree(target)
             print(f"已删除本地：{target}")
-    if args.apply_github:
-        if not args.yes:
-            raise SystemExit("删除 GitHub Release 需要同时加 --yes --apply-github。")
-        by_tag = {rel["tag_name"]: rel for rel, _ in iter_versioned(releases)}
-        for v in gh_remove:
-            rel = by_tag["v" + v]
-            gh("DELETE", f"/repos/{REPO}/releases/{rel['id']}", expect=(204,))
-            print(f"已删除 GitHub Release：v{v}（tag 可能仍保留，按需另清）")
     return 0
 
 
@@ -428,9 +413,7 @@ def main(config_args=None) -> int:
 
     t = sub.add_parser("retention", help="生成保留/清理清单（默认 dry-run）")
     t.add_argument("--local-keep", type=int, default=5)
-    t.add_argument("--github-keep", type=int, default=3)
     t.add_argument("--apply-local", action="store_true")
-    t.add_argument("--apply-github", action="store_true")
     t.add_argument("--yes", action="store_true", help="确认执行删除")
     t.set_defaults(func=cmd_retention)
 
