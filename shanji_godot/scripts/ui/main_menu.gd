@@ -4224,7 +4224,7 @@ func _open_platform_from_modes() -> void:
 	_play_paper_scroll_transition(origin, press_rect)
 
 
-## 「墨卷入画」：旧页面定格成快照，点击处金线裂开，纸卷向两翼展开露出「选择对战方式」。
+## 「墨卷入画」：真实手卷先从两侧卷到点击处，把旧页面卷进去；停顿一瞬后再向两翼卷出去，露出「选择对战方式」。
 func _play_paper_scroll_transition(origin: Vector2, press_rect: Rect2) -> void:
 	if _mode_transition_active:
 		return
@@ -4266,7 +4266,7 @@ func _play_paper_scroll_transition(origin: Vector2, press_rect: Rect2) -> void:
 		_set_paper_scroll_progress(_debug_paper_scroll_freeze)
 		return
 	_paper_scroll_tween = create_tween()
-	_paper_scroll_tween.tween_method(_set_paper_scroll_progress, 0.0, 1.0, 1.05) \
+	_paper_scroll_tween.tween_method(_set_paper_scroll_progress, 0.0, 1.0, 1.25) \
 			.set_trans(Tween.TRANS_LINEAR)
 	_paper_scroll_tween.tween_callback(_finish_paper_scroll_transition)
 
@@ -4275,7 +4275,8 @@ func _set_paper_scroll_progress(v: float) -> void:
 	if _paper_scroll_overlay != null and is_instance_valid(_paper_scroll_overlay):
 		_paper_scroll_overlay.call("set_t", v)
 	if _page != null and is_instance_valid(_page):
-		var settle := clampf(v / 0.92, 0.0, 1.0)
+		## 卷进去阶段新页还盖在卷面后面，卷出去开始（0.42）后再从略放大收到正常尺寸。
+		var settle := clampf((v - 0.42) / 0.50, 0.0, 1.0)
 		var inv := 1.0 - settle
 		_page.scale = Vector2.ONE * (1.035 - 0.035 * (1.0 - inv * inv * inv))
 

@@ -889,12 +889,30 @@ func _check_grand_modes(menu: Node) -> void:
 	var scroll_art_tex: Texture2D = scroll_mat.get_shader_parameter("scroll_art") if scroll_mat != null else null
 	_eq("墨卷转场使用真实手卷贴图", scroll_mat != null and scroll_art_tex != null
 			and scroll_art_tex.resource_path == "res://assets/ui/scroll_handscroll.webp", true)
-	_eq("墨卷卷面起手两轴合拢", scroll_overlay != null
-			and absf(float(scroll_overlay.call("get_left")) - float(scroll_overlay.call("get_right"))) < 0.01
-			and float(scroll_overlay.call("get_left")) > 100.0, true)
 	_eq("墨卷卷面为横向 16:9 手卷", scroll_art_tex != null
 			and scroll_art_tex.get_width() == 1536 and scroll_art_tex.get_height() == 860, true)
-	await create_timer(1.15).timeout
+	_eq("墨卷卷面起手铺在两侧、中间露出旧页快照", scroll_overlay != null and scroll_mat != null
+			and float(scroll_overlay.call("get_left")) < 5.0
+			and float(scroll_overlay.call("get_right")) > 1275.0
+			and float(scroll_mat.get_shader_parameter("show_snapshot")) > 0.5, true)
+	# 手动拨到关键帧：先验证「卷进去 → 两轴合拢」，再验证「卷出去 → 向两翼打开」。
+	scroll_overlay.call("set_t", 0.20)
+	_eq("墨卷卷进去中段：两轴相向而行且仍盖着旧页", scroll_overlay != null
+			and float(scroll_overlay.call("get_left")) > 5.0
+			and float(scroll_overlay.call("get_right")) < 1275.0
+			and float(scroll_overlay.call("get_left")) < float(scroll_overlay.call("get_right"))
+			and float(scroll_mat.get_shader_parameter("show_snapshot")) > 0.5, true)
+	scroll_overlay.call("set_t", 0.39)
+	_eq("墨卷卷进去结束：两轴在点击处合拢成卷", scroll_overlay != null
+			and absf(float(scroll_overlay.call("get_left")) - float(scroll_overlay.call("get_right"))) < 0.01
+			and float(scroll_overlay.call("get_left")) > 100.0
+			and float(scroll_mat.get_shader_parameter("show_snapshot")) < 0.5, true)
+	scroll_overlay.call("set_t", 0.72)
+	_eq("墨卷卷出去：两轴向两翼打开露出新页", scroll_overlay != null
+			and float(scroll_overlay.call("get_left")) < float(scroll_overlay.call("get_right"))
+			and float(scroll_overlay.call("get_right")) > 600.0
+			and float(scroll_mat.get_shader_parameter("show_snapshot")) < 0.5, true)
+	await create_timer(1.40).timeout
 	_eq("点击纸上谈兵进入单机/联机选择", String(menu.get("_page_kind")), "platform")
 	_eq("墨卷转场结束后遮罩清空", menu.find_child("PaperScrollTransition", true, false) == null, true)
 	_eq("墨卷转场结束后不再锁定交互", bool(menu.get("_mode_transition_active")), false)
