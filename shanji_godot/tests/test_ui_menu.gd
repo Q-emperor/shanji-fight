@@ -902,17 +902,26 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("单机/联机选择页有联机大卡按钮", online_entry != null, true)
 	var solo_entry_art := platform_page.find_child("PlatformCardSoloArt", true, false) as TextureRect if platform_page != null else null
 	var online_entry_art := platform_page.find_child("PlatformCardOnlineArt", true, false) as TextureRect if platform_page != null else null
-	_eq("单机大卡使用纸上谈兵立绘", solo_entry_art != null and solo_entry_art.texture != null
-			and solo_entry_art.texture.resource_path == "res://assets/ui/paper_mode_portrait.webp", true)
-	_eq("联机大卡使用月夜卷轴场景图", online_entry_art != null and online_entry_art.texture is AtlasTexture
-			and (online_entry_art.texture as AtlasTexture).atlas != null
-			and (online_entry_art.texture as AtlasTexture).atlas.resource_path == "res://assets/ui/mode_roguelike_bg.png", true)
-	# 单机大卡 → 新单机备战页（2×2 小模式 + 右侧详情）→ 返回单机/联机选择页。
+	_eq("单机大卡使用套一单机专属图", solo_entry_art != null and solo_entry_art.texture != null
+			and solo_entry_art.is_visible_in_tree()
+			and solo_entry_art.texture.resource_path == "res://assets/ui/set1_single.webp", true)
+	_eq("联机大卡使用套一联机专属图", online_entry_art != null and online_entry_art.texture != null
+			and online_entry_art.is_visible_in_tree()
+			and online_entry_art.texture.resource_path == "res://assets/ui/set1_online.webp", true)
+	# 单机大卡 → 翻牌入局（旧页定格 → 大卡翻面预览目标页 → 展开）→ 新单机备战页 → 返回单机/联机选择页。
 	if solo_entry != null:
 		solo_entry.pressed.emit()
 	await process_frame
 	await process_frame
-	_eq("点击单机大卡进入单机备战页", String(menu.get("_page_kind")), "single")
+	_eq("点击单机大卡出现翻牌入局转场", menu.find_child("ModeTransitionBlocker", true, false) != null
+			and menu.get_tree().root.find_child("CardFlipTransition", true, false) != null, true)
+	_eq("翻牌入局期间单机备战页已就绪", String(menu.get("_page_kind")), "single")
+	_eq("翻牌入局期间锁定交互", bool(menu.get("_mode_transition_active")), true)
+	await create_timer(1.0).timeout
+	await process_frame
+	await process_frame
+	_eq("单机翻牌结束后转场遮罩清空", menu.get_tree().root.find_child("CardFlipTransition", true, false) == null, true)
+	_eq("单机翻牌结束后不再锁定交互", bool(menu.get("_mode_transition_active")), false)
 	var single_page := menu.get("_page") as Control
 	var single_grid := single_page.find_child("SingleModeGrid", true, false) as GridContainer if single_page != null else null
 	_eq("单机备战页有四张小模式卡并排成 2 列", single_grid != null and single_grid.columns == 2
@@ -946,6 +955,29 @@ func _check_grand_modes(menu: Node) -> void:
 		single_back.pressed.emit()
 	await process_frame
 	_eq("单机备战页返回单机/联机选择页", String(menu.get("_page_kind")), "platform")
+	platform_page = menu.get("_page") as Control
+	# 联机大卡 → 翻牌入局 → 联机大厅（独立场景）→ 关闭大厅回到入口页。
+	online_entry = platform_page.find_child("PlatformCardOnline", true, false) as Button if platform_page != null else null
+	if online_entry != null:
+		online_entry.pressed.emit()
+	await process_frame
+	await process_frame
+	_eq("点击联机大卡出现翻牌入局转场", menu.get_tree().root.find_child("CardFlipTransition", true, false) != null, true)
+	_eq("联机翻牌期间已创建联机大厅", menu.get("_lobby") != null, true)
+	_eq("联机翻牌期间入口页暂时隐藏", (menu as Control).visible, false)
+	await create_timer(1.0).timeout
+	await process_frame
+	await process_frame
+	_eq("联机翻牌结束后转场遮罩清空", menu.get_tree().root.find_child("CardFlipTransition", true, false) == null, true)
+	_eq("联机翻牌结束后不再锁定交互", bool(menu.get("_mode_transition_active")), false)
+	var test_lobby = menu.get("_lobby")
+	_eq("联机翻牌结束后停留在联机大厅", test_lobby != null and is_instance_valid(test_lobby), true)
+	if test_lobby != null and is_instance_valid(test_lobby):
+		test_lobby.queue_free()
+	await process_frame
+	await process_frame
+	_eq("关闭联机大厅后回到单机/联机入口页", String(menu.get("_page_kind")) == "platform"
+			and (menu as Control).visible, true)
 	platform_page = menu.get("_page") as Control
 	platform_back = platform_page.find_child("PageBack", true, false) as Button if platform_page != null else null
 	if platform_back != null:

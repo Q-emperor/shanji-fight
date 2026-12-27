@@ -22,8 +22,11 @@ const ROGUE_AMBIENT := preload("res://scripts/ui/roguelike_ambient.gd")
 const MODE_ROGUE_BG := preload("res://assets/ui/mode_roguelike_bg.png")
 const MODE_ROGUE_PORTAL := preload("res://assets/ui/rogue_portal_card.jpg")
 const MODE_PAPER_PORTRAIT := preload("res://assets/ui/paper_mode_portrait.webp")
+const MODE_SINGLE_ART := preload("res://assets/ui/set1_single.webp")
+const MODE_ONLINE_ART := preload("res://assets/ui/set1_online.webp")
 const MODE_RIPPLE_SHADER := preload("res://scripts/ui/mode_ripple.gdshader")
 const MODE_PAPER_SCROLL := preload("res://scripts/ui/paper_scroll_transition.gd")
+const MODE_CARD_FLIP := preload("res://scripts/ui/card_flip_transition.gd")
 const RL_DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 const RL_STORE := preload("res://scripts/roguelike/roguelike_store.gd")
 const CODEX_BG_PATH := "res://assets/ui/codex_bg.webp"
@@ -160,6 +163,10 @@ var _debug_ripple_freeze := -1.0
 var _paper_scroll_overlay: Control
 var _paper_scroll_tween: Tween
 var _debug_paper_scroll_freeze := -1.0
+var _card_flip_layer: CanvasLayer
+var _card_flip_overlay: Control
+var _card_flip_tween: Tween
+var _debug_card_flip_freeze := -1.0
 
 var _home: Control
 var _home_avatar: PlayerAvatar
@@ -4286,6 +4293,132 @@ func _finish_paper_scroll_transition() -> void:
 	_mode_transition_active = false
 
 
+## 「翻牌入局」：点击「单机对战」或「联机对战」大卡，旧页定格，大卡翻面露出目标页预览，
+## 再朝全屏展开并揭开已经就绪的新页面；单机卡用暖金，联机卡用青蓝。
+func _open_single_from_platform() -> void:
+	_open_platform_card_target("solo", "PlatformCardSolo")
+
+
+func _open_online_from_platform() -> void:
+	_open_platform_card_target("online", "PlatformCardOnline")
+
+
+func _platform_card_rect(kind: String, node_name: String) -> Rect2:
+	var fallback := Rect2(44.0, 127.0, 585.0, 567.0) if kind == "solo" else Rect2(651.0, 127.0, 585.0, 567.0)
+	if _page == null or not is_instance_valid(_page):
+		return fallback
+	var card := _page.find_child(node_name, true, false) as Control
+	if card == null:
+		return fallback
+	var rect := card.get_global_rect()
+	rect.position -= get_global_rect().position
+	return rect
+
+
+func _open_platform_card_target(kind: String, node_name: String) -> void:
+	if _mode_transition_active:
+		return
+	_play_card_flip_transition(kind, _platform_card_rect(kind, node_name))
+
+
+func _play_card_flip_transition(kind: String, card_rect: Rect2) -> void:
+	if _mode_transition_active:
+		return
+	_mode_transition_active = true
+	_card_flip_tween = null
+	var blocker := Control.new()
+	blocker.name = "ModeTransitionBlocker"
+	blocker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(blocker)
+	_mode_transition_blocker = blocker
+
+	# 先定格旧「选择对战方式」页。
+	var old_tex: Texture2D = null
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		if not is_inside_tree():
+			return
+		old_tex = _capture_viewport_texture()
+	if not is_inside_tree():
+		return
+	var stage_size := get_viewport().get_visible_rect().size
+	var layer := CanvasLayer.new()
+	layer.name = "CardFlipLayer"
+	layer.layer = 60
+	get_tree().root.add_child(layer)
+	var overlay: Control = MODE_CARD_FLIP.new()
+	overlay.name = "CardFlipTransition"
+	overlay.call("setup", old_tex, card_rect, kind, stage_size)
+	layer.add_child(overlay)
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_card_flip_layer = layer
+	_card_flip_overlay = overlay
+
+	# 转场背后马上打开目标页（单机备战 / 联机大厅），翻到卡背时已有目标页预览。
+	if kind == "online":
+		_on_open_online()
+	else:
+		_open_single_page()
+
+	var target_tex: Texture2D = null
+	await get_tree().process_frame
+	if DisplayServer.get_name() != "headless":
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+		await RenderingServer.frame_post_draw
+		if not is_inside_tree():
+			return
+		# 临时隐藏叠层，离屏强制画一帧目标页再抓图（不交换缓冲，避免屏幕闪一下目标页）。
+		if layer != null and is_instance_valid(layer):
+			layer.visible = false
+			RenderingServer.force_draw(false)
+			target_tex = _capture_viewport_texture()
+			layer.visible = true
+	if not is_instance_valid(overlay):
+		return
+	overlay.call("set_target_snapshot", target_tex)
+	if _debug_card_flip_freeze >= 0.0:
+		overlay.call("set_t", clampf(_debug_card_flip_freeze, 0.0, 1.0))
+		return
+	_card_flip_tween = create_tween()
+	_card_flip_tween.tween_method(_set_card_flip_progress, 0.0, 1.0, 0.90) \
+			.set_trans(Tween.TRANS_LINEAR)
+	_card_flip_tween.tween_callback(_finish_card_flip_transition)
+
+
+func _capture_viewport_texture() -> Texture2D:
+	if not is_inside_tree():
+		return null
+	var vtex := get_viewport().get_texture()
+	if vtex == null:
+		return null
+	var img := vtex.get_image()
+	if img == null or img.is_empty():
+		return null
+	return ImageTexture.create_from_image(img)
+
+
+func _set_card_flip_progress(v: float) -> void:
+	if _card_flip_overlay != null and is_instance_valid(_card_flip_overlay):
+		_card_flip_overlay.call("set_t", v)
+
+
+func _finish_card_flip_transition() -> void:
+	if _card_flip_layer != null and is_instance_valid(_card_flip_layer):
+		_card_flip_layer.queue_free()
+	elif _card_flip_overlay != null and is_instance_valid(_card_flip_overlay):
+		_card_flip_overlay.queue_free()
+	_card_flip_layer = null
+	_card_flip_overlay = null
+	if _mode_transition_blocker != null and is_instance_valid(_mode_transition_blocker):
+		_mode_transition_blocker.queue_free()
+	_mode_transition_blocker = null
+	_card_flip_tween = null
+	_mode_transition_active = false
+
+
 func _open_platform_page() -> void:
 	var body := _make_page("platform", "选择对战方式", "BATTLE MODE", "选择模式", _open_mode_select_page)
 	if _page != null and is_instance_valid(_page):
@@ -4337,19 +4470,16 @@ func _open_platform_page() -> void:
 			"solo", "单机对战", "SOLO · 单人推演", "SOLO BATTLE",
 			"与机器人对局：身份局、2V2、大乱斗。",
 			["身份局 · 2V2 明牌 / 谜底 · 大乱斗", "单人推演，三档人机难度与机器人数量可选", "16 名武将自由选将，即开即玩"],
-			"无需联网 · 即开即玩", "进入单机备战  ›", MODE_PAPER_PORTRAIT,
+			"无需联网 · 即开即玩", "进入单机备战  ›", MODE_SINGLE_ART,
 			"纸 上 谈 兵 · 单 机", "SOLO", "PlatformCardSolo",
-			func(): _open_single_page()))
-	var online_atlas := AtlasTexture.new()
-	online_atlas.atlas = MODE_ROGUE_BG
-	online_atlas.region = Rect2(822.0, 0.0, 478.0, 1080.0)
+			func(): _open_single_from_platform()))
 	row.add_child(_platform_entry_card(
 			"online", "联机对战", "ONLINE · 与友对弈", "ONLINE BATTLE",
 			"连接大厅，创建或加入房间，与好友来一局。",
 			["房间大厅 · 自定义房名与模式", "私人房密码保护，好友凭密入局", "断线重连 · 观战 · 房主管理"],
-			"本地 / 局域网 / 服务器", "进入联机大厅  ›", online_atlas,
+			"本地 / 局域网 / 服务器", "进入联机大厅  ›", MODE_ONLINE_ART,
 			"纸 上 谈 兵 · 联 机", "ONLINE", "PlatformCardOnline",
-			func(): _on_open_online()))
+			func(): _open_online_from_platform()))
 
 
 func _platform_entry_card_style(hover: bool) -> StyleBoxFlat:
@@ -6473,6 +6603,17 @@ func _maybe_shot() -> void:
 		_debug_paper_scroll_freeze = clampf(
 				float(raw_scroll) if raw_scroll.is_valid_float() else 0.45, 0.0, 1.0)
 		_open_platform_from_modes()
+	if args.has("--card-flip") and _page_kind == "platform":
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var flip_kind := _str_arg(args, "--card-flip", "solo")
+		var raw_flip := _str_arg(args, "--flip-at", "0.45")
+		_debug_card_flip_freeze = clampf(
+				float(raw_flip) if raw_flip.is_valid_float() else 0.45, 0.0, 1.0)
+		if flip_kind == "online":
+			_open_online_from_platform()
+		else:
+			_open_single_from_platform()
 	if args.has("--codex-exit") and (_page_kind == "codex" or _page_kind == "card_types"):
 		await get_tree().create_timer(0.9).timeout
 		_on_page_back()
