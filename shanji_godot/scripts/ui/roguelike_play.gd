@@ -856,9 +856,17 @@ func _on_refine_setup_confirm() -> void:
 		_refresh_refine_setup()
 
 
+func _equip_view_item(slot: String, item: Dictionary) -> Dictionary:
+	if item.is_empty():
+		return {}
+	var out: Dictionary = item.duplicate(true)
+	out["enhance"] = sim.slot_enhance_level(slot)
+	return out
+
+
 func _find_refine_item(source: String, key) -> Dictionary:
 	if source == "equip":
-		return sim.equipment.get(String(key), {})
+		return _equip_view_item(String(key), sim.equipment.get(String(key), {}))
 	if source == "backpack":
 		var idx := int(key)
 		if idx >= 0 and idx < sim.backpack.size() and sim.backpack[idx] is Dictionary:
@@ -1003,6 +1011,7 @@ func _start_class(cid: String) -> void:
 		var active := clampi(int(class_presets.get("active_slot", 0)), 0, slots.size() - 1)
 		if slots[active] is Dictionary:
 			preset = slots[active]
+	var initial_enhance: Dictionary = store.enhance_levels_for_class(cid)
 	var loadout: Array = store.take_loadout(cid)
 	var initial: Dictionary = {}
 	for item in loadout:
@@ -1018,7 +1027,7 @@ func _start_class(cid: String) -> void:
 	_break_bt = store.load_break_breakthroughs()
 	_stored_shards = store.load_relic_shards()
 	_stored_refine_stones = store.load_refine_stones()
-	sim.start_run(cid, initial, preset, _break_level, _break_progress, _break_upgrades, _stored_refine_stones, _break_bt)
+	sim.start_run(cid, initial, preset, _break_level, _break_progress, _break_upgrades, _stored_refine_stones, _break_bt, initial_enhance)
 	_log_scroll = 0
 	_saved_result_state = ""
 	_warehouse_items = store.load_items()
@@ -1676,7 +1685,7 @@ func _rebuild_bag() -> void:
 			if item.is_empty():
 				_bag_equip_list.add_child(GameTheme.label("%s：空" % String(D.EQUIP_SLOT_NAMES.get(slot, slot)), 12, DIM))
 			else:
-				_bag_equip_list.add_child(_make_item_row(item, "equip", slot))
+				_bag_equip_list.add_child(_make_item_row(_equip_view_item(slot, item), "equip", slot))
 	if sim.backpack.is_empty():
 		_bag_backpack_list.add_child(GameTheme.label("背包是空的。", 13, DIM))
 	else:
@@ -2281,7 +2290,7 @@ func _draw_sidebar() -> void:
 		draw_string(_font, Vector2(r.position.x + 3.0, r.position.y + 13.0), _fit_text("%s %s" % [String(short_slot.get(slot, slot)), sname], slot_w - 5.0, 10),
 			HORIZONTAL_ALIGNMENT_LEFT, slot_w - 5.0, 10, edge)
 		if not item.is_empty():
-			draw_string(_font, Vector2(r.position.x + 3.0, r.position.y + 28.0), "+%d" % int(item.get("enhance", 0)),
+			draw_string(_font, Vector2(r.position.x + 3.0, r.position.y + 28.0), "+%d" % sim.slot_enhance_level(slot),
 				HORIZONTAL_ALIGNMENT_LEFT, slot_w - 5.0, 10, Color("#ffd27a"))
 	y += 40.0
 	# 战斗日志（可滚动）。

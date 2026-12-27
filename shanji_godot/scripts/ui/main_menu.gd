@@ -224,8 +224,10 @@ var _brk_lack_lbl: Label
 var _rl_page_enter_tween: Tween
 var _rl_upgrade_cid := ""
 var _rl_upgrade_uid := ""
+var _rl_upgrade_slot := ""
 var _rl_upgrade_note := ""
-var _rl_upgrade_view := "carousel"
+var _rl_upgrade_view := "slots"
+var _rl_stash_dismantle_uid := ""
 var _rl_upgrade_subtab := "train"
 var _rl_upgrade_train_tab := "enhance"
 var _rl_upgrade_locks: Array = []
@@ -2040,7 +2042,10 @@ func _rl_open_slot_picker(cid: String, slot: String, refresh: Callable) -> void:
 	compatible.sort_custom(func(a, b):
 		return int((a as Dictionary).get("rarity", 0)) > int((b as Dictionary).get("rarity", 0)))
 	var slot_name := String(RL_DATA.EQUIP_SLOT_NAMES.get(slot, slot))
+	var levels: Dictionary = store.load_enhance_levels()
 	var cur_it := _rl_upgrade_find(items, cur_uid)
+	if not cur_it.is_empty():
+		cur_it = RL_DATA.with_slot_enhance(cur_it, levels.get(cid, {}), slot)
 	var cur_name := _rl_item_title(cur_it) if not cur_it.is_empty() else "空"
 
 	var dim := ColorRect.new()
@@ -2073,13 +2078,13 @@ func _rl_open_slot_picker(cid: String, slot: String, refresh: Callable) -> void:
 	margin.add_child(col)
 	var head := HBoxContainer.new()
 	col.add_child(head)
-	var title := GameTheme.label("替换装备 · %s · %s" % [RL_DATA.class_name_of(cid), slot_name], 20, GOLD)
+	var title := GameTheme.label("%s · %s · %s" % ["替换装备" if cur_uid != "" else "选择装备", RL_DATA.class_name_of(cid), slot_name], 20, GOLD)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close_btn := _ghost_button("关闭", func(): dim.queue_free(), 12)
 	close_btn.name = "RlPickerClose"
 	head.add_child(close_btn)
-	col.add_child(GameTheme.label("当前出阵：%s ｜ 同一件装备只能出阵一处，点击右侧按钮替换或卸下。" % cur_name, 12, TEXT_DIM))
+	col.add_child(GameTheme.label("当前出阵：%s ｜ 同一件装备只能出阵一处；换上的装备自动继承该槽位强化等级 +%d。" % [cur_name, RL_DATA.slot_enhance_level(levels.get(cid, {}), slot)], 12, TEXT_DIM))
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 300)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2098,7 +2103,15 @@ func _rl_open_slot_picker(cid: String, slot: String, refresh: Callable) -> void:
 	for it_raw in compatible:
 		var it: Dictionary = it_raw
 		var uid := String(it.get("uid", ""))
-		var rar_col := _rl_item_color(it)
+		var show_it: Dictionary = it
+		if uid == cur_uid:
+			show_it = RL_DATA.with_slot_enhance(it, levels.get(cid, {}), slot)
+		elif used.has(uid):
+			var used_info: Dictionary = used[uid]
+			var owner_cid := String(used_info.get("class_id", ""))
+			var owner_slot := String(used_info.get("slot", ""))
+			show_it = RL_DATA.with_slot_enhance(it, levels.get(owner_cid, {}), owner_slot)
+		var rar_col := _rl_item_color(show_it)
 		var row_panel := PanelContainer.new()
 		row_panel.add_theme_stylebox_override("panel",
 				_flat_box(Color(0.06, 0.10, 0.14, 0.80), Color(rar_col.r, rar_col.g, rar_col.b, 0.55), 1, 4))
@@ -2109,17 +2122,20 @@ func _rl_open_slot_picker(cid: String, slot: String, refresh: Callable) -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_constant_override("separation", 1)
 		row.add_child(info)
-		var nm := GameTheme.label(_rl_item_title(it), 15, rar_col)
+		var nm := GameTheme.label(_rl_item_title(show_it), 15, rar_col)
 		nm.clip_text = true
 		info.add_child(nm)
-		info.add_child(GameTheme.label(_rl_item_summary(it), 11, Color(0.75, 0.82, 0.90)))
+		info.add_child(GameTheme.label(_rl_item_summary(show_it), 11, Color(0.75, 0.82, 0.90)))
 		var status := "未出阵"
 		if uid == cur_uid:
-			status = "当前出阵"
+			status = "当前出阵 · 继承槽位强化 +%d" % RL_DATA.slot_enhance_level(levels.get(cid, {}), slot)
 		elif used.has(uid):
 			var u: Dictionary = used[uid]
-			status = "出阵中：%s · %s" % [RL_DATA.class_name_of(String(u.get("class_id", ""))),
-					String(RL_DATA.EQUIP_SLOT_NAMES.get(String(u.get("slot", "")), ""))]
+			var u_cid := String(u.get("class_id", ""))
+			var u_slot := String(u.get("slot", ""))
+			status = "出阵中：%s · %s（槽位强化 +%d）" % [RL_DATA.class_name_of(u_cid),
+					String(RL_DATA.EQUIP_SLOT_NAMES.get(u_slot, "")),
+					RL_DATA.slot_enhance_level(levels.get(u_cid, {}), u_slot)]
 		info.add_child(GameTheme.label(status, 11, GOLD if status != "未出阵" else Color(0.62, 0.68, 0.74, 0.8)))
 		if uid == cur_uid:
 			var off := _ghost_button("卸下", _rl_picker_take.bind(cid, slot, "", refresh, dim), 12)
@@ -2137,15 +2153,11 @@ func _rl_open_slot_picker(cid: String, slot: String, refresh: Callable) -> void:
 		list.add_child(row_panel)
 
 
+## 强化/洗练页只展示当前职业已出阵的五个装备槽：已装备显示装备牌，空槽显示带加号的空白卡牌。
 func _rl_build_loadout_strip(cid: String) -> Control:
 	var store = _rl_store()
-	var items: Array = store.load_items()
-	var loadout: Dictionary = store.load_loadout()
-	var by_uid: Dictionary = {}
-	for it in items:
-		if it is Dictionary:
-			by_uid[String(it.get("uid", ""))] = it
-	var cur_slots: Dictionary = loadout.get(cid, {}) if loadout.get(cid, {}) is Dictionary else {}
+	var equipped: Dictionary = store.equipped_slots(cid)
+	var levels: Dictionary = store.enhance_levels_for_class(cid)
 	var panel := PanelContainer.new()
 	panel.name = "UpgradeLoadout"
 	panel.add_theme_stylebox_override("panel", _flat_box(Color(0.045, 0.075, 0.105, 0.92),
@@ -2154,47 +2166,63 @@ func _rl_build_loadout_strip(cid: String) -> Control:
 	mg.add_theme_constant_override("margin_left", 12)
 	mg.add_theme_constant_override("margin_right", 12)
 	mg.add_theme_constant_override("margin_top", 8)
-	mg.add_theme_constant_override("margin_bottom", 8)
+	mg.add_theme_constant_override("margin_bottom", 10)
 	panel.add_child(mg)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	mg.add_child(col)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	col.add_child(head)
+	var lead := GameTheme.label("出阵装备槽 · %s（已装备 %d / %d）" % [RL_DATA.class_name_of(cid), equipped.size(), RL_DATA.EQUIP_SLOTS.size()], 13, GOLD)
+	lead.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(lead)
+	var tip := GameTheme.label("强化绑定槽位 · 换装自动继承 · 点击装备牌培养 / 点击空白槽装备", 11, TEXT_DIM)
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	head.add_child(tip)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	mg.add_child(row)
-	var lead := VBoxContainer.new()
-	lead.custom_minimum_size = Vector2(132, 0)
-	lead.add_theme_constant_override("separation", 1)
-	row.add_child(lead)
-	lead.add_child(GameTheme.label("出阵装备 · %s" % RL_DATA.class_name_of(cid), 12, GOLD))
-	lead.add_child(GameTheme.label("点击槽位替换", 10, TEXT_DIM))
+	row.name = "RlUpgradeSlots"
+	row.add_theme_constant_override("separation", 10)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(row)
 	for slot in RL_DATA.EQUIP_SLOTS:
 		var slot_s := String(slot)
-		var uid := String(cur_slots.get(slot_s, ""))
-		var it: Dictionary = by_uid.get(uid, {}) if uid != "" else {}
-		var rar_col := _rl_item_color(it) if not it.is_empty() else Color(0.50, 0.56, 0.64, 0.8)
-		var btn := Button.new()
-		btn.name = "UpgradeSlot_" + slot_s
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		btn.custom_minimum_size = Vector2(0, 36)
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		btn.clip_text = true
-		btn.text = "%s｜%s" % [String(RL_DATA.EQUIP_SLOT_NAMES.get(slot_s, slot_s)),
-				_rl_item_title(it) if not it.is_empty() else "空"]
-		btn.add_theme_font_size_override("font_size", 11)
-		btn.add_theme_color_override("font_color", rar_col if not it.is_empty() else Color(0.62, 0.68, 0.74, 0.85))
-		btn.add_theme_color_override("font_hover_color", Color(1, 1, 1, 0.96))
-		btn.add_theme_stylebox_override("normal",
-				_flat_box(Color(0.06, 0.10, 0.14, 0.75), Color(rar_col.r, rar_col.g, rar_col.b, 0.55), 1, 4))
-		btn.add_theme_stylebox_override("hover",
-				_flat_box(Color(0.09, 0.14, 0.19, 0.92), Color(GOLD.r, GOLD.g, GOLD.b, 0.85), 1, 4))
-		btn.add_theme_stylebox_override("pressed",
-				_flat_box(Color(0.07, 0.11, 0.16, 0.92), Color(GOLD.r, GOLD.g, GOLD.b, 0.7), 1, 4))
-		btn.tooltip_text = "%s\n%s" % [_rl_item_title(it), _rl_item_summary(it)] if not it.is_empty() \
-				else "空槽位，点击选择仓库里的%s" % String(RL_DATA.EQUIP_SLOT_NAMES.get(slot_s, slot_s))
-		btn.pressed.connect(_rl_open_slot_picker.bind(cid, slot_s, _open_roguelike_upgrade_page.bind(cid)))
-		row.add_child(btn)
+		var slot_name := String(RL_DATA.EQUIP_SLOT_NAMES.get(slot_s, slot_s))
+		var lv := int(levels.get(slot_s, 0))
+		var has_item := equipped.has(slot_s)
+		var col_box := VBoxContainer.new()
+		col_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		col_box.add_theme_constant_override("separation", 4)
+		row.add_child(col_box)
+		var slot_head := HBoxContainer.new()
+		slot_head.add_theme_constant_override("separation", 6)
+		col_box.add_child(slot_head)
+		var slot_lbl := GameTheme.label(slot_name, 13, Color("#d7e2ee"))
+		slot_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot_head.add_child(slot_lbl)
+		var lv_lbl := GameTheme.label(("+%d" % lv) if has_item else "空槽位", 13,
+				GOLD if (has_item and lv > 0) else (Color(0.68, 0.76, 0.85, 0.8) if has_item else Color(0.55, 0.62, 0.70, 0.7)))
+		lv_lbl.name = "RlUpgradeSlotLevel_" + slot_s
+		lv_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		slot_head.add_child(lv_lbl)
+		var card: Button = RL_EQUIP_CARD.new()
+		card.name = "RlUpgradeCard_" + slot_s
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card.custom_minimum_size = Vector2(0, 252)
+		card.clip_contents = true
+		if has_item:
+			var item: Dictionary = equipped[slot_s]
+			card.call("setup", item, false, false, "点击培养")
+			card.tooltip_text = "%s槽位（槽位强化 +%d）\n%s\n点击打开详情：强化 / 洗练 / 替换" % [slot_name, lv, _rl_item_summary(item)]
+			card.pressed.connect(_rl_on_upgrade_slot_pressed.bind(slot_s))
+		else:
+			card.call("setup_empty", slot_s)
+			card.tooltip_text = "%s槽位尚未装备\n点击从仓库选择一件装备，槽位强化等级为 +%d" % [slot_name, lv]
+			card.pressed.connect(_rl_open_slot_picker.bind(cid, slot_s, _open_roguelike_upgrade_page.bind(cid)))
+		col_box.add_child(card)
 	return panel
-
 
 func _open_roguelike_stash_page(cid: String = "") -> void:
 	if cid == "":
@@ -2212,8 +2240,21 @@ func _open_roguelike_stash_page(cid: String = "") -> void:
 		_rl_page_note = ""
 	var items: Array = store.load_items()
 	var loadout: Dictionary = store.load_loadout()
+	var levels: Dictionary = store.load_enhance_levels()
+	var stones: int = int(store.load_refine_stones())
 	var used: Dictionary = _rl_equipped_map(loadout, items)
-	body.add_child(GameTheme.label("仓库共 %d 件；同一件装备只能出阵到一个职业的槽位。出阵装备在开局时从仓库带入残卷，阵亡则丢失。" % items.size(), 13, TEXT_DIM))
+	if _rl_stash_dismantle_uid != "":
+		var still_present := false
+		for it in items:
+			if it is Dictionary and String((it as Dictionary).get("uid", "")) == _rl_stash_dismantle_uid:
+				still_present = true
+				break
+		if not still_present:
+			_rl_stash_dismantle_uid = ""
+	body.add_child(GameTheme.label("仓库共 %d 件 ｜ 洗练石 %d；同一件装备只能出阵到一个职业的槽位。出阵装备在开局时从仓库带入残卷，阵亡则丢失。" % [items.size(), stones], 13, TEXT_DIM))
+	var dismantle_tip := GameTheme.label("装备分解可获得洗练石：普通 2 / 精良 5 / 稀有 12 / 史诗 25 / 传说 50（传说装备 50 洗练石）。出阵中的装备需先卸下，分解后不可恢复。", 12, TEXT_DIM)
+	dismantle_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(dismantle_tip)
 
 	var content := HBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2241,7 +2282,7 @@ func _open_roguelike_stash_page(cid: String = "") -> void:
 	if items.is_empty():
 		list.add_child(GameTheme.label("仓库里还没有装备。通关或主动离开残卷时会把本局装备存进来。", 14, TEXT_DIM))
 	for item in items:
-		list.add_child(_rl_stash_item_row(item, cid, used, loadout))
+		list.add_child(_rl_stash_item_row(item, cid, used, loadout, levels))
 
 	var right_panel := PanelContainer.new()
 	right_panel.custom_minimum_size = Vector2(430, 0)
@@ -2275,7 +2316,7 @@ func _open_roguelike_stash_page(cid: String = "") -> void:
 		item_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(item_lbl)
 		if uid != "" and by_uid.has(uid):
-			var it: Dictionary = by_uid[uid]
+			var it: Dictionary = RL_DATA.with_slot_enhance(by_uid[uid], levels.get(cid, {}), slot_s)
 			item_lbl.text = _rl_item_title(it) + "\n" + _rl_item_summary(it)
 			item_lbl.add_theme_color_override("font_color", _rl_item_color(it))
 			item_lbl.add_theme_font_size_override("font_size", 12)
@@ -2295,20 +2336,30 @@ func _open_roguelike_stash_page(cid: String = "") -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(spacer)
-	right.add_child(GameTheme.label("当前出阵 %d / %d 件。开局时从仓库取出并自动装备。" % [equipped_count, RL_DATA.EQUIP_SLOTS.size()], 12, TEXT_DIM))
+	right.add_child(GameTheme.label("当前出阵 %d / %d 件。开局时从仓库取出并自动装备；强化等级绑定当前职业的装备槽位，换上的装备自动继承。" % [equipped_count, RL_DATA.EQUIP_SLOTS.size()], 12, TEXT_DIM))
 	var save_back := _ghost_button("返回大厅", _open_roguelike_lobby_page, 14)
 	save_back.name = "StashBack"
 	right.add_child(save_back)
 
 
-func _rl_stash_item_row(item: Dictionary, cid: String, used: Dictionary, loadout: Dictionary) -> Control:
+func _rl_stash_item_row(item: Dictionary, cid: String, used: Dictionary, loadout: Dictionary, levels: Dictionary = {}) -> Control:
 	var uid := String(item.get("uid", ""))
 	var slot := String(item.get("slot", ""))
 	var rar_color := _rl_item_color(item)
+	var display_item: Dictionary = item
+	var where := "未出阵"
+	if used.has(uid):
+		var u: Dictionary = used[uid]
+		var u_cid := String(u.get("class_id", ""))
+		var u_slot := String(u.get("slot", ""))
+		display_item = RL_DATA.with_slot_enhance(item, levels.get(u_cid, {}), u_slot)
+		where = "出阵：%s · %s（槽位强化 +%d）" % [RL_DATA.class_name_of(u_cid),
+				String(RL_DATA.EQUIP_SLOT_NAMES.get(u_slot, "")),
+				RL_DATA.slot_enhance_level(levels.get(u_cid, {}), u_slot)]
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _flat_box(Color(0.06, 0.10, 0.14, 0.72), Color(rar_color.r, rar_color.g, rar_color.b, 0.6), 1, 3))
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 	panel.add_child(row)
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2317,19 +2368,14 @@ func _rl_stash_item_row(item: Dictionary, cid: String, used: Dictionary, loadout
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 8)
 	info.add_child(top)
-	var title := GameTheme.label(_rl_item_title(item), 16, rar_color)
+	var title := GameTheme.label(_rl_item_title(display_item), 16, rar_color)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(title)
 	var cls_txt := "通用"
 	if String(item.get("class_id", "")) != "":
 		cls_txt = RL_DATA.class_name_of(String(item.get("class_id", "")))
 	top.add_child(GameTheme.label("%s · %s" % [String(RL_DATA.EQUIP_SLOT_NAMES.get(slot, slot)), cls_txt], 11, TEXT_DIM))
-	info.add_child(GameTheme.label(_rl_item_summary(item), 12, Color(0.75, 0.82, 0.90)))
-	var where := "未出阵"
-	if used.has(uid):
-		var u: Dictionary = used[uid]
-		where = "出阵：%s · %s" % [RL_DATA.class_name_of(String(u.get("class_id", ""))),
-				String(RL_DATA.EQUIP_SLOT_NAMES.get(String(u.get("slot", "")), ""))]
+	info.add_child(GameTheme.label(_rl_item_summary(display_item), 12, Color(0.75, 0.82, 0.90)))
 	info.add_child(GameTheme.label(where, 11, GOLD if used.has(uid) else Color(0.62, 0.68, 0.74, 0.8)))
 	var equipped_here := uid != "" and String((loadout.get(cid, {}) as Dictionary).get(slot, "")) == uid
 	if equipped_here:
@@ -2346,12 +2392,60 @@ func _rl_stash_item_row(item: Dictionary, cid: String, used: Dictionary, loadout
 		var no := GameTheme.label("当前职业不可用", 11, Color(0.62, 0.68, 0.74, 0.75))
 		no.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(no)
+	# 分解：出阵中不可分解；未出阵装备需二次确认，分解获得洗练石。
+	var gain := RL_DATA.dismantle_stones(item)
+	if used.has(uid):
+		var lock_lbl := GameTheme.label("出阵中不可分解", 11, Color(0.62, 0.68, 0.74, 0.70))
+		lock_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(lock_lbl)
+	elif _rl_stash_dismantle_uid == uid:
+		var confirm := _ghost_button("确认分解 +%d" % gain, func(): _rl_stash_dismantle_confirm(uid, cid), 11)
+		confirm.name = "StashDismantleConfirm_" + uid
+		confirm.custom_minimum_size = Vector2(112, 30)
+		confirm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(confirm)
+		var cancel := _ghost_button("取消", func(): _rl_stash_dismantle_cancel(cid), 11)
+		cancel.name = "StashDismantleCancel_" + uid
+		cancel.custom_minimum_size = Vector2(50, 30)
+		cancel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(cancel)
+	else:
+		var dis := _ghost_button("分解 +%d" % gain, func(): _rl_stash_dismantle_ask(uid, cid), 11)
+		dis.name = "StashDismantle_" + uid
+		dis.custom_minimum_size = Vector2(82, 30)
+		dis.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dis.tooltip_text = "分解可获得 %d 洗练石（%s品质），分解后不可恢复" % [gain, String(item.get("rarity_name", "白"))]
+		row.add_child(dis)
 	return panel
 
+
+func _rl_stash_dismantle_ask(uid: String, cid: String) -> void:
+	_rl_stash_dismantle_uid = uid
+	_rl_page_note = "再次确认分解：确认后装备消失并转化为洗练石，不可恢复"
+	_open_roguelike_stash_page(cid)
+
+
+func _rl_stash_dismantle_cancel(cid: String) -> void:
+	_rl_stash_dismantle_uid = ""
+	_rl_page_note = ""
+	_open_roguelike_stash_page(cid)
+
+
+func _rl_stash_dismantle_confirm(uid: String, cid: String) -> void:
+	var res: Dictionary = _rl_store().dismantle_item(uid)
+	_rl_stash_dismantle_uid = ""
+	if bool(res.get("ok", false)):
+		var item: Dictionary = res.get("item", {})
+		_rl_page_note = "分解成功：%s → 获得 %d 洗练石（当前拥有 %d）" % [
+			String(item.get("name", "装备")), int(res.get("stones_gained", 0)), int(res.get("stones", 0))]
+	else:
+		_rl_page_note = "分解失败：%s" % String(res.get("reason", "未知原因"))
+	_open_roguelike_stash_page(cid)
 
 func _rl_equip_stash(uid: String, cid: String) -> void:
 	if uid == "":
 		return
+	_rl_stash_dismantle_uid = ""
 	var store = _rl_store()
 	var items: Array = store.load_items()
 	var target: Dictionary = {}
@@ -2385,6 +2479,7 @@ func _rl_equip_stash(uid: String, cid: String) -> void:
 
 
 func _rl_unequip_stash(cid: String, slot: String) -> void:
+	_rl_stash_dismantle_uid = ""
 	var store = _rl_store()
 	var loadout: Dictionary = store.load_loadout()
 	if loadout.has(cid) and loadout[cid] is Dictionary:
@@ -3714,14 +3809,37 @@ func _rl_upgrade_find(items: Array, uid: String) -> Dictionary:
 func _rl_on_upgrade_item_pressed(uid: String) -> void:
 	if uid == "":
 		return
+	var equipped: Dictionary = _rl_store().equipped_slots(_rl_upgrade_cid)
+	for slot in RL_DATA.EQUIP_SLOTS:
+		var slot_s := String(slot)
+		if equipped.has(slot_s) and String((equipped[slot_s] as Dictionary).get("uid", "")) == uid:
+			_rl_on_upgrade_slot_pressed(slot_s)
+			return
+	if _rl_upgrade_slot != "" and equipped.has(_rl_upgrade_slot):
+		_rl_on_upgrade_slot_pressed(_rl_upgrade_slot)
+
+
+## 点击合并后的装备槽卡片：已装备 → 打开详情培养；空槽 → 打开装备选择面板。
+func _rl_on_upgrade_slot_pressed(slot: String) -> void:
+	if not RL_DATA.EQUIP_SLOTS.has(slot):
+		return
+	if not _rl_upgrade_preview.is_empty():
+		_rl_upgrade_note = "请先选择保留新词条或放弃洗练结果"
+		_open_roguelike_upgrade_page(_rl_upgrade_cid, "detail")
+		return
+	var equipped: Dictionary = _rl_store().equipped_item(_rl_upgrade_cid, slot)
+	if equipped.is_empty():
+		_rl_open_slot_picker(_rl_upgrade_cid, slot, _open_roguelike_upgrade_page.bind(_rl_upgrade_cid))
+		return
 	_rl_upgrade_view = "detail"
-	_rl_upgrade_uid = uid
+	_rl_upgrade_slot = slot
+	_rl_upgrade_uid = String(equipped.get("uid", ""))
 	_rl_upgrade_subtab = "train"
 	_rl_upgrade_train_tab = "enhance"
 	_rl_upgrade_locks = []
 	_rl_upgrade_preview = {}
 	_rl_upgrade_note = ""
-	_open_roguelike_upgrade_page(_rl_upgrade_cid)
+	_open_roguelike_upgrade_page(_rl_upgrade_cid, "detail")
 
 
 func _rl_on_upgrade_back() -> void:
@@ -3729,10 +3847,13 @@ func _rl_on_upgrade_back() -> void:
 		_rl_upgrade_note = "请先选择保留新词条或放弃洗练结果"
 		_open_roguelike_upgrade_page(_rl_upgrade_cid, "detail")
 		return
-	_rl_upgrade_view = "carousel"
+	_rl_upgrade_view = "slots"
 	_rl_upgrade_note = ""
 	_rl_upgrade_locks = []
-	_open_roguelike_upgrade_page(_rl_upgrade_cid)
+	_rl_upgrade_preview = {}
+	_open_roguelike_upgrade_page(_rl_upgrade_cid, "slots")
+	# 保持返回后的槽位展示
+	_rl_upgrade_view = "slots"
 
 
 func _rl_on_upgrade_mode(tab: String) -> void:
@@ -3759,30 +3880,27 @@ func _rl_on_upgrade_train(tab: String) -> void:
 
 func _rl_on_upgrade_enhance() -> void:
 	var store = _rl_store()
-	var res: Dictionary = store.enhance_item(_rl_upgrade_uid)
+	var slot := _rl_upgrade_slot
+	if slot == "":
+		_rl_upgrade_note = "请先选择要培养的装备槽"
+		_open_roguelike_upgrade_page(_rl_upgrade_cid, "slots")
+		return
+	var res: Dictionary = store.enhance_slot(_rl_upgrade_cid, slot)
 	if bool(res.get("ok", false)):
 		var it: Dictionary = res.get("item", {})
-		_rl_upgrade_note = "强化成功：%s → +%d（消耗 %d 残片，剩余 %d）" % [
-			String(it.get("name", "装备")), RL_DATA.enhance_level(it), int(res.get("cost", 0)), int(res.get("shards", 0))]
+		var slot_name := String(RL_DATA.EQUIP_SLOT_NAMES.get(slot, slot))
+		_rl_upgrade_note = "强化成功：%s槽位 → +%d（消耗 %d 残片，剩余 %d，更换装备自动继承等级）" % [
+			slot_name, int(res.get("level", 0)), int(res.get("cost", 0)), int(res.get("shards", 0))]
 	else:
-		var reason := String(res.get("reason", ""))
-		match reason:
-			"not_found":
-				_rl_upgrade_note = "找不到这件装备，请重新选择"
-			"max":
-				_rl_upgrade_note = "这件装备已经满级"
-			"shards":
-				_rl_upgrade_note = "残片不足，还差 %d" % int(res.get("cost", 0))
-			_:
-				_rl_upgrade_note = "强化失败：%s" % reason
+		_rl_upgrade_note = "强化失败：%s" % String(res.get("reason", "未知原因"))
+	_rl_upgrade_view = "detail"
 	_open_roguelike_upgrade_page(_rl_upgrade_cid, "detail")
 	if bool(res.get("ok", false)) and _rl_upgrade_ring != null and is_instance_valid(_rl_upgrade_ring):
 		_rl_upgrade_ring.call("play_enhance")
 
 
 func _rl_toggle_upgrade_lock(index: int) -> void:
-	var store = _rl_store()
-	var cur: Dictionary = _rl_upgrade_find(store.load_items(), _rl_upgrade_uid)
+	var cur: Dictionary = _rl_store().equipped_item(_rl_upgrade_cid, _rl_upgrade_slot)
 	if cur.is_empty():
 		return
 	var sub_count := (cur.get("subs", []) as Array).size()
@@ -3805,10 +3923,10 @@ func _rl_toggle_upgrade_lock(index: int) -> void:
 
 func _rl_on_upgrade_refine_preview() -> void:
 	var store = _rl_store()
-	var cur: Dictionary = _rl_upgrade_find(store.load_items(), _rl_upgrade_uid)
+	var cur: Dictionary = store.equipped_item(_rl_upgrade_cid, _rl_upgrade_slot)
 	if cur.is_empty():
 		_rl_upgrade_note = "找不到这件装备"
-		_open_roguelike_upgrade_page(_rl_upgrade_cid, "detail")
+		_open_roguelike_upgrade_page(_rl_upgrade_cid, "slots")
 		return
 	var res: Dictionary = store.preview_refine_item(_rl_upgrade_uid, _rl_upgrade_locks)
 	if not bool(res.get("ok", false)):
@@ -3840,11 +3958,9 @@ func _rl_on_upgrade_refine_apply(keep_new: bool) -> void:
 
 
 func _rl_on_upgrade_replace() -> void:
-	var store = _rl_store()
-	var cur: Dictionary = _rl_upgrade_find(store.load_items(), _rl_upgrade_uid)
-	if cur.is_empty():
+	if _rl_upgrade_slot == "":
 		return
-	_rl_open_slot_picker(_rl_upgrade_cid, String(cur.get("slot", "")),
+	_rl_open_slot_picker(_rl_upgrade_cid, _rl_upgrade_slot,
 		_open_roguelike_upgrade_page.bind(_rl_upgrade_cid, "detail"))
 
 
@@ -3955,7 +4071,7 @@ func _rl_upgrade_build_enhance(parent: VBoxContainer, cur: Dictionary, shards: i
 	var is_max := level >= RL_DATA.MAX_ENHANCE
 	var next_level := mini(level + 1, RL_DATA.MAX_ENHANCE)
 	var cost := RL_DATA.enhance_cost(level)
-	parent.add_child(GameTheme.label("强化预览", 13, GOLD))
+	parent.add_child(GameTheme.label("槽位强化预览（等级由槽位继承，换装保留）", 13, GOLD))
 	var main: Dictionary = cur.get("main", {})
 	var main_stat := String(main.get("stat", ""))
 	var step := float(RL_DATA.ENHANCE_STEP.get(String(cur.get("slot", "")), 1.0))
@@ -3984,15 +4100,15 @@ func _rl_upgrade_build_enhance(parent: VBoxContainer, cur: Dictionary, shards: i
 	var fill := Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(fill)
-	var btn := GameTheme.make_button("已满级" if is_max else "强化到 +%d" % next_level, Color("#3d6b52"), 15, 20)
+	var btn := GameTheme.make_button("已满级" if is_max else "强化槽位到 +%d" % next_level, Color("#3d6b52"), 15, 20)
 	btn.name = "UpgradeEnhance"
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.disabled = is_max or shards < cost
 	btn.pressed.connect(_rl_on_upgrade_enhance)
 	var line_col := Color("#ff7b86") if (not is_max and shards < cost) else (TEXT_DIM if is_max else TEXT)
 	parent.add_child(_rl_upgrade_cost_box([
-		{"text": "强化消耗 · 残片", "size": 13, "color": GOLD},
-		{"text": "已满级" if is_max else "需要残片 %d ｜ 当前拥有 %d" % [cost, shards], "size": 14, "color": line_col},
+		{"text": "强化消耗 · 残片（绑定槽位）", "size": 13, "color": GOLD},
+		{"text": "已满级" if is_max else "需要残片 %d ｜ 当前拥有 %d ｜ 后续换上的装备自动继承 +%d" % [cost, shards, next_level], "size": 14, "color": line_col},
 	], btn))
 
 
@@ -4099,14 +4215,9 @@ func _rl_upgrade_build_replace(parent: VBoxContainer, cur: Dictionary) -> void:
 	var hint := GameTheme.label("同一件装备只能出阵一处。点击下方按钮打开替换面板，为当前职业的该槽位选择仓库里的其他装备。", 12, TEXT_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(hint)
-	var store = _rl_store()
-	var items: Array = store.load_items()
-	var loadout: Dictionary = store.load_loadout()
 	var slot := String(cur.get("slot", ""))
 	var slot_name := String(RL_DATA.EQUIP_SLOT_NAMES.get(slot, slot))
-	var cur_slots: Dictionary = loadout.get(_rl_upgrade_cid, {}) if loadout.get(_rl_upgrade_cid, {}) is Dictionary else {}
-	var cur_uid := String(cur_slots.get(slot, ""))
-	var equipped := _rl_upgrade_find(items, cur_uid)
+	var equipped: Dictionary = _rl_store().equipped_item(_rl_upgrade_cid, slot)
 	var eq_name := _rl_item_title(equipped) if not equipped.is_empty() else "空"
 	parent.add_child(_rl_info_box("当前槽位", "%s · %s" % [slot_name, eq_name], GOLD, true))
 	parent.add_child(_rl_info_box("当前装备", _rl_item_title(cur), _rl_item_color(cur), false))
@@ -4120,54 +4231,6 @@ func _rl_upgrade_build_replace(parent: VBoxContainer, cur: Dictionary) -> void:
 	parent.add_child(btn)
 
 
-func _rl_upgrade_build_carousel(items: Array, body: VBoxContainer, uid: String) -> void:
-	var hint := GameTheme.label("左右旋转装备牌 · 点两侧切换，点中央装备牌或「查看详情」打开详情。", 13, TEXT_DIM)
-	body.add_child(hint)
-	var carousel: Control = RL_EQUIP_CAROUSEL.new()
-	carousel.name = "RlUpgradeCarousel"
-	carousel.custom_minimum_size = Vector2(0, 372)
-	carousel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	carousel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(carousel)
-	var index_lbl := GameTheme.label("", 13, TEXT_DIM)
-	index_lbl.name = "RlUpgradeIndex"
-	index_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	index_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var prev_btn := _ghost_button("‹ 上一件", func(): carousel.call("move_selection", -1), 13)
-	prev_btn.name = "RlUpgradePrev"
-	prev_btn.custom_minimum_size = Vector2(120, 36)
-	var next_btn := _ghost_button("下一件 ›", func(): carousel.call("move_selection", 1), 13)
-	next_btn.name = "RlUpgradeNext"
-	next_btn.custom_minimum_size = Vector2(120, 36)
-	var enter_btn := GameTheme.make_button("查看详情", Color("#3d6b52"), 14, 18)
-	enter_btn.name = "RlUpgradeEnter"
-	enter_btn.custom_minimum_size = Vector2(140, 38)
-	enter_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	carousel.call("set_items", items, uid)
-	for card in carousel.get("cards"):
-		var it: Dictionary = card.get("item")
-		if card != null and is_instance_valid(card):
-			card.name = "RlUpgradeCard_" + String(it.get("uid", ""))
-	var sync_sel := func(idx: int):
-		var cur_it: Dictionary = carousel.call("get_selected_item")
-		_rl_upgrade_uid = String(cur_it.get("uid", ""))
-		index_lbl.text = "%d / %d" % [idx + 1, items.size()]
-		prev_btn.disabled = idx <= 0
-		next_btn.disabled = idx >= items.size() - 1
-		enter_btn.disabled = cur_it.is_empty()
-	carousel.connect("selection_changed", sync_sel)
-	carousel.connect("item_activated", func(idx: int):
-		var cur_it: Dictionary = carousel.call("get_selected_item")
-		_rl_on_upgrade_item_pressed(String(cur_it.get("uid", ""))))
-	enter_btn.pressed.connect(func(): _rl_on_upgrade_item_pressed(_rl_upgrade_uid))
-	sync_sel.call(int(carousel.get("selected_index")))
-	var bottom := HBoxContainer.new()
-	bottom.add_theme_constant_override("separation", 10)
-	bottom.add_child(prev_btn)
-	bottom.add_child(index_lbl)
-	bottom.add_child(next_btn)
-	bottom.add_child(enter_btn)
-	body.add_child(bottom)
 
 
 func _rl_upgrade_build_detail_modal(cur: Dictionary, shards: int, stones: int, note_text: String) -> void:
@@ -4206,10 +4269,11 @@ func _rl_upgrade_build_detail_modal(cur: Dictionary, shards: int, stones: int, n
 	mg.add_child(col)
 	var head := HBoxContainer.new()
 	col.add_child(head)
-	var title_lbl := GameTheme.label("装备详情", 21, GOLD)
+	var detail_slot_name := String(RL_DATA.EQUIP_SLOT_NAMES.get(String(cur.get("slot", _rl_upgrade_slot)), _rl_upgrade_slot))
+	var title_lbl := GameTheme.label("装备槽详情 · %s" % detail_slot_name, 21, GOLD)
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title_lbl)
-	var close_btn := _ghost_button("返回装备牌", _rl_on_upgrade_back, 12)
+	var close_btn := _ghost_button("返回装备槽", _rl_on_upgrade_back, 12)
 	close_btn.name = "RlUpgradeBack"
 	close_btn.custom_minimum_size = Vector2(110, 32)
 	head.add_child(close_btn)
@@ -4220,9 +4284,9 @@ func _rl_upgrade_build_detail_modal(cur: Dictionary, shards: int, stones: int, n
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_row.add_child(nm)
 	var level := RL_DATA.enhance_level(cur)
-	name_row.add_child(GameTheme.label("强化 +%d / +%d" % [level, RL_DATA.MAX_ENHANCE], 15,
+	name_row.add_child(GameTheme.label("槽位强化 +%d / +%d" % [level, RL_DATA.MAX_ENHANCE], 15,
 		GOLD if level < RL_DATA.MAX_ENHANCE else CYAN))
-	var slot_text := "部位：%s ｜ 职业：%s ｜ 品质：%s" % [
+	var slot_text := "部位：%s ｜ 职业：%s ｜ 品质：%s ｜ 强化等级绑定槽位，更换装备自动继承" % [
 		String(cur.get("slot_name", cur.get("slot", ""))),
 		"通用" if String(cur.get("class_id", "")) == "" else RL_DATA.class_name_of(String(cur.get("class_id", ""))),
 		String(cur.get("rarity_name", "白"))]
@@ -4263,7 +4327,7 @@ func _rl_upgrade_build_detail_modal(cur: Dictionary, shards: int, stones: int, n
 	big_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	big_card.call("setup", cur, true, false)
 	cc.add_child(big_card)
-	var hint := GameTheme.label("点击空白或「返回装备牌」关闭详情", 10, Color(0.62, 0.70, 0.78, 0.65))
+	var hint := GameTheme.label("点击空白或「返回装备槽」关闭详情", 10, Color(0.62, 0.70, 0.78, 0.65))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	left.add_child(hint)
 	var right := VBoxContainer.new()
@@ -4299,7 +4363,8 @@ func _open_roguelike_upgrade_page(cid: String = "", view: String = "") -> void:
 		_rl_upgrade_view = view
 	if cid == "":
 		cid = _rl_page_class
-		_rl_upgrade_view = "carousel"
+		_rl_upgrade_view = "slots"
+		_rl_upgrade_slot = ""
 		_rl_upgrade_uid = ""
 		_rl_upgrade_subtab = "train"
 		_rl_upgrade_train_tab = "enhance"
@@ -4310,15 +4375,35 @@ func _open_roguelike_upgrade_page(cid: String = "", view: String = "") -> void:
 	_rl_upgrade_cid = cid
 	_rl_page_class = cid
 	var store = _rl_store()
-	var all_items: Array = store.load_items()
 	var shards: int = int(store.load_relic_shards())
 	var stones: int = int(store.load_refine_stones())
-	var items: Array = []
-	for it in all_items:
-		if it is Dictionary and RL_DATA.is_compatible(it, cid):
-			items.append(it)
-	if _rl_upgrade_find(items, _rl_upgrade_uid).is_empty():
-		_rl_upgrade_uid = String((items[0] as Dictionary).get("uid", "")) if not items.is_empty() else ""
+	var equipped: Dictionary = store.equipped_slots(cid)
+	var levels: Dictionary = store.enhance_levels_for_class(cid)
+	if _rl_upgrade_view == "detail":
+		if _rl_upgrade_slot == "" and _rl_upgrade_uid != "":
+			for slot in RL_DATA.EQUIP_SLOTS:
+				var slot_s := String(slot)
+				if equipped.has(slot_s) and String((equipped[slot_s] as Dictionary).get("uid", "")) == _rl_upgrade_uid:
+					_rl_upgrade_slot = slot_s
+					break
+		if _rl_upgrade_slot == "" or not equipped.has(_rl_upgrade_slot):
+			_rl_upgrade_view = "slots"
+			_rl_upgrade_slot = ""
+			_rl_upgrade_uid = ""
+			_rl_upgrade_locks = []
+			_rl_upgrade_preview = {}
+		else:
+			_rl_upgrade_uid = String((equipped[_rl_upgrade_slot] as Dictionary).get("uid", ""))
+	else:
+		_rl_upgrade_view = "slots"
+		# 槽位展示态：默认记录第一个已装备槽，方便调试参数/键盘流程直接定位。
+		var first_slot := ""
+		for slot in RL_DATA.EQUIP_SLOTS:
+			if equipped.has(String(slot)):
+				first_slot = String(slot)
+				break
+		_rl_upgrade_slot = first_slot
+		_rl_upgrade_uid = String((equipped[first_slot] as Dictionary).get("uid", "")) if first_slot != "" else ""
 	var pending_note := _rl_upgrade_note
 	_rl_upgrade_note = ""
 	var body := _make_page("rl_upgrade", "装备强化", "ENHANCE", "大厅", _open_roguelike_lobby_page)
@@ -4327,30 +4412,24 @@ func _open_roguelike_upgrade_page(cid: String = "", view: String = "") -> void:
 			_rl_upgrade_note = "请先选择保留新词条或放弃洗练结果"
 			_open_roguelike_upgrade_page(_rl_upgrade_cid, "detail")
 			return
+		_rl_upgrade_slot = ""
 		_rl_upgrade_uid = ""
 		_rl_upgrade_note = ""
-		_rl_upgrade_view = "carousel"
+		_rl_upgrade_view = "slots"
 		_rl_upgrade_subtab = "train"
 		_rl_upgrade_train_tab = "enhance"
 		_rl_upgrade_locks = []
 		_rl_upgrade_preview = {}
 		_open_roguelike_upgrade_page(new_cid)))
-	body.add_child(GameTheme.label("消耗残片强化装备，消耗洗练石洗练子词条（可锁定）；出阵装备与仓库共用同一份仓库。当前残片：%d ｜ 洗练石：%d。" % [shards, stones], 12, TEXT_DIM))
+	body.add_child(GameTheme.label("强化与洗练只针对当前职业的装备槽位：强化消耗残片提升槽位等级，更换装备自动继承；洗练消耗洗练石重随子词条。当前残片：%d ｜ 洗练石：%d。" % [shards, stones], 12, TEXT_DIM))
 	if pending_note != "" and _rl_upgrade_view != "detail":
 		var note := GameTheme.label(pending_note, 13, GOLD)
 		note.name = "RlUpgradeNote"
 		body.add_child(note)
 	body.add_child(_rl_build_loadout_strip(cid))
-	if items.is_empty():
-		var empty := GameTheme.label("仓库里还没有 %s 可用的装备，槽位可点击替换已存入仓库的装备，或先清一轮残卷带出装备。" % RL_DATA.class_name_of(cid), 14, TEXT_DIM)
-		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.add_child(empty)
-		return
-	var cur := _rl_upgrade_find(items, _rl_upgrade_uid)
-	_rl_upgrade_build_carousel(items, body, _rl_upgrade_uid)
-	if _rl_upgrade_view == "detail" and not cur.is_empty():
+	if _rl_upgrade_view == "detail" and equipped.has(_rl_upgrade_slot):
+		var cur: Dictionary = equipped[_rl_upgrade_slot]
 		_rl_upgrade_build_detail_modal(cur, shards, stones, pending_note)
-
 
 func _open_platform_page() -> void:
 	var body := _make_page("platform", "选择对战方式", "BATTLE MODE", "大厅", _close_page)

@@ -34,6 +34,7 @@ var last_run_result: Dictionary = {}
 ## 洗练预览：{source, key, old, new, cost, locks}；洗练先扣洗练石，再由玩家选择保留新词条或原词条。
 var refine_preview: Dictionary = {}
 var equipment: Dictionary = {}
+var slot_enhance: Dictionary = {}
 var backpack: Array = []
 var enemies: Array = []
 var extracted_items: Array = []
@@ -106,6 +107,7 @@ func _reset_run_state() -> void:
 	last_run_result = {}
 	refine_preview = {}
 	equipment = D.empty_equipment()
+	slot_enhance = D.empty_slot_enhance()
 	backpack = []
 	enemies = []
 	extracted_items = []
@@ -135,8 +137,10 @@ func _reset_run_state() -> void:
 	_hero_dot_accum = 0.0
 
 
-func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Dictionary = {}, brk_level: int = 1, brk_progress: int = 0, brk_upgrades = null, stones: int = 0, bt: int = 0) -> void:
+func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Dictionary = {}, brk_level: int = 1, brk_progress: int = 0, brk_upgrades = null, stones: int = 0, bt: int = 0, initial_enhance = null) -> void:
 	_reset_run_state()
+	if initial_enhance is Dictionary:
+		slot_enhance = D.clean_slot_enhance(initial_enhance)
 	hero_class = D.class_by_id(cid).duplicate(true)
 	class_id = String(hero_class.get("id", "triangle"))
 	if brk_upgrades is Dictionary:
@@ -188,6 +192,8 @@ func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Di
 			var copy: Dictionary = (item as Dictionary).duplicate(true)
 			if not D.is_compatible(copy, class_id) or String(copy.get("slot", "")) != String(slot):
 				continue
+			# 强化属于槽位，不随带入的装备携带。
+			copy.erase("enhance")
 			equipment[slot] = copy
 	state = "playing"
 	wave = 1
@@ -203,6 +209,10 @@ func start_run(cid: String, initial_equipment: Dictionary = {}, skill_preset: Di
 	_start_wave()
 
 
+func slot_enhance_level(slot: String) -> int:
+	return D.slot_enhance_level(slot_enhance, slot)
+
+
 func stats() -> Dictionary:
 	var flat: Dictionary = {}
 	for stat in D.STATS:
@@ -211,7 +221,7 @@ func stats() -> Dictionary:
 		var item: Dictionary = equipment.get(slot, {})
 		if item.is_empty():
 			continue
-		for entry in D.item_stat_entries(item):
+		for entry in D.item_stat_entries(item, slot_enhance_level(slot)):
 			var key := String(entry.get("stat", ""))
 			if flat.has(key):
 				flat[key] = float(flat[key]) + float(entry.get("value", 0.0))

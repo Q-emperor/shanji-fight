@@ -7,6 +7,8 @@ class_name RogueEquipCard
 var item: Dictionary = {}
 var highlighted := false
 var compact_view := false
+var empty_slot := ""
+var footer_text := ""
 var _hovered := false
 
 
@@ -25,19 +27,36 @@ func _ready() -> void:
 	queue_redraw()
 
 
-func setup(item_data: Dictionary, is_highlighted: bool = false, compact: bool = false) -> void:
+func setup(item_data: Dictionary, is_highlighted: bool = false, compact: bool = false, footer: String = "") -> void:
 	item = item_data
 	highlighted = is_highlighted
 	compact_view = compact
+	footer_text = footer
+	empty_slot = ""
+	queue_redraw()
+
+
+## 空装备槽：空白卡牌 + 中央加号，点击后打开装备替换面板。
+func setup_empty(slot: String) -> void:
+	item = {}
+	highlighted = false
+	compact_view = false
+	footer_text = ""
+	empty_slot = slot
 	queue_redraw()
 
 
 func _draw() -> void:
-	if item.is_empty() or size.x < 4.0 or size.y < 4.0:
+	if size.x < 4.0 or size.y < 4.0:
 		return
 	var w := size.x
 	var h := size.y
 	var s := minf(w / 240.0, h / 340.0)
+	if empty_slot != "":
+		_draw_empty_card(w, h, s)
+		return
+	if item.is_empty():
+		return
 	var rar_color := Color(String(item.get("color", "e8eef5")))
 	var font := GameTheme.ui_font()
 	var bg_box := StyleBoxFlat.new()
@@ -167,11 +186,73 @@ func _draw() -> void:
 				Color("#efe6d2") if kind == "main" else Color("#c4cfdc"))
 
 		# 底部留白
-		var footer := "装备牌 · 点击查看"
-		if not highlighted:
-			footer = "点击切换"
+		var footer := footer_text
+		if footer == "":
+			footer = "装备牌 · 点击查看"
+			if not highlighted:
+				footer = "点击切换"
 		_draw_text_center(font, footer, Rect2(inner.position.x, h - 26 * s, inner.size.x, 20 * s),
 			int(round(9.0 * s)), Color(0.65, 0.72, 0.80, 0.50))
+
+
+func _draw_empty_card(w: float, h: float, s: float) -> void:
+	var font := GameTheme.ui_font()
+	var accent := Color(0.62, 0.72, 0.82, 0.80 if _hovered else 0.50)
+	var bg_box := StyleBoxFlat.new()
+	bg_box.bg_color = Color(0.030, 0.046, 0.072, 0.90 if _hovered else 0.78)
+	bg_box.border_color = Color(0.50, 0.60, 0.70, 0.20)
+	bg_box.set_border_width_all(1)
+	bg_box.set_corner_radius_all(int(round(9.0 * s)))
+	draw_style_box(bg_box, Rect2(2, 2, w - 4, h - 4))
+	# 虚线空白牌框
+	var edge := Rect2(6 * s, 6 * s, w - 12 * s, h - 12 * s)
+	var dash_col := Color(accent.r, accent.g, accent.b, 0.72 if _hovered else 0.42)
+	var dash := 9.0 * s
+	draw_dashed_line(edge.position, Vector2(edge.end.x, edge.position.y), dash_col, 1.6 * s, dash)
+	draw_dashed_line(Vector2(edge.end.x, edge.position.y), edge.end, dash_col, 1.6 * s, dash)
+	draw_dashed_line(edge.end, Vector2(edge.position.x, edge.end.y), dash_col, 1.6 * s, dash)
+	draw_dashed_line(Vector2(edge.position.x, edge.end.y), edge.position, dash_col, 1.6 * s, dash)
+	var inner := Rect2(Vector2(13, 13) * s, Vector2(w - 26 * s, h - 26 * s))
+	var corner := 11.0 * s
+	var corner_col := Color(0.92, 0.84, 0.62, 0.36 if not _hovered else 0.58)
+	for sx in [inner.position.x, inner.end.x]:
+		for sy in [inner.position.y, inner.end.y]:
+			var dx := corner if sx == inner.position.x else -corner
+			var dy := corner if sy == inner.position.y else -corner
+			draw_line(Vector2(sx, sy), Vector2(sx + dx, sy), corner_col, 1.2 * s)
+			draw_line(Vector2(sx, sy), Vector2(sx, sy + dy), corner_col, 1.2 * s)
+	# 左上槽位角标
+	var slot_name := String(RoguelikeData.EQUIP_SLOT_NAMES.get(empty_slot, empty_slot))
+	var slot_short := slot_name.substr(0, 1) if slot_name != "" else "装"
+	var badge_size := 25.0 * s
+	var badge_rect := Rect2(inner.position.x + 4 * s, inner.position.y + 4 * s, badge_size, badge_size)
+	var badge_box := StyleBoxFlat.new()
+	badge_box.bg_color = Color(0.12, 0.17, 0.23, 0.85)
+	badge_box.border_color = Color(0.62, 0.72, 0.82, 0.42)
+	badge_box.set_border_width_all(1)
+	badge_box.set_corner_radius_all(int(round(4.0 * s)))
+	draw_style_box(badge_box, badge_rect)
+	_draw_text_center(font, slot_short, badge_rect, int(round(14.0 * s)), Color(0.82, 0.88, 0.94, 0.90))
+	draw_string(font, Vector2(inner.position.x, inner.position.y + 24 * s), "空槽位",
+		HORIZONTAL_ALIGNMENT_RIGHT, inner.size.x - 8 * s, int(round(11.0 * s)), Color(0.66, 0.74, 0.84, 0.62))
+	# 中央加号
+	var center := Vector2(w * 0.5, h * 0.46)
+	var plus_r := minf(w, h) * 0.15
+	var glow_col := Color(0.62, 0.74, 0.86, 0.12 if _hovered else 0.06)
+	draw_circle(center, plus_r * 1.55, glow_col)
+	draw_arc(center, plus_r, 0.0, TAU, 48, Color(accent.r, accent.g, accent.b, 0.55 if _hovered else 0.34), 1.6 * s, true)
+	var arm := plus_r * 0.56
+	var plus_col := Color(0.86, 0.91, 0.96, 0.86 if _hovered else 0.62)
+	draw_line(center - Vector2(arm, 0), center + Vector2(arm, 0), plus_col, 5.0 * s, true)
+	draw_line(center - Vector2(0, arm), center + Vector2(0, arm), plus_col, 5.0 * s, true)
+	draw_circle(center, 2.2 * s, Color(0.92, 0.84, 0.62, 0.72))
+	# 槽位名与提示
+	_draw_text_center(font, slot_name, Rect2(0, h * 0.66, w, 30 * s),
+		int(round(17.0 * s)), Color(0.86, 0.91, 0.96, 0.86))
+	_draw_text_center(font, "尚未装备 · 点击选择装备", Rect2(0, h * 0.66 + 30 * s, w, 20 * s),
+		int(round(10.0 * s)), Color(0.64, 0.72, 0.82, 0.66))
+	_draw_text_center(font, "＋ 空白装备槽", Rect2(0, h - 30 * s, w, 18 * s),
+		int(round(9.0 * s)), Color(0.62, 0.70, 0.80, 0.45))
 
 
 func _draw_text_center(font: Font, text: String, rect: Rect2, font_size: int, color: Color,

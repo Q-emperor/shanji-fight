@@ -912,7 +912,12 @@ func _check_grand_modes(menu: Node) -> void:
 	rl_store.clear()
 	var rng_menu := RandomNumberGenerator.new()
 	rng_menu.seed = 4242
-	rl_store.add_items([RL_DATA.make_item("weapon", 1, rng_menu, "triangle")])
+	var seed_a: Array = rl_store.add_items([RL_DATA.make_item("weapon", 1, rng_menu, "triangle")])
+	var seed_c: Array = rl_store.add_items([RL_DATA.make_item("weapon", 4, rng_menu, "triangle")])
+	var seed_d: Array = rl_store.add_items([RL_DATA.make_item("weapon", 4, rng_menu, "triangle")])
+	var weapon_a_uid := String((seed_a[0] as Dictionary).get("uid", ""))
+	var weapon_c_uid := String((seed_c[-1] as Dictionary).get("uid", ""))
+	var weapon_d_uid := String((seed_d[-1] as Dictionary).get("uid", ""))
 	rl_store.add_relic_shards(50)
 	var brk_seed: Dictionary = rl_store.upgrade_break_stat("triangle", "def")
 	_eq("测试预置：破局者先升到 2 级（秘法上限 3）", bool(brk_seed.get("ok", false)), true)
@@ -1016,79 +1021,139 @@ func _check_grand_modes(menu: Node) -> void:
 		upgrade_entry.pressed.emit()
 	_eq("大厅进入强化页", String(menu.get("_page_kind")), "rl_upgrade")
 	var upgrade_page := menu.get("_page") as Control
-	_eq("强化页有装备牌轮播", upgrade_page != null and upgrade_page.find_child("RlUpgradeCarousel", true, false) != null, true)
-	var up_card: Button = null
-	if upgrade_page != null:
-		for n in upgrade_page.find_children("RlUpgradeCard_*", "Button", true, false):
-			up_card = n as Button
-			break
-	_eq("强化页列出装备牌", up_card != null, true)
-	_eq("轮播页未进详情不显示强化按钮", upgrade_page.find_child("UpgradeEnhance", true, false) == null, true)
-	_eq("强化页展示出阵装备栏", upgrade_page.find_child("UpgradeLoadout", true, false) != null, true)
-	var upgrade_slot := upgrade_page.find_child("UpgradeSlot_weapon", true, false) as Button
-	_eq("出阵装备栏有空槽位/槽位按钮", upgrade_slot != null, true)
-	if upgrade_slot != null:
-		upgrade_slot.pressed.emit()
+	_eq("强化页合并为五槽装备展示", upgrade_page != null
+			and upgrade_page.find_child("RlUpgradeSlots", true, false) != null
+			and upgrade_page.find_child("UpgradeLoadout", true, false) != null, true)
+	_eq("强化页不再有单独装备轮播", upgrade_page != null
+			and upgrade_page.find_child("RlUpgradeCarousel", true, false) == null
+			and upgrade_page.find_child("RlUpgradeEnter", true, false) == null, true)
+	var slot_cards := upgrade_page.find_children("RlUpgradeCard_*", "Button", true, false) if upgrade_page != null else []
+	_eq("强化页展示五个装备槽卡牌", slot_cards.size(), 5)
+	var weapon_card := upgrade_page.find_child("RlUpgradeCard_weapon", true, false) as Button if upgrade_page != null else null
+	var weapon_lv_lbl := upgrade_page.find_child("RlUpgradeSlotLevel_weapon", true, false) as Label if upgrade_page != null else null
+	_eq("已装备槽位显示装备牌与强化等级", weapon_card != null and weapon_lv_lbl != null and weapon_lv_lbl.text == "+0", true)
+	_eq("槽位展示页未进入详情时不显示强化按钮", upgrade_page.find_child("UpgradeEnhance", true, false) == null, true)
+	var armor_card := upgrade_page.find_child("RlUpgradeCard_armor", true, false) as Button if upgrade_page != null else null
+	var armor_lv_lbl := upgrade_page.find_child("RlUpgradeSlotLevel_armor", true, false) as Label if upgrade_page != null else null
+	_eq("空槽位以空白加号卡牌加入装备展示", armor_card != null and armor_lv_lbl != null and armor_lv_lbl.text == "空槽位", true)
+	if armor_card != null:
+		armor_card.pressed.emit()
 	upgrade_page = menu.get("_page") as Control
-	var picker := upgrade_page.find_child("RlSlotPicker", true, false)
-	_eq("点击槽位打开装备替换选择器", picker != null, true)
-	var picker_close := picker.find_child("RlPickerClose", true, false) as Button if picker != null else null
+	var empty_picker := upgrade_page.find_child("RlSlotPicker", true, false) if upgrade_page != null else null
+	_eq("点击空白槽位卡牌打开装备选择器", empty_picker != null, true)
+	var picker_close := empty_picker.find_child("RlPickerClose", true, false) as Button if empty_picker != null else null
 	if picker_close != null:
 		picker_close.pressed.emit()
-	var upgrade_enter := upgrade_page.find_child("RlUpgradeEnter", true, false) as Button
-	_eq("强化页有进入强化界面按钮", upgrade_enter != null, true)
-	if upgrade_enter != null:
-		upgrade_enter.pressed.emit()
-	_eq("进入强化界面后仍是强化页", String(menu.get("_page_kind")), "rl_upgrade")
 	upgrade_page = menu.get("_page") as Control
-	_eq("强化详情以弹窗形式显示", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailModal", true, false) != null, true)
-	_eq("强化详情页有装备大牌", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailCard", true, false) != null, true)
-	var detail_ring := upgrade_page.find_child("RlUpgradeDetailRing", true, false) if upgrade_page != null else null
-	_eq("强化详情大牌背后有装饰圆环", detail_ring != null and detail_ring.has_method("play_enhance")
-			and detail_ring.has_method("play_pulse"), true)
-	_eq("强化详情有培养/替换页签", upgrade_page.find_child("RlUpgradeModeTrain", true, false) != null
-			and upgrade_page.find_child("RlUpgradeModeReplace", true, false) != null, true)
-	var replace_tab := upgrade_page.find_child("RlUpgradeModeReplace", true, false) as Button
-	if replace_tab != null:
-		replace_tab.pressed.emit()
-		upgrade_page = menu.get("_page") as Control
-		_eq("替换页签显示打开替换面板按钮", upgrade_page.find_child("RlUpgradeReplaceOpen", true, false) != null, true)
-		var train_tab := upgrade_page.find_child("RlUpgradeModeTrain", true, false) as Button
-		if train_tab != null:
-			train_tab.pressed.emit()
-		upgrade_page = menu.get("_page") as Control
-	var refine_tab := upgrade_page.find_child("RlUpgradeTrainRefine", true, false) as Button if upgrade_page != null else null
-	if refine_tab != null:
-		refine_tab.pressed.emit()
-		upgrade_page = menu.get("_page") as Control
-		_eq("洗练页签有锁定词条或洗练按钮", upgrade_page.find_child("RlUpgradeLock_0", true, false) == null
-				or upgrade_page.find_child("RlUpgradeRefineGo", true, false) != null, true)
-		var enh_tab := upgrade_page.find_child("RlUpgradeTrainEnhance", true, false) as Button
-		if enh_tab != null:
-			enh_tab.pressed.emit()
-		upgrade_page = menu.get("_page") as Control
+	var weapon_card2 := upgrade_page.find_child("RlUpgradeCard_weapon", true, false) as Button if upgrade_page != null else null
+	if weapon_card2 != null:
+		weapon_card2.pressed.emit()
+	_upgrade_detail_assertions(menu, upgrade_page)
+	# 进入详情，切换到替换/洗练/强化页签，验证按钮可用后回到强化页签点强化。
+	upgrade_page = menu.get("_page") as Control
 	var enh_btn := upgrade_page.find_child("UpgradeEnhance", true, false) as Button if upgrade_page != null else null
 	_eq("强化详情页有强化按钮", enh_btn != null, true)
 	var shards_before := int(rl_store.load_relic_shards())
 	if enh_btn != null:
 		enh_btn.pressed.emit()
-	var upgraded := false
-	for it in rl_store.load_items():
-		if RL_DATA.enhance_level(it) >= 1:
-			upgraded = true
-	_eq("强化页按钮能强化装备", upgraded, true)
+	_eq("强化页按钮强化的是装备槽位", int(rl_store.enhance_levels_for_class("triangle").get("weapon", 0)), 1)
 	_eq("强化页消耗碎片", int(rl_store.load_relic_shards()) < shards_before, true)
+	var raw_after: Array = rl_store.load_items()
+	var raw_still_clean := true
+	for it in raw_after:
+		if (it as Dictionary).has("enhance"):
+			raw_still_clean = false
+	_eq("强化只提升槽位等级，不写入装备本体", raw_still_clean, true)
 	_eq("强化后仍停留在强化详情", String(menu.get("_page_kind")), "rl_upgrade")
-	var enhanced_ring := (menu.get("_page") as Control).find_child("RlUpgradeDetailRing", true, false) if (menu.get("_page") as Control) != null else null
+	upgrade_page = menu.get("_page") as Control
+	var enhanced_ring := upgrade_page.find_child("RlUpgradeDetailRing", true, false) if upgrade_page != null else null
 	_eq("点击强化触发装备圆环爆发", enhanced_ring != null and float(enhanced_ring.get("_burst_t")) > 0.0, true)
-	var up_back := (menu.get("_page") as Control).find_child("RlUpgradeBack", true, false) as Button
-	_eq("强化详情有返回装备牌按钮", up_back != null, true)
+	var up_back := upgrade_page.find_child("RlUpgradeBack", true, false) as Button if upgrade_page != null else null
+	_eq("强化详情有返回装备槽按钮", up_back != null, true)
 	if up_back != null:
 		up_back.pressed.emit()
 	upgrade_page = menu.get("_page") as Control
-	_eq("从详情返回轮播列表", upgrade_page != null and upgrade_page.find_child("RlUpgradeCarousel", true, false) != null, true)
-	_eq("轮播装备牌背后有装饰圆环", upgrade_page != null
-			and upgrade_page.find_child("RlUpgradeCarouselRing", true, false) != null, true)
+	_eq("从详情返回五槽展示页", upgrade_page != null
+			and upgrade_page.find_child("RlUpgradeSlots", true, false) != null
+			and upgrade_page.find_child("RlUpgradeDetailModal", true, false) == null, true)
+	var weapon_lv_after := upgrade_page.find_child("RlUpgradeSlotLevel_weapon", true, false) as Label if upgrade_page != null else null
+	_eq("返回槽位页显示强化后的 +1", weapon_lv_after != null and weapon_lv_after.text == "+1", true)
+	# 换装继承：进入武器槽详情 → 替换页签 → 选择新武器，槽位 +1 等级自动继承。
+	var weapon_card3 := upgrade_page.find_child("RlUpgradeCard_weapon", true, false) as Button if upgrade_page != null else null
+	if weapon_card3 != null:
+		weapon_card3.pressed.emit()
+	upgrade_page = menu.get("_page") as Control
+	var replace_tab2 := upgrade_page.find_child("RlUpgradeModeReplace", true, false) as Button if upgrade_page != null else null
+	if replace_tab2 != null:
+		replace_tab2.pressed.emit()
+	upgrade_page = menu.get("_page") as Control
+	var replace_open := upgrade_page.find_child("RlUpgradeReplaceOpen", true, false) as Button if upgrade_page != null else null
+	_eq("替换页签显示打开替换面板按钮", replace_open != null, true)
+	if replace_open != null:
+		replace_open.pressed.emit()
+	upgrade_page = menu.get("_page") as Control
+	var swap_picker := upgrade_page.find_child("RlSlotPicker", true, false) if upgrade_page != null else null
+	var take_c := swap_picker.find_child("RlPickerTake_" + weapon_c_uid, true, false) as Button if swap_picker != null else null
+	_eq("替换选择器列出仓库中的另一把武器", take_c != null, true)
+	if take_c != null:
+		take_c.pressed.emit()
+	var tri_after_swap: Dictionary = rl_store.load_loadout().get("triangle", {}) if rl_store.load_loadout().get("triangle", {}) is Dictionary else {}
+	_eq("替换后武器槽换成新装备", String(tri_after_swap.get("weapon", "")), weapon_c_uid)
+	_eq("换装后槽位强化等级仍为 +1", int(rl_store.enhance_levels_for_class("triangle").get("weapon", 0)), 1)
+	_eq("换上的装备自动继承槽位强化 +1", int(rl_store.equipped_item("triangle", "weapon").get("enhance", 0)), 1)
+	var swap_clean := true
+	for it in rl_store.load_items():
+		if (it as Dictionary).has("enhance"):
+			swap_clean = false
+	_eq("换装后装备本体仍不带强化字段", swap_clean, true)
+	upgrade_page = menu.get("_page") as Control
+	_eq("替换后仍停留在强化详情", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailModal", true, false) != null, true)
+	# 仓库分解：出阵装备不可分解，未出阵装备二次确认后获得洗练石。
+	menu.call("_open_roguelike_lobby_page")
+	var lobby_page_dis := menu.get("_page") as Control
+	var stash_entry2 := lobby_page_dis.find_child("RogueMenu_stash", true, false) as Button if lobby_page_dis != null else null
+	if stash_entry2 != null:
+		stash_entry2.pressed.emit()
+	var dis_page := menu.get("_page") as Control
+	_eq("仓库页展示分解按钮", dis_page != null and dis_page.find_child("StashDismantle_" + weapon_a_uid, true, false) != null, true)
+	_eq("出阵中的装备不可分解（不显示分解按钮）", dis_page != null and dis_page.find_child("StashDismantle_" + weapon_c_uid, true, false) == null, true)
+	var stones_before_dis := int(rl_store.load_refine_stones())
+	var count_before_dis: int = rl_store.load_items().size()
+	var dis_a := dis_page.find_child("StashDismantle_" + weapon_a_uid, true, false) as Button if dis_page != null else null
+	if dis_a != null:
+		dis_a.pressed.emit()
+	dis_page = menu.get("_page") as Control
+	_eq("点分解先弹出二次确认", dis_page != null
+			and dis_page.find_child("StashDismantleConfirm_" + weapon_a_uid, true, false) != null, true)
+	_eq("未确认前装备仍在仓库", rl_store.load_items().size(), count_before_dis)
+	var cancel_a := dis_page.find_child("StashDismantleCancel_" + weapon_a_uid, true, false) as Button if dis_page != null else null
+	if cancel_a != null:
+		cancel_a.pressed.emit()
+	dis_page = menu.get("_page") as Control
+	_eq("取消分解后按钮还原", dis_page != null
+			and dis_page.find_child("StashDismantle_" + weapon_a_uid, true, false) != null
+			and dis_page.find_child("StashDismantleConfirm_" + weapon_a_uid, true, false) == null, true)
+	var dis_a2 := dis_page.find_child("StashDismantle_" + weapon_a_uid, true, false) as Button if dis_page != null else null
+	if dis_a2 != null:
+		dis_a2.pressed.emit()
+	dis_page = menu.get("_page") as Control
+	var confirm_a := dis_page.find_child("StashDismantleConfirm_" + weapon_a_uid, true, false) as Button if dis_page != null else null
+	if confirm_a != null:
+		confirm_a.pressed.emit()
+	dis_page = menu.get("_page") as Control
+	_eq("确认分解后装备从仓库移除", rl_store.load_items().size(), count_before_dis - 1)
+	_eq("分解精良装备获得 5 洗练石", int(rl_store.load_refine_stones()), stones_before_dis + 5)
+	var dis_d := dis_page.find_child("StashDismantle_" + weapon_d_uid, true, false) as Button if dis_page != null else null
+	if dis_d != null:
+		dis_d.pressed.emit()
+	dis_page = menu.get("_page") as Control
+	var confirm_d := dis_page.find_child("StashDismantleConfirm_" + weapon_d_uid, true, false) as Button if dis_page != null else null
+	if confirm_d != null:
+		confirm_d.pressed.emit()
+	dis_page = menu.get("_page") as Control
+	_eq("分解传说装备获得 50 洗练石", int(rl_store.load_refine_stones()), stones_before_dis + 55)
+	_eq("分解后仓库只剩出阵武器", rl_store.load_items().size(), 1)
+	_eq("分解后仍留在仓库页", String(menu.get("_page_kind")), "rl_stash")
 	menu.call("_open_roguelike_lobby_page")
 	var lobby_page_brk := menu.get("_page") as Control
 	var brk_entry := lobby_page_brk.find_child("RogueMenu_breakthrough", true, false) as Button if lobby_page_brk != null else null
@@ -1147,6 +1212,38 @@ func _check_grand_modes(menu: Node) -> void:
 		if FileAccess.file_exists(abs_path):
 			DirAccess.remove_absolute(abs_path)
 	_eq("肉鸽玩法不改三国杀玩法选项", String(menu.get("_mode")), "identity")
+
+
+
+func _upgrade_detail_assertions(menu: Node, page_before: Control) -> void:
+	var upgrade_page := menu.get("_page") as Control
+	_eq("点击已装备卡牌进入强化详情", upgrade_page != null and upgrade_page != page_before
+			and upgrade_page.find_child("RlUpgradeDetailModal", true, false) != null, true)
+	_eq("强化详情页有装备大牌", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailCard", true, false) != null, true)
+	var detail_ring := upgrade_page.find_child("RlUpgradeDetailRing", true, false) if upgrade_page != null else null
+	_eq("强化详情大牌背后有装饰圆环", detail_ring != null and detail_ring.has_method("play_enhance")
+			and detail_ring.has_method("play_pulse"), true)
+	_eq("强化详情有培养/替换页签", upgrade_page != null
+			and upgrade_page.find_child("RlUpgradeModeTrain", true, false) != null
+			and upgrade_page.find_child("RlUpgradeModeReplace", true, false) != null, true)
+	var replace_tab := upgrade_page.find_child("RlUpgradeModeReplace", true, false) as Button if upgrade_page != null else null
+	if replace_tab != null:
+		replace_tab.pressed.emit()
+	upgrade_page = menu.get("_page") as Control
+	_eq("替换页签显示打开替换面板按钮", upgrade_page != null and upgrade_page.find_child("RlUpgradeReplaceOpen", true, false) != null, true)
+	var train_tab := upgrade_page.find_child("RlUpgradeModeTrain", true, false) as Button if upgrade_page != null else null
+	if train_tab != null:
+		train_tab.pressed.emit()
+	upgrade_page = menu.get("_page") as Control
+	var refine_tab := upgrade_page.find_child("RlUpgradeTrainRefine", true, false) as Button if upgrade_page != null else null
+	if refine_tab != null:
+		refine_tab.pressed.emit()
+	upgrade_page = menu.get("_page") as Control
+	_eq("洗练页签有锁定词条或洗练按钮", upgrade_page != null and (upgrade_page.find_child("RlUpgradeLock_0", true, false) == null
+			or upgrade_page.find_child("RlUpgradeRefineGo", true, false) != null), true)
+	var enh_tab := upgrade_page.find_child("RlUpgradeTrainEnhance", true, false) as Button if upgrade_page != null else null
+	if enh_tab != null:
+		enh_tab.pressed.emit()
 
 
 ## 模式改了，数量框该锁的锁、该回默认值的回、该抬的下限抬，提示行跟着换。

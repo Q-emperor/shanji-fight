@@ -248,6 +248,86 @@ func load_loadout() -> Dictionary:
 	return _clean_loadout(merged)
 
 
+## 槽位强化等级：{ class_id: { slot: 等级 } }；跨存档路径取每项最高值。
+## 旧存档没有 enhance_levels 时，把旧版出阵装备上的 enhance 迁移为对应槽位等级。
+func load_enhance_levels() -> Dictionary:
+	var merged: Dictionary = DATA.empty_enhance_levels()
+	for p in _search_paths():
+		var raw := _read_dict(String(p))
+		if raw.is_empty():
+			continue
+		var cand: Dictionary = {}
+		if raw.has("enhance_levels") and raw.get("enhance_levels") is Dictionary:
+			cand = DATA.clean_enhance_levels(raw.get("enhance_levels"))
+		else:
+			cand = DATA.empty_enhance_levels()
+			var items_by_uid: Dictionary = {}
+			var raw_items = raw.get("items", [])
+			if raw_items is Array:
+				for it in raw_items:
+					if it is Dictionary:
+						items_by_uid[String((it as Dictionary).get("uid", ""))] = it
+			var lo = raw.get("loadout", {})
+			if lo is Dictionary:
+				for cid_raw in (lo as Dictionary).keys():
+					var cid := String(cid_raw)
+					if not cand.has(cid):
+						continue
+					var slots_raw = (lo as Dictionary)[cid_raw]
+					if not (slots_raw is Dictionary):
+						continue
+					for slot_raw in (slots_raw as Dictionary).keys():
+						var slot := String(slot_raw)
+						if not DATA.EQUIP_SLOTS.has(slot):
+							continue
+						var uid := String((slots_raw as Dictionary)[slot_raw])
+						if not items_by_uid.has(uid):
+							continue
+						var item: Dictionary = items_by_uid[uid]
+						if String(item.get("slot", "")) != slot or not DATA.is_compatible(item, cid):
+							continue
+						var lv := clampi(int(item.get("enhance", 0)), 0, DATA.MAX_ENHANCE)
+						if lv > int((cand[cid] as Dictionary).get(slot, 0)):
+							(cand[cid] as Dictionary)[slot] = lv
+		for cid_raw2 in cand.keys():
+			var cid2 := String(cid_raw2)
+			for slot_raw2 in (cand[cid_raw2] as Dictionary).keys():
+				var slot2 := String(slot_raw2)
+				var cur2 := int((merged[cid2] as Dictionary).get(slot2, 0))
+				merged[cid2][slot2] = maxi(cur2, int((cand[cid2] as Dictionary).get(slot2, 0)))
+	return DATA.clean_enhance_levels(merged)
+
+
+func enhance_levels_for_class(class_id: String) -> Dictionary:
+	var all_levels := load_enhance_levels()
+	return DATA.clean_slot_enhance(all_levels.get(class_id, {}))
+
+
+## 当前职业已出阵的装备：{ slot: 装备副本 }，副本的 enhance 已填入槽位强化等级。
+func equipped_slots(class_id: String) -> Dictionary:
+	var items := load_items()
+	var by_uid: Dictionary = {}
+	for it in items:
+		if it is Dictionary:
+			by_uid[String((it as Dictionary).get("uid", ""))] = it
+	var levels := enhance_levels_for_class(class_id)
+	var chosen: Dictionary = load_loadout().get(class_id, {}) if load_loadout().get(class_id, {}) is Dictionary else {}
+	var out: Dictionary = {}
+	for slot in DATA.EQUIP_SLOTS:
+		var uid := String(chosen.get(slot, ""))
+		if uid == "" or not by_uid.has(uid):
+			continue
+		var item: Dictionary = by_uid[uid]
+		if String(item.get("slot", "")) != String(slot) or not DATA.is_compatible(item, class_id):
+			continue
+		out[slot] = DATA.with_slot_enhance(item, levels, String(slot))
+	return out
+
+
+func equipped_item(class_id: String, slot: String) -> Dictionary:
+	return equipped_slots(class_id).get(slot, {})
+
+
 func load_skill_presets() -> Dictionary:
 	var merged: Dictionary = {}
 	for p in _search_paths():
@@ -312,7 +392,7 @@ func load_refine_stones() -> int:
 
 
 func _save_state(items: Array, shards: int, loadout, presets, break_upgrades = null,
-		breakthroughs: int = -1, refine_stones: int = -1) -> bool:
+		breakthroughs: int = -1, refine_stones: int = -1, enhance_levels = null) -> bool:
 	var clean: Array = []
 	var valid_uids: Dictionary = {}
 	for it in items:
@@ -320,6 +400,8 @@ func _save_state(items: Array, shards: int, loadout, presets, break_upgrades = n
 			var copy: Dictionary = (it as Dictionary).duplicate(true)
 			if String(copy.get("uid", "")) == "":
 				copy["uid"] = new_uid()
+			# 强化属于槽位，不再随装备持久化。
+			copy.erase("enhance")
 			valid_uids[String(copy.get("uid", ""))] = true
 			clean.append(copy)
 	var use_brk: Dictionary
@@ -335,9 +417,14 @@ func _save_state(items: Array, shards: int, loadout, presets, break_upgrades = n
 	if use_stones < 0:
 		use_stones = load_refine_stones()
 	use_stones = maxi(0, use_stones)
+	var use_enh: Dictionary
+	if enhance_levels is Dictionary:
+		use_enh = DATA.clean_enhance_levels(enhance_levels)
+	else:
+		use_enh = load_enhance_levels()
 	var brk_level := DATA.break_level_from_upgrades(use_brk)
 	var payload := {
-		"version": 6,
+		"version": 7,
 		"items": clean,
 		"relic_shards": maxi(0, shards),
 		"loadout": _clean_loadout(loadout, valid_uids),
@@ -347,6 +434,7 @@ func _save_state(items: Array, shards: int, loadout, presets, break_upgrades = n
 		"break_progress": 0,
 		"break_breakthroughs": use_bt,
 		"refine_stones": use_stones,
+		"enhance_levels": use_enh,
 	}
 	var text := JSON.stringify(payload, "  ")
 	for p in _search_paths():
@@ -391,6 +479,7 @@ func record_run_result(items: Array, shard_gain: int, _layers_cleared: int = 0, 
 		var copy: Dictionary = (it as Dictionary).duplicate(true)
 		if String(copy.get("uid", "")) == "":
 			copy["uid"] = new_uid()
+		copy.erase("enhance")
 		all.append(copy)
 	var shards := load_relic_shards() + maxi(0, shard_gain)
 	var brk := load_break_progress()
@@ -519,31 +608,67 @@ func apply_refine_item(uid: String, new_subs: Array, cost: int) -> Dictionary:
 		"stones": left, "shards": load_relic_shards()}
 
 
-## 强化一件仓库装备：消耗残卷碎片提升一级；返回 {ok, reason, item, cost, shards}。
-func enhance_item(uid: String) -> Dictionary:
+## 强化一个已出阵的槽位：消耗残卷碎片提升槽位等级；后续换上的装备自动继承。
+## 返回 {ok, reason, cost, shards, level, slot, item}。
+func enhance_slot(class_id: String, slot: String) -> Dictionary:
+	var shards := load_relic_shards()
+	if not DATA.EQUIP_SLOTS.has(slot) or DATA.class_by_id(class_id).is_empty():
+		return {"ok": false, "reason": "未知的装备槽位", "cost": 0, "shards": shards, "level": 0,
+			"class_id": class_id, "slot": slot}
+	var equipped := equipped_item(class_id, slot)
+	if equipped.is_empty():
+		return {"ok": false, "reason": "该槽位尚未装备，无法强化", "cost": 0, "shards": shards, "level": 0,
+			"class_id": class_id, "slot": slot}
+	var levels := load_enhance_levels()
+	var level := int((levels.get(class_id, {}) as Dictionary).get(slot, 0))
+	if level >= DATA.MAX_ENHANCE:
+		return {"ok": false, "reason": "该槽位已强化到最高等级 +%d" % DATA.MAX_ENHANCE, "cost": 0,
+			"shards": shards, "level": level, "class_id": class_id, "slot": slot, "item": equipped.duplicate(true)}
+	var cost := DATA.enhance_cost(level)
+	if shards < cost:
+		return {"ok": false, "reason": "残卷碎片不足（需要 %d，当前 %d）" % [cost, shards], "cost": cost,
+			"shards": shards, "level": level, "class_id": class_id, "slot": slot, "item": equipped.duplicate(true)}
+	var nxt: Dictionary = levels.duplicate(true)
+	nxt[class_id][slot] = level + 1
+	var left := shards - cost
+	if not _save_state(load_items(), left, load_loadout(), load_skill_presets(), null, -1, -1, nxt):
+		return {"ok": false, "reason": "存档写入失败", "cost": cost, "shards": shards, "level": level,
+			"class_id": class_id, "slot": slot, "item": equipped.duplicate(true)}
+	return {"ok": true, "reason": "", "cost": cost, "shards": left, "level": level + 1,
+		"class_id": class_id, "slot": slot, "item": DATA.with_slot_enhance(equipped, nxt[class_id], slot)}
+
+
+## 分解仓库装备：获得洗练石（普通/精良/稀有/史诗/传说 → 2/5/12/25/50）；出阵中的装备需先卸下。
+func dismantle_item(uid: String) -> Dictionary:
 	var all := load_items()
-	var target_index := -1
+	var stones := load_refine_stones()
+	var target := -1
 	for i in all.size():
 		if String((all[i] as Dictionary).get("uid", "")) == uid:
-			target_index = i
+			target = i
 			break
-	if target_index < 0:
-		return {"ok": false, "reason": "仓库里找不到这件装备"}
-	var item: Dictionary = all[target_index]
-	var level := DATA.enhance_level(item)
-	if level >= DATA.MAX_ENHANCE:
-		return {"ok": false, "reason": "已强化到最高等级 +%d" % DATA.MAX_ENHANCE, "item": item.duplicate(true), "cost": 0, "shards": load_relic_shards()}
-	var cost := DATA.enhance_cost(level)
-	var shards := load_relic_shards()
-	if shards < cost:
-		return {"ok": false, "reason": "残卷碎片不足（需要 %d，当前 %d）" % [cost, shards], "item": item.duplicate(true), "cost": cost, "shards": shards}
-	var upgraded := DATA.enhanced_item(item, level + 1)
-	all[target_index] = upgraded
-	var left := shards - cost
-	if not _save_state(all, left, load_loadout(), load_skill_presets()):
-		return {"ok": false, "reason": "存档写入失败", "item": item.duplicate(true), "cost": cost, "shards": shards}
-	return {"ok": true, "reason": "", "item": upgraded.duplicate(true), "cost": cost, "shards": left}
-
+	if target < 0:
+		return {"ok": false, "reason": "仓库里找不到这件装备", "stones_gained": 0, "stones": stones, "refine_stones": stones}
+	var loadout := load_loadout()
+	for cid_raw in loadout.keys():
+		var slots = loadout[cid_raw]
+		if not (slots is Dictionary):
+			continue
+		for slot_raw in (slots as Dictionary).keys():
+			if String((slots as Dictionary)[slot_raw]) == uid:
+				return {"ok": false, "reason": "装备正在出阵中，请先卸下再分解", "stones_gained": 0,
+					"stones": stones, "refine_stones": stones, "class_id": String(cid_raw), "slot": String(slot_raw)}
+	var item: Dictionary = all[target]
+	var gain := DATA.dismantle_stones(item)
+	var out: Array = []
+	for i in all.size():
+		if i != target:
+			out.append(all[i])
+	var left_stones := stones + gain
+	if not _save_state(out, load_relic_shards(), loadout, load_skill_presets(), null, -1, left_stones):
+		return {"ok": false, "reason": "存档写入失败", "stones_gained": 0, "stones": stones, "refine_stones": stones}
+	return {"ok": true, "reason": "", "item": item.duplicate(true), "stones_gained": gain,
+		"stones": left_stones, "refine_stones": left_stones, "items": out}
 
 func add_items(items: Array) -> Array:
 	var all := load_items()
@@ -553,6 +678,7 @@ func add_items(items: Array) -> Array:
 		var copy: Dictionary = (it as Dictionary).duplicate(true)
 		if String(copy.get("uid", "")) == "":
 			copy["uid"] = new_uid()
+		copy.erase("enhance")
 		all.append(copy)
 	save_items(all)
 	return all
@@ -619,7 +745,7 @@ func take_loadout(class_id: String) -> Array:
 
 
 func clear() -> bool:
-	return _save_state([], load_relic_shards(), {}, load_skill_presets())
+	return _save_state([], 0, {}, {}, DATA.empty_break_upgrades(), 0, 0, DATA.empty_enhance_levels())
 
 
 func new_uid() -> String:

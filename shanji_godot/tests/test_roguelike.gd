@@ -397,6 +397,50 @@ func _test_items_and_enhance() -> void:
 	_eq("强化不改子词条", enhanced.get("subs", []), weapon.get("subs", []))
 	_check("强化消耗递增", DATA.enhance_cost(1) > DATA.enhance_cost(0))
 	_check("品质越高子词条越多", int(DATA.RARITIES[4].get("subs", 0)) == 5)
+	# 槽位强化：装备本体不带等级，展示时按槽位等级叠加；只认当前槽位。
+	var slot_decor: Dictionary = DATA.with_slot_enhance(weapon, {"weapon": 3}, "weapon")
+	_eq("槽位展示叠加强化 +3", DATA.enhance_level(slot_decor), 3)
+	_check("槽位展示不改装备本体", not weapon.has("enhance"))
+	_check("槽位展示强化后主词条提升", float(DATA.item_stat_entries(slot_decor)[0].get("value", 0.0)) > before_main)
+	_eq("其他槽位强化不串到本槽位", DATA.enhance_level(DATA.with_slot_enhance(weapon, {"armor": 3}, "weapon")), 0)
+	# 局内开局注入槽位强化；换上的新装备继续继承槽位等级。
+	var sim_base = SIM.new()
+	sim_base.set_seed(5)
+	var w_base: Dictionary = DATA.make_item("weapon", 1, rng, cid)
+	sim_base.start_run(cid, {"weapon": w_base}, {}, 1, 0, null, 0, 0)
+	var main_stat := String(DATA.MAIN_STAT["weapon"])
+	var base_stat := float(sim_base.stats().get(main_stat, 0.0))
+	var sim_enh = SIM.new()
+	sim_enh.set_seed(5)
+	var w_enh: Dictionary = DATA.make_item("weapon", 1, rng, cid)
+	sim_enh.start_run(cid, {"weapon": w_enh}, {}, 1, 0, null, 0, 0, {"weapon": 2})
+	_eq("开局读取槽位强化等级", sim_enh.slot_enhance_level("weapon"), 2)
+	_eq("开局装备继承槽位强化（本体无字段）", (sim_enh.equipment.get("weapon", {}) as Dictionary).has("enhance"), false)
+	var sim_plain = SIM.new()
+	sim_plain.set_seed(5)
+	sim_plain.start_run(cid, {"weapon": w_enh.duplicate(true)}, {}, 1, 0, null, 0, 0)
+	_check("槽位强化提升带入装备主词条", float(sim_enh.stats().get(main_stat, 0.0)) > float(sim_plain.stats().get(main_stat, 0.0)))
+	# 槽位 +2 应等价于同一件装备的主词条直接抬高 2 个强化步长（槽位强化按主词条数值生效）。
+	var w_plus: Dictionary = w_enh.duplicate(true)
+	w_plus["main"]["value"] = float(w_plus["main"].get("value", 0.0)) + 2.0 * float(DATA.ENHANCE_STEP.get("weapon", 1.0))
+	var sim_legacy = SIM.new()
+	sim_legacy.set_seed(5)
+	sim_legacy.start_run(cid, {"weapon": w_plus}, {}, 1, 0, null, 0, 0)
+	_approx("槽位 +2 与主词条抬高两个强化步长等效", float(sim_enh.stats().get(main_stat, 0.0)),
+			float(sim_legacy.stats().get(main_stat, 0.0)), 0.001)
+	var w_new: Dictionary = DATA.make_item("weapon", 4, rng, cid)
+	sim_enh.backpack.append(w_new)
+	_eq("局内换装成功", sim_enh.equip_from_backpack(sim_enh.backpack.size() - 1), true)
+	_eq("局内换装后槽位强化等级不变", sim_enh.slot_enhance_level("weapon"), 2)
+	_check("局内换上的装备本体不带强化字段", not (sim_enh.equipment.get("weapon", {}) as Dictionary).has("enhance"))
+	_eq("局内换装后仍为出阵装备", String((sim_enh.equipment.get("weapon", {}) as Dictionary).get("uid", "")), String(w_new.get("uid", "")))
+	var sim_ref_enh = SIM.new()
+	sim_ref_enh.set_seed(5)
+	sim_ref_enh.start_run(cid, {"weapon": w_new}, {}, 1, 0, null, 0, 0, {"weapon": 2})
+	_approx("局内换装继承槽位等级后的属性与直接带入一致", float(sim_enh.stats().get(main_stat, 0.0)),
+			float(sim_ref_enh.stats().get(main_stat, 0.0)), 0.001)
+	_eq("局内卸下装备不丢槽位强化等级", sim_enh.unequip_slot("weapon"), true)
+	_eq("卸下后槽位强化等级仍在", sim_enh.slot_enhance_level("weapon"), 2)
 
 
 func _test_store_and_break() -> void:
@@ -422,21 +466,44 @@ func _test_store_and_break() -> void:
 	var uid := String((st.load_items()[0] as Dictionary).get("uid", ""))
 	_eq("仓库删除单件", st.remove_uid(uid), true)
 	_eq("仓库删除后剩 2 件", st.load_items().size(), 2)
-	# 强化消耗碎片。
-	var saved: Array = st.load_items()
+	# 槽位强化：强化绑定「职业 + 装备槽」，必须已装备；不写入装备本体；换装自动继承。
 	st.add_relic_shards(100)
-	var weapon_uid := ""
-	for it in saved:
-		if String((it as Dictionary).get("slot", "")) == "weapon":
-			weapon_uid = String((it as Dictionary).get("uid", ""))
-	if weapon_uid == "":
-		var all: Array = st.add_items([DATA.make_item("weapon", 1, rng, "triangle")])
-		weapon_uid = String((all[-1] as Dictionary).get("uid", ""))
+	var all_weapons: Array = st.add_items([DATA.make_item("weapon", 1, rng, "triangle")])
+	var weapon_uid := String((all_weapons[-1] as Dictionary).get("uid", ""))
+	_eq("出阵装备槽强化（槽位空时拒绝）", bool(st.enhance_slot("triangle", "weapon").get("ok", true)), false)
+	st.save_loadout({"triangle": {"weapon": weapon_uid}})
 	var cost0 := DATA.enhance_cost(0)
-	var res: Dictionary = st.enhance_item(weapon_uid)
-	_eq("强化成功", bool(res.get("ok", false)), true)
-	_eq("强化扣碎片", int(res.get("shards", 0)), 100 - cost0)
-	_eq("强化等级 +1", DATA.enhance_level(res.get("item", {})), 1)
+	var res: Dictionary = st.enhance_slot("triangle", "weapon")
+	_eq("槽位强化成功", bool(res.get("ok", false)), true)
+	_eq("槽位强化扣碎片", int(res.get("shards", 0)), 100 - cost0)
+	_eq("槽位强化等级 +1", int(res.get("level", 0)), 1)
+	_eq("槽位强化后装备展示继承 +1", DATA.enhance_level(res.get("item", {})), 1)
+	_eq("槽位强化等级写入存档", int(st.enhance_levels_for_class("triangle").get("weapon", 0)), 1)
+	var raw_after_enhance: Array = st.load_items()
+	var raw_weapon: Dictionary = {}
+	for it in raw_after_enhance:
+		if String((it as Dictionary).get("uid", "")) == weapon_uid:
+			raw_weapon = it
+	_check("槽位强化不写入装备本体", not raw_weapon.has("enhance"))
+	_eq("空槽位不能强化", bool(st.enhance_slot("triangle", "armor").get("ok", true)), false)
+	_eq("未知槽位不能强化", bool(st.enhance_slot("triangle", "wing").get("ok", true)), false)
+	# 换上一件新武器：新装备自动继承槽位的 +1 等级，且继续强化提升的是槽位等级。
+	var next_weapons: Array = st.add_items([DATA.make_item("weapon", 2, rng, "triangle")])
+	var next_weapon_uid := String((next_weapons[-1] as Dictionary).get("uid", ""))
+	st.save_loadout({"triangle": {"weapon": next_weapon_uid}})
+	var equipped_after_swap: Dictionary = st.equipped_item("triangle", "weapon")
+	_eq("换装自动继承槽位强化 +1", int(equipped_after_swap.get("enhance", 0)), 1)
+	_eq("换装后展示主词条按 +1 生效", float(DATA.item_stat_entries(equipped_after_swap)[0].get("value", 0.0)),
+			float(DATA.item_stat_entries(DATA.with_slot_enhance(next_weapons[-1], st.enhance_levels_for_class("triangle"), "weapon"))[0].get("value", 0.0)))
+	var res_next: Dictionary = st.enhance_slot("triangle", "weapon")
+	_eq("换装后继续强化槽位 +2", int(res_next.get("level", 0)), 2)
+	_eq("换装后强化扣第二次费用", int(res_next.get("shards", 0)), 100 - cost0 - DATA.enhance_cost(1))
+	_eq("不兼容职业槽位不能强化", bool(st.enhance_slot("square", "weapon").get("ok", true)), false)
+	var raw_after_second: Array = st.load_items()
+	for it in raw_after_second:
+		if String((it as Dictionary).get("uid", "")) == next_weapon_uid:
+			_check("二次强化仍不改装备本体", not (it as Dictionary).has("enhance"))
+	st.remove_uid(next_weapon_uid)
 	# 技能预设三槽与出战槽。
 	var presets := {
 		"triangle": {
@@ -465,8 +532,34 @@ func _test_store_and_break() -> void:
 	_eq("出阵配置读回 2 槽", (ld.get("triangle", {}) as Dictionary).size(), 2)
 	var taken: Array = st.take_loadout("triangle")
 	_eq("出阵取回 2 件", taken.size(), 2)
+	_eq("出阵装备不因取回而失去槽位强化等级", st.enhance_levels_for_class("triangle").get("weapon", 0), 2)
 	_eq("取回后清掉职业配置", st.load_loadout().has("triangle"), false)
 	_eq("取回不清技能预设", st.load_skill_presets().has("triangle"), true)
+	# 装备分解：获得洗练石（普通 2 / 精良 5 / 稀有 12 / 史诗 25 / 传说 50）；出阵中不可分解。
+	var dis_legend: Array = st.add_items([DATA.make_item("weapon", 4, rng, "triangle")])
+	var dis_legend_uid := String((dis_legend[-1] as Dictionary).get("uid", ""))
+	_eq("传说装备分解值 50 洗练石", DATA.dismantle_stones(dis_legend[-1]), 50)
+	_eq("普通装备分解值 2 洗练石", DATA.dismantle_stones(DATA.make_item("boots", 0, rng, "")), 2)
+	_eq("精良装备分解值 5 洗练石", DATA.dismantle_stones(DATA.make_item("armor", 1, rng, "")), 5)
+	_eq("稀有装备分解值 12 洗练石", DATA.dismantle_stones(DATA.make_item("helmet", 2, rng, "")), 12)
+	_eq("史诗装备分解值 25 洗练石", DATA.dismantle_stones(DATA.make_item("offhand", 3, rng, "")), 25)
+	var stock_before_dis: int = st.load_items().size()
+	st.save_loadout({"triangle": {"weapon": dis_legend_uid}})
+	var dis_equipped: Dictionary = st.dismantle_item(dis_legend_uid)
+	_eq("出阵中的装备不可分解", bool(dis_equipped.get("ok", true)), false)
+	_eq("出阵中分解失败不扣装备", st.load_items().size(), stock_before_dis)
+	st.save_loadout({})
+	var stones_before_dis: int = st.load_refine_stones()
+	var items_before_dis: int = st.load_items().size()
+	var dis_ok: Dictionary = st.dismantle_item(dis_legend_uid)
+	_eq("传说法杖分解成功", bool(dis_ok.get("ok", false)), true)
+	_eq("传说装备分解获得 50 洗练石", int(dis_ok.get("stones_gained", 0)), 50)
+	_eq("分解后洗练石入账", int(st.load_refine_stones()), stones_before_dis + 50)
+	_eq("分解后装备从仓库移除", st.load_items().size(), items_before_dis - 1)
+	_eq("分解不存在装备失败", bool(st.dismantle_item("no_such_uid").get("ok", true)), false)
+	# 出阵装备如果被卸下，仍可分解且不影响其他槽位。
+	var dis_keep_weapon := String((st.load_items()[0] as Dictionary).get("uid", ""))
+	_eq("仓库中未出阵的另一件装备可分解", bool(st.dismantle_item(dis_keep_weapon).get("ok", false)), true)
 	# 结算：装备入仓、残片入账；破局者不再自动升级，必须手动消耗残片。
 	st.clear()
 	for p in [path, "user://roguelike_test_store_fallback.json"]:
@@ -545,10 +638,38 @@ func _test_store_and_break() -> void:
 	var stored_after: Array = st.load_items()
 	_eq("洗练结果写入仓库", (stored_after[0] as Dictionary).get("subs", []), prev_new_subs)
 	st.clear()
+	# 旧存档迁移：装备身上的 enhance 迁移为槽位强化等级，新存档只写槽位等级。
+	var legacy_uid := "legacy_weapon_1"
+	var legacy := {
+		"version": 6,
+		"items": [{"uid": legacy_uid, "slot": "weapon", "class_id": "triangle", "rarity": 1, "enhance": 3,
+			"main": {"stat": "atk", "value": 10.0}, "sub": {"stat": "crit", "value": 5.0}, "subs": []}],
+		"loadout": {"triangle": {"weapon": legacy_uid}},
+		"relic_shards": 0,
+		"refine_stones": 0,
+	}
+	var legacy_abs := ProjectSettings.globalize_path(path)
+	var lf := FileAccess.open(legacy_abs, FileAccess.WRITE)
+	if lf != null:
+		lf.store_string(JSON.stringify(legacy))
+		lf.close()
+	var migrated_levels: Dictionary = st.load_enhance_levels()
+	_eq("旧存档装备强化迁移到槽位", int((migrated_levels.get("triangle", {}) as Dictionary).get("weapon", 0)), 3)
+	_eq("旧存档迁移后出阵装备展示继承 +3", int(st.equipped_item("triangle", "weapon").get("enhance", 0)), 3)
+	var saved_migrated: bool = st.save_items(st.load_items())
+	_eq("迁移后保存成功", saved_migrated, true)
+	var saved_raw = JSON.parse_string(FileAccess.get_file_as_string(legacy_abs))
+	_check("新存档包含槽位强化等级", saved_raw is Dictionary and (saved_raw as Dictionary).get("enhance_levels", null) is Dictionary)
+	_eq("新存档槽位强化等级为 3", int(((saved_raw.get("enhance_levels", {}) as Dictionary).get("triangle", {}) as Dictionary).get("weapon", 0)), 3)
+	var saved_items = saved_raw.get("items", []) if saved_raw is Dictionary else []
+	_check("新存档装备本体不写强化字段", saved_items is Array and not saved_items.is_empty()
+			and not (saved_items[0] as Dictionary).has("enhance"))
+	_eq("迁移后重载槽位等级", int(st.enhance_levels_for_class("triangle").get("weapon", 0)), 3)
 	for p in [path, "user://roguelike_test_store_fallback.json"]:
 		var ap := ProjectSettings.globalize_path(p)
 		if FileAccess.file_exists(ap):
 			DirAccess.remove_absolute(ap)
+	st.clear()
 
 
 func _test_break_growth() -> void:

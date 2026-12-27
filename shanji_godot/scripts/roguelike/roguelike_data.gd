@@ -202,12 +202,16 @@ const RARITIES := [
 ]
 const RARITY_WEIGHTS := [40, 30, 18, 9, 3]
 
-## 装备强化：消耗残卷碎片提升主词条，每级按槽位加固定值。
+## 装备槽强化：消耗残卷碎片提升槽位等级，每级按槽位加固定值；
+## 后续放入该槽的装备自动继承槽位等级。
 const MAX_ENHANCE := 20
 const ENHANCE_COST_BASE := 2
 const ENHANCE_STEP := {
 	"weapon": 1.0, "offhand": 1.0, "armor": 5.0, "helmet": 1.0, "boots": 1.0,
 }
+
+## 装备分解：按品质返还洗练石（普通/精良/稀有/史诗/传说 → 2/5/12/25/50）。
+const DISMANTLE_STONES_BY_RARITY := [2, 5, 12, 25, 50]
 
 const WEAPON_NAMES := {
 	"triangle": ["铁剑", "青铜剑", "精铁剑", "阔剑", "破军剑"],
@@ -475,6 +479,53 @@ static func empty_equipment() -> Dictionary:
 	return eq
 
 
+## 槽位强化等级表：{slot: 等级}，缺省槽位为 0。
+static func empty_slot_enhance() -> Dictionary:
+	var levels: Dictionary = {}
+	for slot in EQUIP_SLOTS:
+		levels[slot] = 0
+	return levels
+
+
+static func clean_slot_enhance(raw) -> Dictionary:
+	var out := empty_slot_enhance()
+	if raw is Dictionary:
+		for slot in EQUIP_SLOTS:
+			out[slot] = clampi(int((raw as Dictionary).get(slot, 0)), 0, MAX_ENHANCE)
+	return out
+
+
+static func slot_enhance_level(levels, slot: String) -> int:
+	if levels is Dictionary:
+		return clampi(int((levels as Dictionary).get(slot, 0)), 0, MAX_ENHANCE)
+	return 0
+
+
+## 所有职业的槽位强化等级表：{ class_id: { slot: 等级 } }。
+static func empty_enhance_levels() -> Dictionary:
+	var out: Dictionary = {}
+	for cls in CLASSES:
+		out[String(cls.get("id", ""))] = empty_slot_enhance()
+	return out
+
+
+static func clean_enhance_levels(raw) -> Dictionary:
+	var out := empty_enhance_levels()
+	if raw is Dictionary:
+		for cid in out.keys():
+			out[cid] = clean_slot_enhance((raw as Dictionary).get(cid, {}))
+	return out
+
+
+## 把槽位强化等级写入装备副本，供只读取 item["enhance"] 的牌面/词条展示复用。
+static func with_slot_enhance(item: Dictionary, levels, slot: String) -> Dictionary:
+	if item.is_empty():
+		return {}
+	var out: Dictionary = item.duplicate(true)
+	out["enhance"] = slot_enhance_level(levels, slot)
+	return out
+
+
 static func roll_rarity(rng: RandomNumberGenerator) -> int:
 	var total := 0
 	for w in RARITY_WEIGHTS:
@@ -559,7 +610,6 @@ static func make_item(slot: String, rarity: int, rng: RandomNumberGenerator, cla
 		"main": {"stat": main_stat, "value": main_value},
 		"sub": sub,
 		"subs": subs,
-		"enhance": 0,
 	}
 
 
@@ -579,14 +629,22 @@ static func enhanced_item(item: Dictionary, level: int) -> Dictionary:
 	return out
 
 
-static func _main_value_with_enhance(item: Dictionary) -> float:
+static func dismantle_stones(item: Dictionary) -> int:
+	if item.is_empty():
+		return 0
+	var tier := clampi(int(item.get("rarity", 0)), 0, DISMANTLE_STONES_BY_RARITY.size() - 1)
+	return int(DISMANTLE_STONES_BY_RARITY[tier])
+
+
+static func _main_value_with_enhance(item: Dictionary, slot_level: int = -1) -> float:
 	var main: Dictionary = item.get("main", {})
 	if main.is_empty():
 		return 0.0
 	var base := float(main.get("value", 0.0))
 	var slot := String(item.get("slot", ""))
 	var step := float(ENHANCE_STEP.get(slot, 1.0))
-	return base + step * float(enhance_level(item))
+	var level := clampi(slot_level, 0, MAX_ENHANCE) if slot_level >= 0 else enhance_level(item)
+	return base + step * float(level)
 
 
 static func is_compatible(item: Dictionary, class_id: String) -> bool:
@@ -670,14 +728,14 @@ static func break_needs_breakthrough(upgrades, breakthroughs: int) -> bool:
 	return break_level_from_upgrades(upgrades) >= break_max_level_for(breakthroughs)
 
 
-static func item_stat_entries(item: Dictionary) -> Array:
+static func item_stat_entries(item: Dictionary, slot_level: int = -1) -> Array:
 	var out: Array = []
 	if item.is_empty():
 		return out
 	if item.has("main"):
 		var main: Dictionary = item["main"]
 		var stat := String(main.get("stat", ""))
-		var value := _main_value_with_enhance(item)
+		var value := _main_value_with_enhance(item, slot_level)
 		out.append({"stat": stat, "value": value})
 	if item.has("sub"):
 		out.append(item["sub"])
@@ -687,16 +745,17 @@ static func item_stat_entries(item: Dictionary) -> Array:
 
 
 ## 词条展示数据：主词条（含强化加成）/副词条/子词条；label 固定为「主词条」「副词条」「子词条」，由界面按层级设字号。
-static func affix_entries(item: Dictionary) -> Array:
+static func affix_entries(item: Dictionary, slot_level: int = -1) -> Array:
 	var out: Array = []
 	if item.is_empty():
 		return out
 	var main: Dictionary = item.get("main", {})
 	if not main.is_empty():
 		var main_stat := String(main.get("stat", ""))
+		var main_val := _main_value_with_enhance(item, slot_level)
 		out.append({"kind": "main", "label": "主词条", "stat": main_stat,
-			"value": _main_value_with_enhance(item),
-			"text": stat_value_text(main_stat, _main_value_with_enhance(item))})
+			"value": main_val,
+			"text": stat_value_text(main_stat, main_val)})
 	var sub: Dictionary = item.get("sub", {})
 	if not sub.is_empty():
 		var sub_stat := String(sub.get("stat", ""))
