@@ -4217,7 +4217,7 @@ func _open_platform_from_modes() -> void:
 		if card != null:
 			press_rect = card.get_global_rect()
 			press_rect.position -= get_global_rect().position
-			if DisplayServer.get_name() == "headless" or (origin.x <= 1.0 and origin.y <= 1.0):
+			if DisplayServer.get_name() == "headless" or (origin.x <= 1.0 and origin.y <= 1.0) or _debug_paper_scroll_freeze >= 0.0:
 				origin = press_rect.get_center()
 	if origin.x <= 1.0 and origin.y <= 1.0:
 		origin = press_rect.get_center()

@@ -883,6 +883,17 @@ func _check_grand_modes(menu: Node) -> void:
 	await process_frame
 	_eq("点击纸上谈兵出现墨卷转场遮罩", menu.find_child("PaperScrollTransition", true, false) != null, true)
 	_eq("墨卷转场已开始铺开单机/联机页", String(menu.get("_page_kind")), "platform")
+	var scroll_overlay := menu.find_child("PaperScrollTransition", true, false)
+	var scroll_reveal := menu.find_child("ScrollReveal", true, false) as ColorRect
+	var scroll_mat := scroll_reveal.material as ShaderMaterial if scroll_reveal != null else null
+	var scroll_art_tex: Texture2D = scroll_mat.get_shader_parameter("scroll_art") if scroll_mat != null else null
+	_eq("墨卷转场使用真实手卷贴图", scroll_mat != null and scroll_art_tex != null
+			and scroll_art_tex.resource_path == "res://assets/ui/scroll_handscroll.webp", true)
+	_eq("墨卷卷面起手两轴合拢", scroll_overlay != null
+			and absf(float(scroll_overlay.call("get_left")) - float(scroll_overlay.call("get_right"))) < 0.01
+			and float(scroll_overlay.call("get_left")) > 100.0, true)
+	_eq("墨卷卷面为横向 16:9 手卷", scroll_art_tex != null
+			and scroll_art_tex.get_width() == 1536 and scroll_art_tex.get_height() == 860, true)
 	await create_timer(1.15).timeout
 	_eq("点击纸上谈兵进入单机/联机选择", String(menu.get("_page_kind")), "platform")
 	_eq("墨卷转场结束后遮罩清空", menu.find_child("PaperScrollTransition", true, false) == null, true)

@@ -1,18 +1,16 @@
 extends Control
 
-## 「墨卷入画」转场叠层：旧页面快照只在卷轴展开带之外可见，带内露出下方新页面。
+## 「墨卷入画」转场叠层：一张真正的手卷铺满旧画面，两轴在点击处合拢；
+## 随后左轴向左、右轴向右把卷面卷走，中间露出下方的新页面。
 ## 调用方负责把新页面放进场景树，并用 tween 驱动 set_t(0 -> 1)（约 1.05 秒）。
-## 线条、纸边、卷轴、金环与点击高亮全部自绘，不依赖额外贴图。
 
 const SHADER := preload("res://scripts/ui/paper_scroll_reveal.gdshader")
+const SCROLL_ART := preload("res://assets/ui/scroll_handscroll.webp")
 const GOLD := Color("#f0c040")
-const PAPER := Color("#f6e8cb")
-const PAPER_DARK := Color("#d8bd8e")
-const ROLLER_COLORS: Array[Color] = [
-	Color("#241710"), Color("#3a2618"), Color("#6b4a2b"), Color("#d7b273"),
-	Color("#8a673e"), Color("#3a2618"), Color("#241710"),
-]
-const ROLLER_WIDTHS: Array[float] = [3.0, 4.0, 4.0, 2.0, 3.0, 2.0, 2.0]
+const HOLD_END := 0.08
+const LEFT_END := 0.74
+const RIGHT_END := 0.90
+const CLEAR_END := 0.96
 
 var _snapshot_rect: ColorRect
 var _shader_mat: ShaderMaterial
@@ -38,16 +36,20 @@ func setup(snapshot_tex: Texture2D, origin: Vector2, press_rect: Rect2) -> void:
 	_origin = origin
 	_press_rect = press_rect
 	_snapshot_rect = ColorRect.new()
-	_snapshot_rect.name = "SnapshotReveal"
+	_snapshot_rect.name = "ScrollReveal"
 	_snapshot_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_snapshot_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shader_mat = ShaderMaterial.new()
+	_shader_mat.shader = SHADER
+	_shader_mat.set_shader_parameter("scroll_art", SCROLL_ART)
 	if snapshot_tex != null:
-		_shader_mat = ShaderMaterial.new()
-		_shader_mat.shader = SHADER
 		_shader_mat.set_shader_parameter("snapshot", snapshot_tex)
-		_snapshot_rect.material = _shader_mat
 	else:
-		_snapshot_rect.visible = false
+		_shader_mat.set_shader_parameter("snapshot", SCROLL_ART)
+	_shader_mat.set_shader_parameter("use_scroll_art", 1.0)
+	_shader_mat.set_shader_parameter("fade", 1.0)
+	_shader_mat.set_shader_parameter("dim", 0.0)
+	_snapshot_rect.material = _shader_mat
 	add_child(_snapshot_rect)
 	_paint = PaintLayer.new()
 	_paint.name = "PaperOverlay"
@@ -75,23 +77,21 @@ func _apply() -> void:
 	var w := size.x if size.x > 1.0 else 1280.0
 	var left_u := _origin.x / maxf(w, 1.0)
 	var right_u := left_u
-	_left = _origin.x
-	_right = _origin.x
+	_left = clampf(_origin.x, 0.0, w)
+	_right = _left
 	if w > 1.0:
-		_left = lerpf(_origin.x, 0.0, _ease_out_cubic(clampf(_t / 0.42, 0.0, 1.0)))
-		_right = lerpf(_origin.x, w, _ease_in_out_cubic(clampf((_t - 0.04) / 0.84, 0.0, 1.0)))
+		var left_p := clampf((_t - HOLD_END) / (LEFT_END - HOLD_END), 0.0, 1.0)
+		var right_p := clampf((_t - HOLD_END) / (RIGHT_END - HOLD_END), 0.0, 1.0)
+		_left = lerpf(clampf(_origin.x, 0.0, w), 0.0, _ease_in_out_cubic(left_p))
+		_right = lerpf(clampf(_origin.x, 0.0, w), w, _ease_in_out_cubic(right_p))
 		left_u = _left / w
 		right_u = _right / w
 	if _shader_mat != null:
 		_shader_mat.set_shader_parameter("left_edge", clampf(left_u, 0.0, 1.0))
 		_shader_mat.set_shader_parameter("right_edge", clampf(right_u, 0.0, 1.0))
-		_shader_mat.set_shader_parameter("dim", _dim_amount())
+		_shader_mat.set_shader_parameter("fade", 1.0)
 	if _paint != null and is_instance_valid(_paint):
 		_paint.queue_redraw()
-
-
-func _dim_amount() -> float:
-	return 0.42 * clampf(_t / 0.2, 0.0, 1.0) * (1.0 - clampf((_t - 0.55) / 0.4, 0.0, 1.0))
 
 
 func _draw_overlay(canvas: Control) -> void:
@@ -100,48 +100,75 @@ func _draw_overlay(canvas: Control) -> void:
 	if w <= 1.0 or h <= 1.0:
 		return
 	var t := _t
-	var out := clampf((t - 0.88) / 0.12, 0.0, 1.0)
-	var fade := 1.0 - out
-	var glow_in := clampf((t - 0.05) / 0.1, 0.0, 1.0)
-	var wash := 0.6 * (1.0 - clampf((t - 0.52) / 0.38, 0.0, 1.0))
+	var out := clampf((t - RIGHT_END) / maxf(0.001, CLEAR_END - RIGHT_END), 0.0, 1.0)
+	var stage := 1.0 - out
+	var gap := _right - _left
+	var glow_in := clampf((t - 0.02) / 0.10, 0.0, 1.0)
 
-	if wash > 0.001 and _right > _left:
-		var bw := _right - _left
-		canvas.draw_rect(Rect2(_left, 0.0, bw, h), Color(0.95, 0.79, 0.46, 0.22 * wash))
-		canvas.draw_rect(Rect2(_left, 0.0, bw * 0.46, h), Color(1.0, 0.88, 0.6, 0.12 * wash))
-		canvas.draw_rect(Rect2(_right - bw * 0.46, 0.0, bw * 0.46, h), Color(0.55, 0.82, 0.9, 0.10 * wash))
+	# 展开后：木轴压在新页面边缘上的投影，让新页面看起来是从卷里露出来的。
+	if gap > 0.5 and t < CLEAR_END:
+		var shadow_strength := clampf(t / 0.16, 0.0, 1.0) * stage
+		if shadow_strength > 0.001:
+			var steps := 10
+			for i in steps:
+				var u := float(i) / float(steps)
+				var falloff := (1.0 - u) * (1.0 - u)
+				var sw := 6.0
+				var a := 0.46 * shadow_strength * falloff
+				var inset := 2.0 + u * 6.0
+				canvas.draw_rect(Rect2(_left + inset, 0.0, sw, h), Color(0.015, 0.02, 0.028, a))
+				canvas.draw_rect(Rect2(_right - inset - sw, 0.0, sw, h), Color(0.015, 0.02, 0.028, a))
+		# 新页面刚露出时带一点暖色纸气，很快褪净。
+		var wash := 0.34 * (1.0 - clampf(t / 0.42, 0.0, 1.0))
+		if wash > 0.001:
+			canvas.draw_rect(Rect2(_left, 0.0, gap * 0.5, h), Color(0.96, 0.80, 0.50, wash * 0.22))
+			canvas.draw_rect(Rect2(_left + gap * 0.5, 0.0, gap * 0.5, h), Color(0.55, 0.82, 0.90, wash * 0.14))
 
-	if fade > 0.001 and glow_in > 0.001:
-		var ga := fade * glow_in * 0.85
-		for i in 8:
-			var a := 0.20 * ga * pow(float(i + 1) / 8.0, 2.0)
-			canvas.draw_rect(Rect2(_left - 84.0 + i * 10.0, 0.0, 10.0, h), Color(GOLD.r, GOLD.g, GOLD.b, a))
-			var a2 := 0.20 * ga * pow(float(8 - i) / 8.0, 2.0)
-			canvas.draw_rect(Rect2(_right + 4.0 + i * 10.0, 0.0, 10.0, h), Color(GOLD.r, GOLD.g, GOLD.b, a2))
+	# 两轴边缘的暖金光晕：始终贴着卷面内侧，让木轴和纸边更立体。
+	if t < CLEAR_END and glow_in > 0.001 and gap > -1.0:
+		var ga := stage * glow_in * 0.9
+		for i in 6:
+			var a := 0.15 * ga * pow(float(i + 1) / 6.0, 2.0)
+			canvas.draw_rect(Rect2(_left - 42.0 + i * 7.0, 0.0, 7.0, h), Color(GOLD.r, GOLD.g, GOLD.b, a * (1.0 - out * 0.3)))
+			var a2 := 0.15 * ga * pow(float(6 - i) / 6.0, 2.0)
+			canvas.draw_rect(Rect2(_right - 8.0 + i * 7.0, 0.0, 7.0, h), Color(GOLD.r, GOLD.g, GOLD.b, a2 * (1.0 - out * 0.3)))
 
-	if fade > 0.001:
-		var outside := 22.0 * out
-		_draw_roller(canvas, _left - outside - 10.0, h, fade)
-		_draw_roller(canvas, _right + outside - 10.0, h, fade)
-		canvas.draw_rect(Rect2(_left + 3.0, 0.0, 10.0, h), Color(PAPER.r, PAPER.g, PAPER.b, 0.92 * fade))
-		canvas.draw_rect(Rect2(_right - 13.0, 0.0, 10.0, h), Color(PAPER.r, PAPER.g, PAPER.b, 0.92 * fade))
-		canvas.draw_rect(Rect2(_left + 3.0, 0.0, 2.0, h), Color(PAPER_DARK.r, PAPER_DARK.g, PAPER_DARK.b, 0.8 * fade))
-		canvas.draw_rect(Rect2(_right - 5.0, 0.0, 2.0, h), Color(PAPER_DARK.r, PAPER_DARK.g, PAPER_DARK.b, 0.8 * fade))
-
-	var seam := 1.0 - clampf(t / 0.16, 0.0, 1.0)
+	# 中缝：两轴合拢时的一道金色封印线，展开后很快收束。
+	var seam := 1.0 - clampf(t / 0.14, 0.0, 1.0)
 	if seam > 0.001:
-		canvas.draw_rect(Rect2(_origin.x - 7.0, 0.0, 14.0, h), Color(1.0, 0.9, 0.64, 0.35 * seam))
-		canvas.draw_rect(Rect2(_origin.x - 2.0, 0.0, 4.0, h), Color(1.0, 0.93, 0.72, 0.95 * seam))
-		canvas.draw_rect(Rect2(_origin.x - 1.0, 0.0, 2.0, h), Color(1.0, 0.98, 0.88, seam))
+		canvas.draw_rect(Rect2(_origin.x - 10.0, 0.0, 20.0, h), Color(1.0, 0.86, 0.54, 0.20 * seam))
+		canvas.draw_rect(Rect2(_origin.x - 4.0, 0.0, 8.0, h), Color(1.0, 0.90, 0.64, 0.40 * seam))
+		canvas.draw_rect(Rect2(_origin.x - 1.5, 0.0, 3.0, h), Color(1.0, 0.97, 0.84, 0.95 * seam))
 
-	var ring_u := clampf(t / 0.36, 0.0, 1.0)
+	# 点击处金环涟漪起手（与「落印启门」一脉相承）。
+	var ring_u := clampf(t / 0.40, 0.0, 1.0)
 	if ring_u < 0.999:
-		var rad := 18.0 + _ease_out_cubic(ring_u) * 180.0
-		var ra := (1.0 - ring_u) * 0.85
-		canvas.draw_arc(_origin, rad, 0.0, TAU, 72, Color(GOLD.r, GOLD.g, GOLD.b, ra), 2.0, true)
-		canvas.draw_arc(_origin, rad + 5.0, 0.0, TAU, 72, Color(1.0, 0.93, 0.72, ra * 0.35), 6.0, true)
+		var rad := 18.0 + _ease_out_cubic(ring_u) * 190.0
+		var ra := (1.0 - ring_u) * 0.80
+		canvas.draw_arc(_origin, rad, 0.0, TAU, 80, Color(GOLD.r, GOLD.g, GOLD.b, ra), 2.4, true)
+		canvas.draw_arc(_origin, rad + 6.0, 0.0, TAU, 80, Color(1.0, 0.94, 0.76, ra * 0.40), 6.0, true)
 
-	var press_a := 1.0 - clampf(t / 0.32, 0.0, 1.0)
+	# 卷轴展开时从木轴旁飘出的细碎金屑。
+	if t > HOLD_END and t < RIGHT_END:
+		var dust_life := clampf((t - HOLD_END) / (RIGHT_END - HOLD_END), 0.0, 1.0)
+		var dust_a := sin(PI * dust_life)
+		for i in 18:
+			var side := float(i % 2)
+			var seed := float(i) * 0.6180339
+			var fall := fmod(seed * 3.7 + dust_life * (0.9 + 0.6 * fmod(seed, 1.0)), 1.0)
+			var edge_x := _left if side < 0.5 else _right
+			var dir := 1.0 if side < 0.5 else -1.0
+			var dx := dir * (8.0 + 42.0 * fall + 9.0 * sin(seed * 31.0 + t * 7.0))
+			var px := edge_x + dx
+			var py := fmod(seed * 613.0 + fall * 180.0, h)
+			if px > _left + 4.0 and px < _right - 4.0:
+				var a := (1.0 - fall) * dust_a * 0.72
+				var r := 1.1 + 1.7 * fmod(seed * 7.3, 1.0)
+				canvas.draw_circle(Vector2(px, py), r, Color(1.0, 0.85, 0.48, a))
+				canvas.draw_circle(Vector2(px, py), r * 2.4, Color(1.0, 0.72, 0.34, a * 0.15))
+
+	# 点击的「纸上谈兵」大卡金框：被卷轴盖住前的一瞬高光。
+	var press_a := 1.0 - clampf(t / 0.30, 0.0, 1.0)
 	if press_a > 0.001 and _press_rect.size.x > 0.0:
 		var glow := StyleBoxFlat.new()
 		glow.bg_color = Color(0, 0, 0, 0)
@@ -155,32 +182,10 @@ func _draw_overlay(canvas: Control) -> void:
 		canvas.draw_style_box(glow, _press_rect)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.10 * press_a)
-		sb.border_color = Color(1.0, 0.88, 0.58, 0.85 * press_a)
+		sb.border_color = Color(1.0, 0.90, 0.62, 0.85 * press_a)
 		sb.set_border_width_all(2)
 		sb.set_corner_radius_all(8)
 		canvas.draw_style_box(sb, _press_rect)
-
-
-func _draw_roller(canvas: Control, x: float, h: float, alpha: float) -> void:
-	canvas.draw_rect(Rect2(x - 6.0, 0.0, 32.0, h), Color(1.0, 0.9, 0.65, 0.10 * alpha))
-	var xx := x
-	for i in ROLLER_COLORS.size():
-		var col: Color = ROLLER_COLORS[i]
-		canvas.draw_rect(Rect2(xx, 0.0, ROLLER_WIDTHS[i], h), Color(col.r, col.g, col.b, alpha * 0.96))
-		xx += ROLLER_WIDTHS[i]
-	_draw_cap(canvas, x - 7.0, -8.0, 34.0, 26.0, alpha)
-	_draw_cap(canvas, x - 7.0, h - 18.0, 34.0, 26.0, alpha)
-
-
-func _draw_cap(canvas: Control, x: float, y: float, w: float, h: float, alpha: float) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.84, 0.66, 0.35, 0.98 * alpha)
-	sb.border_color = Color(0.36, 0.25, 0.12, 0.9 * alpha)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(5)
-	canvas.draw_style_box(sb, Rect2(x, y, w, h))
-	canvas.draw_rect(Rect2(x + 6.0, y + 4.0, w - 12.0, 4.0), Color(1.0, 0.9, 0.65, 0.75 * alpha))
-	canvas.draw_rect(Rect2(x + 4.0, y + h - 8.0, w - 8.0, 4.0), Color(0.35, 0.24, 0.12, 0.55 * alpha))
 
 
 func _ease_out_cubic(x: float) -> float:
