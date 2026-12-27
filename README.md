@@ -7,7 +7,8 @@ Godot 4 客户端 + Python 联机服务器，Windows 优先。
 
 ## 有什么
 
-- **模式**：身份局（4–10 人）、2V2（明牌 / 谜底）、大乱斗（4–10 人）。
+- **模式**：身份局（4–10 人）、2V2（明牌 / 谜底）、大乱斗（4–10 人），以及 V2 新增的**肉鸽模式**（当前对外版本 0.27.1）。
+- **两条发布线**：V1（0.3.1–0.9.0 的版本线，单模式：未加肉鸽的原模式集合，已冻结只修致命问题；GitHub 可下载包从 0.3.6 起）；V2（0.10.0 起，单模式 + 肉鸽模式，当前开发线）。命名、保留和发版规则见 [文档/发布规则.md](文档/发布规则.md)。
 - **单机**：本地引擎 + 三档难度机器人（简单 / 普通 / 困难），开局随机发 3 张武将选 1。
 - **联机**：自建房间、公开 / 私人（密码）、房主可暂停、真人掉线自动 AI 托管、断线重连。
 - **内容**：16 名武将（含自创「神·薛祺畅」「王熠」「余鑫」）、锦囊与装备、牌桌特效、结算页、角色图鉴（设置 → 角色图鉴）。
@@ -16,7 +17,7 @@ Godot 4 客户端 + Python 联机服务器，Windows 优先。
 
 ## 快速开始（玩家）
 
-到 [Releases](../../releases) 下载最新「朋友版」zip，解压后双击 `山鸡杀.exe`。
+到 [Releases](../../releases) 下载对应版本的最新「朋友版」zip（标题形如 `山鸡杀 V2 v0.27.1 朋友版` / `山鸡杀 V1 v0.9.0 朋友版`），解压后双击 `山鸡杀.exe`。
 两个文件（`山鸡杀.exe` + `山鸡杀.pck`）必须留在同一个文件夹里。
 
 > 未签名的 exe 首次运行可能弹「已保护你的电脑」，点「更多信息 → 仍要运行」。
@@ -29,7 +30,7 @@ Godot 4 客户端 + Python 联机服务器，Windows 优先。
 # 1. 用 Godot 打开工程（或用自检引擎跑无头测试）
 godot --headless --path shanji_godot --import
 
-# 2. 跑全量闸门（Godot 27 套 + Python 10 套 + 自对弈金标准）
+# 2. 跑全量闸门（Godot 20 套 + Python 11 套 + 自对弈金标准，共 32 套）
 python tools/verify.py
 
 # 3. 出包：pck / 服务器 exe / 发布 zip / 朋友版
@@ -38,9 +39,15 @@ python tools/build.py
 # 4. 版本号（VERSION 是唯一真相，其余由脚本同步）
 python tools/bump.py patch|minor|major
 
-# 5. 发 Release（可选，需要 GH_TOKEN，只在本地用）
-python tools/github_release.py 0.5.1 ..\历史版本\0.5.1\山鸡杀0.5.1朋友版.zip
+# 5. 一条命令发 Release（需要 GH_TOKEN；校验版本 → 全量自检 → 构建 → 上传朋友版 → 统一标题）
+#    先把 0.28.0 换成 bump 之后的版本号；不加 --upload 只做 dry-run
+python tools/release.py publish 0.28.0 --build --upload
+
+# 或者已经构建好、只要预览（dry-run）/ 上传：
+python tools/release.py publish 0.27.1 --upload
 ```
+
+> `publish` 的版本号必须等于 `VERSION`；日常请用上面的 `release.py`。旧入口 `tools/github_release.py 0.27.1 <zip>` 仍能跑，但只是兼容封装，日常不再使用。
 
 ## 目录
 
@@ -50,10 +57,11 @@ python tools/github_release.py 0.5.1 ..\历史版本\0.5.1\山鸡杀0.5.1朋友�
 | `server.py` | 联机服务器：建房/加入/观战/AI 托管/断线重连/暂停投票，默认端口 `8765` |
 | `host_bridge.py` | 服务器拉起无头 Godot 宿主（`shanji_godot/scripts/host/engine_host.gd`）跑规则 |
 | `test_*.py` | 服务器协议与联机用例（不需要开窗口） |
-| `tools/` | `verify.py` 闸门、`build.py` 打包、`bump.py` 版本号、`balance_report.py` 平衡报表 |
-| `文档/` | 自创角色整理稿（含目录）、截图 |
+| `tools/` | `verify.py` 闸门、`build.py` 打包、`bump.py` 版本号、`release.py` 一条命令发布/改标题/清理清单、`backfill_v1.py` 历史 V1 补传、`balance_report.py` 平衡报表 |
+| `文档/` | 自创角色整理稿（含目录）、发布规则、截图 |
 | `更新日志.md` | 每轮改动与「要不要换包」 |
 | `版本号规范.md` | 版本号规则与发布流程 |
+| `文档/发布规则.md` | V1/V2 命名、保留策略、一条命令发布与版本冻结约定 |
 | `素材出处.md` | 随包素材来路与授权口径 |
 
 规则只有一份，按大块拆在 `shanji_godot/scripts/core/rules/` 九个文件里（大厅、牌堆、回合、出牌、攻击、锦囊、伤害、主动技、快照）。
@@ -65,9 +73,11 @@ python tools/github_release.py 0.5.1 ..\历史版本\0.5.1\山鸡杀0.5.1朋友�
 
 ## 测试
 
-- **Godot 27 套**：规则、界面、观战、断线等，`python tools/verify.py` 一把跑完。
-- **Python 10 套**：服务器协议、转发、重连、密码房、暂停投票。
+- **Godot 20 套**：规则、肉鸽、界面、观战、断线等，`python tools/verify.py` 一把跑完。
+- **Python 11 套**：服务器协议、转发、重连、密码房、暂停投票。
 - **自对弈金标准**：12 局全机器人逐局哈希，重构规则前后逐字节比对。
+
+合计 20 + 11 + 1 = **32 套**；2026-12-27 基线自检 32 套全部 0 失败。
 
 ## 素材与授权
 
