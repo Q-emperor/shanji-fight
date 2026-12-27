@@ -1427,8 +1427,30 @@ func _on_leave_room() -> void:
 
 
 func _on_back_to_menu() -> void:
+	var snap: Texture2D = null
+	if DisplayServer.get_name() != "headless":
+		var vtex := get_viewport().get_texture()
+		if vtex != null:
+			var img := vtex.get_image()
+			if img != null and not img.is_empty():
+				snap = ImageTexture.create_from_image(img)
+	var main := _find_main_menu()
+	if main != null:
+		main.call("_on_online_lobby_back_with_snapshot", snap)
 	Net.disconnect_from_server()
 	queue_free()
+
+
+func _find_main_menu() -> Node:
+	if not is_inside_tree():
+		return null
+	var cs := get_tree().current_scene
+	if cs != null and cs.has_method("_on_online_lobby_back_with_snapshot"):
+		return cs
+	for node in get_tree().root.get_children():
+		if node.has_method("_on_online_lobby_back_with_snapshot"):
+			return node
+	return null
 
 
 # ---------------------------------------------------------------------------

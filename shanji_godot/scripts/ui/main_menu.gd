@@ -167,6 +167,8 @@ var _card_flip_layer: CanvasLayer
 var _card_flip_overlay: Control
 var _card_flip_tween: Tween
 var _debug_card_flip_freeze := -1.0
+var _pending_lobby_back_scroll := false
+var _pending_lobby_back_snap: Texture2D = null
 
 var _home: Control
 var _home_avatar: PlayerAvatar
@@ -3998,7 +4000,7 @@ func _open_roguelike_upgrade_page(cid: String = "", view: String = "") -> void:
 
 func _open_mode_select_page() -> void:
 	_grand_mode = "paper"
-	var body := _make_page("mode_select", "选择模式", "CHOOSE YOUR MODE", "返回大厅", _close_page)
+	var body := _make_page("mode_select", "选择模式", "CHOOSE YOUR MODE", "返回大厅", _leave_modes_to_home)
 	var intro := Label.new()
 	intro.name = "ModeSelectHint"
 	intro.text = "纸上谈兵，还是踏入残卷？两条路，各自成局。"
@@ -4221,11 +4223,47 @@ func _open_platform_from_modes() -> void:
 				origin = press_rect.get_center()
 	if origin.x <= 1.0 and origin.y <= 1.0:
 		origin = press_rect.get_center()
-	_play_paper_scroll_transition(origin, press_rect)
+	_play_paper_scroll_transition(_open_platform_page, origin, press_rect)
+
+
+## 返回上一页时，卷轴合拢的位置与高亮落在当前页的 PageBack 按钮上。
+func _paper_scroll_back_geo(default_origin: Vector2) -> Array:
+	var origin := default_origin
+	var press_rect := Rect2()
+	if _page != null and is_instance_valid(_page):
+		var back := _page.find_child("PageBack", true, false) as Control
+		if back != null and back.is_visible_in_tree():
+			press_rect = back.get_global_rect()
+			press_rect.position -= get_global_rect().position
+			origin = press_rect.get_center()
+	return [origin, press_rect]
+
+
+func _leave_modes_to_home() -> void:
+	if _mode_transition_active:
+		return
+	var geo := _paper_scroll_back_geo(Vector2(210.0, 70.0))
+	_play_paper_scroll_transition(_close_page, geo[0], geo[1])
+
+
+func _leave_platform_to_modes() -> void:
+	if _mode_transition_active:
+		return
+	var geo := _paper_scroll_back_geo(Vector2(210.0, 70.0))
+	_play_paper_scroll_transition(_open_mode_select_page, geo[0], geo[1])
+
+
+func _leave_single_to_platform() -> void:
+	if _mode_transition_active:
+		return
+	var geo := _paper_scroll_back_geo(Vector2(210.0, 70.0))
+	_play_paper_scroll_transition(_open_platform_page, geo[0], geo[1])
 
 
 ## 「墨卷入画」：真实手卷先从两侧卷到点击处，把旧页面卷进去；停顿一瞬后再向两翼卷出去，露出「选择对战方式」。
-func _play_paper_scroll_transition(origin: Vector2, press_rect: Rect2) -> void:
+## old_tex 不为空时直接当作旧页快照；capture_old 为 false 时不再抓当前视口（供联机大厅退出时传入自己的截图）。
+func _play_paper_scroll_transition(target: Callable, origin: Vector2, press_rect: Rect2,
+		old_tex: Texture2D = null, capture_old: bool = true) -> void:
 	if _mode_transition_active:
 		return
 	_mode_transition_active = true
@@ -4237,19 +4275,16 @@ func _play_paper_scroll_transition(origin: Vector2, press_rect: Rect2) -> void:
 	add_child(blocker)
 	_mode_transition_blocker = blocker
 
-	var snap_img: Image = null
-	if DisplayServer.get_name() != "headless":
+	var snap_tex: Texture2D = old_tex
+	if snap_tex == null and capture_old and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
-		if is_inside_tree():
-			var vtex := get_viewport().get_texture()
-			if vtex != null:
-				snap_img = vtex.get_image()
+		if not is_inside_tree():
+			return
+		snap_tex = _capture_viewport_texture()
 	if not is_inside_tree():
 		return
-	var snap_tex: Texture2D = null
-	if snap_img != null and not snap_img.is_empty():
-		snap_tex = ImageTexture.create_from_image(snap_img)
-	_open_platform_page()
+	if target.is_valid():
+		target.call()
 	var overlay: Control = MODE_PAPER_SCROLL.new()
 	overlay.name = "PaperScrollTransition"
 	overlay.call("setup", snap_tex, origin, press_rect)
@@ -4421,7 +4456,7 @@ func _finish_card_flip_transition() -> void:
 
 
 func _open_platform_page() -> void:
-	var body := _make_page("platform", "选择对战方式", "BATTLE MODE", "选择模式", _open_mode_select_page)
+	var body := _make_page("platform", "选择对战方式", "BATTLE MODE", "选择模式", _leave_platform_to_modes)
 	if _page != null and is_instance_valid(_page):
 		var bg := TextureRect.new()
 		bg.name = "PlatformBg"
@@ -4777,7 +4812,7 @@ func _battle_card(title: String, en: String, desc: String, tag: String,
 
 
 func _open_single_page() -> void:
-	var body := _make_page("single", "单机对战", "SOLO · SETUP", "选择对战方式", _open_platform_page)
+	var body := _make_page("single", "单机对战", "SOLO · SETUP", "选择对战方式", _leave_single_to_platform)
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 26)
@@ -6307,15 +6342,32 @@ func _on_open_online() -> void:
 	if scene == null:
 		_show_toast("无法加载联机大厅")
 		return
+	_pending_lobby_back_scroll = false
+	_pending_lobby_back_snap = null
 	_lobby = scene.instantiate()
 	_lobby.tree_exited.connect(_on_lobby_closed)
 	get_tree().root.add_child.call_deferred(_lobby)
 	hide()
 
 
+## 联机大厅点「返回」时先把自己的画面交给主菜单，由主菜单用同一套手卷转场卷回「选择对战方式」。
+func _on_online_lobby_back_with_snapshot(snapshot: Texture2D = null) -> bool:
+	if _lobby == null or not is_instance_valid(_lobby) or _page_kind != "platform" or _mode_transition_active:
+		return false
+	_pending_lobby_back_scroll = true
+	_pending_lobby_back_snap = snapshot
+	return true
+
+
 func _on_lobby_closed() -> void:
 	_lobby = null
 	show()
+	if _pending_lobby_back_scroll:
+		_pending_lobby_back_scroll = false
+		var snap := _pending_lobby_back_snap
+		_pending_lobby_back_snap = null
+		_play_paper_scroll_transition(_open_platform_page, Vector2(92.0, 33.0),
+				Rect2(33.0, 14.0, 118.0, 38.0), snap, false)
 
 
 func _show_toast(msg: String) -> void:
@@ -6557,6 +6609,8 @@ func _maybe_shot() -> void:
 		if args.has("--tab") and is_instance_valid(_settings):
 			_settings.show_tab(_int_arg(args, "--tab", 0))
 	if args.has("--lobby"):
+		if args.has("--lobby-back-scroll"):
+			_open_platform_page()
 		_on_open_online()
 		await get_tree().create_timer(0.8).timeout
 		if args.has("--lobby-demo") and _lobby != null and is_instance_valid(_lobby):
@@ -6597,6 +6651,19 @@ func _maybe_shot() -> void:
 			_debug_ripple_freeze = -1.0
 		else:
 			await _transition_to_mode(rtarget, size * Vector2(0.55, 0.5))
+	if args.has("--lobby-back-scroll") and args.has("--lobby") and _lobby != null and is_instance_valid(_lobby):
+		await get_tree().process_frame
+		var raw_lobby_back := _str_arg(args, "--scroll-at", "0.45")
+		_debug_paper_scroll_freeze = clampf(
+				float(raw_lobby_back) if raw_lobby_back.is_valid_float() else 0.45, 0.0, 1.0)
+		_lobby.call("_on_back_to_menu")
+	elif args.has("--paper-scroll-back") and _page_kind in ["mode_select", "platform", "single"]:
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var raw_scroll_back := _str_arg(args, "--scroll-at", "0.45")
+		_debug_paper_scroll_freeze = clampf(
+				float(raw_scroll_back) if raw_scroll_back.is_valid_float() else 0.45, 0.0, 1.0)
+		_on_page_back()
 	if args.has("--paper-scroll") and _page_kind == "mode_select":
 		await get_tree().process_frame
 		await get_tree().process_frame

@@ -734,6 +734,10 @@ func _check_keyboard_sfx(menu: Node) -> void:
 		_eq("键盘快捷键打开 %s 页" % kind, String(menu.get("_page_kind")), kind)
 		_eq("键盘打开 %s 页播 keypress" % kind, got, keypress)
 		var back: Variant = _key_stream(sfx, menu, KEY_ESCAPE)
+		if kind == "mode_select":
+			## 模式选择页回大厅现在走真实手卷转场，等它卷完再看页面是否收起。
+			await create_timer(1.40).timeout
+			await process_frame
 		_eq("ESC 从 %s 页返回大厅" % kind, String(menu.get("_page_kind")), "")
 		_eq("ESC 关闭 %s 页播 keypress" % kind, back, keypress)
 		_eq("ESC 返回后页面层收起", bool((menu.get("_page_layer") as Control).visible), false)
@@ -983,6 +987,11 @@ func _check_grand_modes(menu: Node) -> void:
 	if single_back != null:
 		single_back.pressed.emit()
 	await process_frame
+	await process_frame
+	_eq("单机备战页返回出现手卷转场", menu.find_child("PaperScrollTransition", true, false) != null, true)
+	_eq("单机备战页返回已切回单机/联机选择页", String(menu.get("_page_kind")), "platform")
+	await create_timer(1.40).timeout
+	_eq("单机备战页返回后手卷遮罩清空", menu.find_child("PaperScrollTransition", true, false) == null, true)
 	_eq("单机备战页返回单机/联机选择页", String(menu.get("_page_kind")), "platform")
 	platform_page = menu.get("_page") as Control
 	# 联机大卡 → 翻牌入局 → 联机大厅（独立场景）→ 关闭大厅回到入口页。
@@ -1002,17 +1011,25 @@ func _check_grand_modes(menu: Node) -> void:
 	var test_lobby = menu.get("_lobby")
 	_eq("联机翻牌结束后停留在联机大厅", test_lobby != null and is_instance_valid(test_lobby), true)
 	if test_lobby != null and is_instance_valid(test_lobby):
+		_eq("联机大厅退出时主菜单接手手卷转场", bool(menu.call("_on_online_lobby_back_with_snapshot", null)), true)
 		test_lobby.queue_free()
 	await process_frame
 	await process_frame
+	_eq("关闭联机大厅后出现手卷转场", menu.find_child("PaperScrollTransition", true, false) != null, true)
 	_eq("关闭联机大厅后回到单机/联机入口页", String(menu.get("_page_kind")) == "platform"
 			and (menu as Control).visible, true)
+	await create_timer(1.40).timeout
+	_eq("联机大厅退出转场结束后手卷遮罩清空", menu.find_child("PaperScrollTransition", true, false) == null, true)
 	platform_page = menu.get("_page") as Control
 	platform_back = platform_page.find_child("PageBack", true, false) as Button if platform_page != null else null
 	if platform_back != null:
 		platform_back.pressed.emit()
 	await process_frame
+	await process_frame
+	_eq("单机/联机页返回出现手卷转场", menu.find_child("PaperScrollTransition", true, false) != null, true)
 	_eq("单机/联机页返回模式选择", String(menu.get("_page_kind")), "mode_select")
+	await create_timer(1.40).timeout
+	_eq("单机/联机页返回后手卷遮罩清空", menu.find_child("PaperScrollTransition", true, false) == null, true)
 	_eq("返回后主页仍隐藏", (menu.get("_home") as Control).visible, false)
 	mode_page = menu.get("_page") as Control
 	rogue_card = mode_page.find_child("ModeCardRogue", true, false) as Button if mode_page != null else null
@@ -1051,8 +1068,13 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("返回后过渡遮罩清空", menu.find_child("ModeRippleOverlay", true, false) == null, true)
 	menu.call("_on_page_back")
 	await process_frame
+	await process_frame
+	_eq("模式选择页返回也走手卷转场", menu.find_child("PaperScrollTransition", true, false) != null, true)
 	_eq("模式选择页返回大厅", String(menu.get("_page_kind")), "")
 	_eq("返回大厅后主页可见", (menu.get("_home") as Control).visible, true)
+	await create_timer(1.40).timeout
+	_eq("模式选择页返回后手卷遮罩清空", menu.find_child("PaperScrollTransition", true, false) == null, true)
+	_eq("模式选择页返回后不再锁定交互", bool(menu.get("_mode_transition_active")), false)
 	menu.call("_open_roguelike_lobby_page")
 	await process_frame
 	var rl_store = RL_STORE.new()
