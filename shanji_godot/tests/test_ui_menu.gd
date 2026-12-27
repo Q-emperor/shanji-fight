@@ -880,7 +880,13 @@ func _check_grand_modes(menu: Node) -> void:
 	if paper_card != null:
 		paper_card.pressed.emit()
 	await process_frame
+	await process_frame
+	_eq("点击纸上谈兵出现墨卷转场遮罩", menu.find_child("PaperScrollTransition", true, false) != null, true)
+	_eq("墨卷转场已开始铺开单机/联机页", String(menu.get("_page_kind")), "platform")
+	await create_timer(1.15).timeout
 	_eq("点击纸上谈兵进入单机/联机选择", String(menu.get("_page_kind")), "platform")
+	_eq("墨卷转场结束后遮罩清空", menu.find_child("PaperScrollTransition", true, false) == null, true)
+	_eq("墨卷转场结束后不再锁定交互", bool(menu.get("_mode_transition_active")), false)
 	var platform_page := menu.get("_page") as Control
 	var plat_titles: Array = []
 	if platform_page != null:
@@ -890,6 +896,58 @@ func _check_grand_modes(menu: Node) -> void:
 	_eq("单机/联机选择页有联机入口", plat_titles.has("联机对战"), true)
 	var platform_back := platform_page.find_child("PageBack", true, false) as Button if platform_page != null else null
 	_eq("单机/联机页返回按钮指向选择模式", platform_back != null and platform_back.text.contains("选择模式"), true)
+	var solo_entry := platform_page.find_child("PlatformCardSolo", true, false) as Button if platform_page != null else null
+	var online_entry := platform_page.find_child("PlatformCardOnline", true, false) as Button if platform_page != null else null
+	_eq("单机/联机选择页有单机大卡按钮", solo_entry != null, true)
+	_eq("单机/联机选择页有联机大卡按钮", online_entry != null, true)
+	var solo_entry_art := platform_page.find_child("PlatformCardSoloArt", true, false) as TextureRect if platform_page != null else null
+	var online_entry_art := platform_page.find_child("PlatformCardOnlineArt", true, false) as TextureRect if platform_page != null else null
+	_eq("单机大卡使用纸上谈兵立绘", solo_entry_art != null and solo_entry_art.texture != null
+			and solo_entry_art.texture.resource_path == "res://assets/ui/paper_mode_portrait.webp", true)
+	_eq("联机大卡使用月夜卷轴场景图", online_entry_art != null and online_entry_art.texture is AtlasTexture
+			and (online_entry_art.texture as AtlasTexture).atlas != null
+			and (online_entry_art.texture as AtlasTexture).atlas.resource_path == "res://assets/ui/mode_roguelike_bg.png", true)
+	# 单机大卡 → 新单机备战页（2×2 小模式 + 右侧详情）→ 返回单机/联机选择页。
+	if solo_entry != null:
+		solo_entry.pressed.emit()
+	await process_frame
+	await process_frame
+	_eq("点击单机大卡进入单机备战页", String(menu.get("_page_kind")), "single")
+	var single_page := menu.get("_page") as Control
+	var single_grid := single_page.find_child("SingleModeGrid", true, false) as GridContainer if single_page != null else null
+	_eq("单机备战页有四张小模式卡并排成 2 列", single_grid != null and single_grid.columns == 2
+			and single_grid.get_child_count() == 4, true)
+	var single_art := single_page.find_child("SingleDetailArt", true, false) as TextureRect if single_page != null else null
+	_eq("单机备战页右侧详情有纸上谈兵立绘", single_art != null and single_art.texture != null
+			and single_art.texture.resource_path == "res://assets/ui/paper_mode_portrait.webp", true)
+	var single_title := single_page.find_child("SingleModeTitle", true, false) as Label if single_page != null else null
+	_eq("单机备战页默认展示身份局详情", single_title != null and single_title.text == "身份局"
+			and menu.get("_single_detail_duration") is Label
+			and (menu.get("_single_detail_duration") as Label).text == "约 8-15 分钟", true)
+	_eq("单机备战页详情有当前设置摘要", menu.get("_single_detail_setting") is Label
+			and (menu.get("_single_detail_setting") as Label).text.begins_with("4 个机器人")
+			and (menu.get("_single_detail_setting") as Label).text.contains("普通难度"), true)
+	var brawl_card := single_page.find_child("ModeBox_brawl", true, false) as Button if single_page != null else null
+	if brawl_card != null:
+		brawl_card.pressed.emit()
+	await process_frame
+	_eq("点击大乱斗卡后右侧详情切换", String(menu.get("_mode")) == "brawl"
+			and single_title != null and single_title.text == "大乱斗", true)
+	_eq("切换大乱斗后预计时长更新", menu.get("_single_detail_duration") is Label
+			and (menu.get("_single_detail_duration") as Label).text == "约 4-10 分钟", true)
+	var identity_card := single_page.find_child("ModeBox_identity", true, false) as Button if single_page != null else null
+	if identity_card != null:
+		identity_card.pressed.emit()
+	await process_frame
+	_eq("单机备战页切回身份局", String(menu.get("_mode")), "identity")
+	var single_back := single_page.find_child("PageBack", true, false) as Button if single_page != null else null
+	_eq("单机备战页返回按钮指向选择对战方式", single_back != null and single_back.text.contains("选择对战方式"), true)
+	if single_back != null:
+		single_back.pressed.emit()
+	await process_frame
+	_eq("单机备战页返回单机/联机选择页", String(menu.get("_page_kind")), "platform")
+	platform_page = menu.get("_page") as Control
+	platform_back = platform_page.find_child("PageBack", true, false) as Button if platform_page != null else null
 	if platform_back != null:
 		platform_back.pressed.emit()
 	await process_frame

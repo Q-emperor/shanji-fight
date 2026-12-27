@@ -54,6 +54,8 @@ var _create_mode := DEFAULT_MODE
 var _create_box: VBoxContainer
 ## 未连接时：左边列表区只留一句指路话
 var _offline_hint: Label
+## 已在房间里时：左边列表保留可浏览，建房/加入入口收起，用一句话说明去哪儿切换。
+var _in_room_hint: Label
 ## 没进房时：中间那栏显示的空态提示
 var _room_empty: Label
 var _room_content: VBoxContainer
@@ -121,6 +123,8 @@ var _reconnect_timer: Timer
 var _reconnect_tries := 0
 var _last_host := ""
 var _last_port := 0
+## 仅供 --shot --lobby-demo 截图时展示「已连接」视觉状态，不影响真实联机。
+var _demo_connected := false
 
 
 func _ready() -> void:
@@ -155,21 +159,25 @@ func _exit_tree() -> void:
 ## 一个带圆角背板的竖排面板；返回外层容器，内部用 _box_of() 取。
 func _make_panel(width: float, expand: bool = false) -> PanelContainer:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("separation", 5)
 
 	var style := StyleBoxFlat.new()
-	style.bg_color = GameTheme.PANEL
-	style.set_corner_radius_all(10)
-	style.content_margin_left = 12.0
-	style.content_margin_right = 12.0
-	style.content_margin_top = 12.0
-	style.content_margin_bottom = 12.0
+	style.bg_color = Color(0.024, 0.047, 0.069, 0.88)
+	style.border_color = Color(0.64, 0.76, 0.86, 0.20)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 13.0
+	style.content_margin_right = 13.0
+	style.content_margin_top = 10.0
+	style.content_margin_bottom = 10.0
 
 	var wrap := PanelContainer.new()
 	wrap.add_theme_stylebox_override("panel", style)
 	wrap.custom_minimum_size = Vector2(width, 0)
 	if expand:
 		wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if width > 0.0:
+		wrap.size_flags_vertical = Control.SIZE_FILL
 	wrap.add_child(box)
 	return wrap
 
@@ -178,10 +186,147 @@ func _box_of(wrap: PanelContainer) -> VBoxContainer:
 	return wrap.get_child(0) as VBoxContainer
 
 
-func _section(text: String) -> Label:
-	var lbl := GameTheme.label(text, GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
-	lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	return lbl
+func _section(text: String) -> HBoxContainer:
+	const EN := {"房间大厅": "ROOMS", "新建房间": "CREATE ROOM", "房间": "ROOM", "聊天": "CHAT"}
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 7)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", 22 if text != "新建房间" else 16)
+	lbl.add_theme_color_override("font_color", Color("#f2e2b6") if text != "新建房间" else Color("#dccfa9"))
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(lbl)
+	var en := Label.new()
+	en.text = String(EN.get(text, ""))
+	en.add_theme_font_size_override("font_size", 9)
+	en.add_theme_color_override("font_color", Color(0.62, 0.69, 0.75, 0.70))
+	en.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	en.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(en)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(sp)
+	return row
+
+
+## 方案 A「月下军帐」的统一按钮样式；逻辑仍由原按钮和原信号负责。
+func _style_online_button(btn: Button, kind: String = "secondary", height: int = 32, font_size: int = 13) -> void:
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x, maxf(btn.custom_minimum_size.y, float(height)))
+	btn.add_theme_font_size_override("font_size", font_size)
+	var bg := Color(0.052, 0.094, 0.124, 0.94)
+	var border := Color(0.56, 0.70, 0.82, 0.36)
+	var fg := Color("#e8eef2")
+	var hover_bg := Color(0.078, 0.132, 0.170, 0.98)
+	var hover_border := Color(GameTheme.GOLD.r, GameTheme.GOLD.g, GameTheme.GOLD.b, 0.72)
+	var pressed_bg := Color(0.040, 0.074, 0.100, 0.98)
+	match kind:
+		"primary":
+			bg = Color("#d9ad4f")
+			border = Color("#f5dea0")
+			fg = Color("#14212b")
+			hover_bg = Color("#edc56a")
+			hover_border = Color("#fff0c4")
+			pressed_bg = Color("#c49a40")
+		"secondary":
+			bg = Color(0.055, 0.110, 0.135, 0.94)
+			border = Color(0.46, 0.62, 0.70, 0.52)
+			fg = Color("#e6eef2")
+			hover_bg = Color(0.075, 0.140, 0.170, 0.98)
+			hover_border = Color(0.86, 0.72, 0.42, 0.80)
+		"outline":
+			bg = Color(0.030, 0.055, 0.076, 0.78)
+			border = Color(GameTheme.GOLD.r, GameTheme.GOLD.g, GameTheme.GOLD.b, 0.62)
+			fg = Color("#f0d796")
+			hover_bg = Color(0.075, 0.105, 0.120, 0.95)
+			hover_border = Color(GameTheme.GOLD.r, GameTheme.GOLD.g, GameTheme.GOLD.b, 0.95)
+		"danger":
+			bg = Color(0.085, 0.050, 0.055, 0.82)
+			border = Color(0.72, 0.36, 0.36, 0.55)
+			fg = Color("#f0b4b4")
+			hover_bg = Color(0.14, 0.07, 0.075, 0.95)
+			hover_border = Color(0.90, 0.50, 0.50, 0.85)
+		"ghost":
+			bg = Color(0.035, 0.066, 0.090, 0.72)
+			border = Color(0.55, 0.67, 0.78, 0.24)
+			fg = Color("#cfd8e0")
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = bg
+	normal.border_color = border
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(4)
+	normal.content_margin_left = 12
+	normal.content_margin_right = 12
+	normal.content_margin_top = 4
+	normal.content_margin_bottom = 4
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = hover_bg
+	hover.border_color = hover_border
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = pressed_bg
+	pressed.border_color = hover_border
+	var disabled := normal.duplicate() as StyleBoxFlat
+	disabled.bg_color = Color(0.040, 0.060, 0.075, 0.60)
+	disabled.border_color = Color(0.48, 0.58, 0.68, 0.20)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("disabled", disabled)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_color_override("font_color", fg)
+	btn.add_theme_color_override("font_hover_color", fg if kind == "primary" else Color("#fff0c9"))
+	btn.add_theme_color_override("font_pressed_color", fg)
+	btn.add_theme_color_override("font_disabled_color", Color(0.58, 0.64, 0.70, 0.6))
+	btn.add_theme_color_override("font_focus_color", fg)
+
+
+func _style_online_option(opt: OptionButton) -> void:
+	opt.focus_mode = Control.FOCUS_NONE
+	opt.add_theme_font_size_override("font_size", 12)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.030, 0.056, 0.080, 0.92)
+	normal.border_color = Color(0.58, 0.70, 0.82, 0.30)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(3)
+	normal.content_margin_left = 8
+	normal.content_margin_right = 6
+	normal.content_margin_top = 2
+	normal.content_margin_bottom = 2
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.border_color = Color(GameTheme.GOLD.r, GameTheme.GOLD.g, GameTheme.GOLD.b, 0.65)
+	opt.add_theme_stylebox_override("normal", normal)
+	opt.add_theme_stylebox_override("hover", hover)
+	opt.add_theme_stylebox_override("pressed", hover)
+	opt.add_theme_stylebox_override("disabled", normal)
+	opt.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	opt.add_theme_color_override("font_color", Color("#e6edf2"))
+	opt.add_theme_color_override("font_hover_color", Color("#f8e8b8"))
+	opt.add_theme_color_override("font_pressed_color", Color("#f8e8b8"))
+	opt.add_theme_color_override("font_disabled_color", Color(0.82, 0.86, 0.90, 0.94))
+
+
+func _style_compact_input(edit: LineEdit, width: float = 0.0, height: float = 30.0) -> void:
+	edit.custom_minimum_size = Vector2(width, height)
+	edit.add_theme_font_size_override("font_size", 12)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.028, 0.052, 0.074, 0.94)
+	normal.border_color = Color(0.58, 0.70, 0.82, 0.26)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(3)
+	normal.content_margin_left = 9
+	normal.content_margin_right = 9
+	normal.content_margin_top = 2
+	normal.content_margin_bottom = 2
+	var focus := normal.duplicate() as StyleBoxFlat
+	focus.border_color = Color(GameTheme.GOLD.r, GameTheme.GOLD.g, GameTheme.GOLD.b, 0.75)
+	edit.add_theme_stylebox_override("normal", normal)
+	edit.add_theme_stylebox_override("focus", focus)
+	edit.add_theme_stylebox_override("read_only", normal)
+	edit.add_theme_color_override("font_color", Color("#e8eef2"))
+	edit.add_theme_color_override("font_placeholder_color", Color(0.60, 0.66, 0.72, 0.70))
 
 
 func _spacer(h: int) -> Control:
@@ -190,9 +335,18 @@ func _spacer(h: int) -> Control:
 	return c
 
 
-## 背景图压在纯色底上，再盖一层暗色给列表让路。
+## 背景图压在纯色底上，再盖一层暗色给列表让路；再叠一层月夜画意，和纸上谈兵入口同属一套。
 func _build_background() -> void:
 	Backdrop.build(self, LOBBY_BG_NODE, LOBBY_BG_DIM)
+	var wash := TextureRect.new()
+	wash.name = "OnlineArtWash"
+	wash.texture = preload("res://assets/ui/mode_roguelike_bg.png")
+	wash.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	wash.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	wash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wash.modulate = Color(1.0, 1.0, 1.0, 0.30)
+	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(wash)
 
 
 func _build_layout() -> void:
@@ -204,12 +358,14 @@ func _build_layout() -> void:
 
 	var root := MarginContainer.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for m in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
-		root.add_theme_constant_override(m, 14)
+	root.add_theme_constant_override("margin_left", 28)
+	root.add_theme_constant_override("margin_top", 12)
+	root.add_theme_constant_override("margin_right", 28)
+	root.add_theme_constant_override("margin_bottom", 14)
 	add_child(root)
 
 	var main := VBoxContainer.new()
-	main.add_theme_constant_override("separation", 10)
+	main.add_theme_constant_override("separation", 8)
 	root.add_child(main)
 
 	## 页头与主菜单同一套语言：‹ 返回 ESC 标题 EN。
@@ -223,26 +379,31 @@ func _build_layout() -> void:
 	main.add_child(body)
 
 	var server_wrap := _make_panel(360)
+	server_wrap.name = "OnlineServerPanel"
 	_server_box = _box_of(server_wrap)
 	body.add_child(server_wrap)
 
 	var room_wrap := _make_panel(0, true)
+	room_wrap.name = "OnlineRoomPanel"
 	_room_wrap = room_wrap
 	var room_box := _box_of(room_wrap)
 	## 没进房时这一栏别空着：给一句指路话，省得玩家以为界面崩了。
-	_room_empty = GameTheme.label("先在左边挑一间房，或者新建一间。\n房间列表里能看到模式、人数和状态。",
-			GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
+	_room_empty = GameTheme.label("先在左边选一间房，或新建一间。\n房间列表会显示模式、人数与状态。",
+			15, Color(0.68, 0.74, 0.80, 0.82))
+	_room_empty.name = "OnlineRoomEmpty"
 	_room_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_room_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_room_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_room_empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	room_box.add_child(_room_empty)
 	_room_content = VBoxContainer.new()
-	_room_content.add_theme_constant_override("separation", 8)
+	_room_content.add_theme_constant_override("separation", 4)
 	_room_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	room_box.add_child(_room_content)
 	body.add_child(room_wrap)
 
 	var chat_wrap := _make_panel(300)
+	chat_wrap.name = "OnlineChatPanel"
 	var chat_box := _box_of(chat_wrap)
 	body.add_child(chat_wrap)
 
@@ -265,25 +426,7 @@ func _build_header() -> HBoxContainer:
 	row.add_theme_constant_override("separation", 14)
 	var back := Button.new()
 	back.text = "‹ 选择对战方式"
-	back.focus_mode = Control.FOCUS_NONE
-	back.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	back.add_theme_font_size_override("font_size", 14)
-	back.add_theme_color_override("font_color", Color("#e8edf2"))
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.05, 0.08, 0.12, 0.9)
-	normal.border_color = Color(0.22, 0.30, 0.38, 0.6)
-	normal.set_border_width_all(1)
-	normal.set_corner_radius_all(3)
-	normal.content_margin_left = 12
-	normal.content_margin_right = 12
-	normal.content_margin_top = 6
-	normal.content_margin_bottom = 6
-	var hover := normal.duplicate()
-	hover.bg_color = Color(0.08, 0.12, 0.17, 0.95)
-	hover.border_color = Color(0.85, 0.70, 0.38, 0.7)
-	back.add_theme_stylebox_override("normal", normal)
-	back.add_theme_stylebox_override("hover", hover)
-	back.add_theme_stylebox_override("pressed", hover)
+	_style_online_button(back, "ghost", 32, 13)
 	GameTheme.attach_click_fx(back)
 	back.pressed.connect(func():
 		Sfx.play("keypress")
@@ -297,21 +440,28 @@ func _build_header() -> HBoxContainer:
 	row.add_child(esc)
 	var title := Label.new()
 	title.text = "联机对战"
-	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_font_size_override("font_size", 32)
 	title.add_theme_color_override("font_color", Color("#f2f5f9"))
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(title)
 	var en := Label.new()
-	en.text = "ONLINE"
-	en.add_theme_font_size_override("font_size", 11)
-	en.add_theme_color_override("font_color", Color(0.55, 0.62, 0.70, 0.9))
+	en.text = "ONLINE · LOBBY"
+	en.add_theme_font_size_override("font_size", 10)
+	en.add_theme_color_override("font_color", Color(0.58, 0.66, 0.74, 0.9))
 	en.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(en)
 	var line := ColorRect.new()
-	line.color = Color(0.22, 0.30, 0.38, 0.35)
+	line.color = Color(0.38, 0.50, 0.60, 0.26)
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.custom_minimum_size = Vector2(0, 1)
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(line)
+	var crumb := Label.new()
+	crumb.text = "纸上谈兵 · 与友对弈 ｜ 界面示意 · 示例数据"
+	crumb.add_theme_font_size_override("font_size", 11)
+	crumb.add_theme_color_override("font_color", Color(0.62, 0.70, 0.78, 0.75))
+	crumb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(crumb)
 	return row
 
 
@@ -319,37 +469,54 @@ func _build_header() -> HBoxContainer:
 ## 连接断开时输入框锁住，状态那行跟着 Net.status_text 走，不另记一份。
 func _build_topbar() -> PanelContainer:
 	var wrap := _make_panel(0, true)
+	wrap.name = "OnlineTopbar"
 	var box := _box_of(wrap)
+	box.add_theme_constant_override("separation", 0)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 
-	var title := GameTheme.label("连接", GameTheme.FONT_SIZE_BODY, GameTheme.TEXT_DIM)
-	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(title)
+	var dot := Label.new()
+	dot.name = "OnlineStatusDot"
+	dot.text = "●"
+	dot.add_theme_font_size_override("font_size", 11)
+	dot.add_theme_color_override("font_color", Color(0.56, 0.86, 0.74, 0.9))
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(dot)
 
-	_status_label = GameTheme.label(Net.status_text, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_status_label = GameTheme.label(Net.status_text, 13, Color("#dfe8ee"))
+	_status_label.custom_minimum_size = Vector2(76, 0)
 	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_status_label)
 
+	var tag := GameTheme.label("联机大厅", 11, Color(0.64, 0.72, 0.79, 0.72))
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tag)
+
+	row.add_child(_field_caption("服务器"))
 	_host_edit = GameTheme.make_input("服务器地址", "127.0.0.1")
-	_host_edit.custom_minimum_size = Vector2(210, 0)
+	_style_compact_input(_host_edit, 132, 30)
 	row.add_child(_host_edit)
 
+	row.add_child(_field_caption("端口"))
 	_port_edit = GameTheme.make_input("端口", "8765")
-	_port_edit.custom_minimum_size = Vector2(72, 0)
+	_style_compact_input(_port_edit, 56, 30)
 	row.add_child(_port_edit)
 
 	Net.player_name = Profile.player_name
-	var nickname := GameTheme.label(Profile.player_name, 16, GameTheme.TEXT)
+	row.add_child(_field_caption("昵称"))
+	var nickname := GameTheme.label(Profile.player_name, 13, GameTheme.TEXT)
 	nickname.name = "OnlineNickname"
-	nickname.custom_minimum_size = Vector2(120, 0)
+	nickname.custom_minimum_size = Vector2(76, 0)
 	nickname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	nickname.tooltip_text = Profile.player_name
+	nickname.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(nickname)
 
 	_connect_btn = GameTheme.make_button("连接", GameTheme.ACCENT, GameTheme.FONT_SIZE_SMALL)
+	_style_online_button(_connect_btn, "secondary", 30, 12)
+	_connect_btn.custom_minimum_size = Vector2(76, 30)
 	_connect_btn.pressed.connect(_on_connect_pressed)
 	row.add_child(_connect_btn)
 
@@ -357,45 +524,87 @@ func _build_topbar() -> PanelContainer:
 	return wrap
 
 
+func _field_caption(text: String) -> Label:
+	var lbl := GameTheme.label(text, 11, Color(0.66, 0.74, 0.81, 0.85))
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return lbl
+
+
 func _build_server_page() -> void:
 	var list_head := HBoxContainer.new()
 	list_head.add_theme_constant_override("separation", 8)
-	var rooms_title := _section("房间列表")
+	var rooms_title := _section("房间大厅")
 	rooms_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_head.add_child(rooms_title)
 	var refresh := GameTheme.make_button("刷新", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
+	_style_online_button(refresh, "ghost", 26, 11)
+	refresh.custom_minimum_size = Vector2(48, 26)
 	refresh.pressed.connect(_on_refresh_rooms)
 	list_head.add_child(refresh)
 	_server_box.add_child(list_head)
 
 	_room_list = ItemList.new()
+	_room_list.name = "OnlineRoomList"
+	_room_list.custom_minimum_size = Vector2(0, 132)
 	_room_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_room_list.add_theme_font_size_override("font_size", 13)
+	var list_bg := StyleBoxFlat.new()
+	list_bg.bg_color = Color(0.020, 0.040, 0.058, 0.74)
+	list_bg.border_color = Color(0.56, 0.68, 0.80, 0.22)
+	list_bg.set_border_width_all(1)
+	list_bg.set_corner_radius_all(4)
+	list_bg.content_margin_left = 4
+	list_bg.content_margin_right = 4
+	list_bg.content_margin_top = 4
+	list_bg.content_margin_bottom = 4
+	_room_list.add_theme_stylebox_override("panel", list_bg)
+	_room_list.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var sel := StyleBoxFlat.new()
+	sel.bg_color = Color(0.085, 0.145, 0.190, 0.96)
+	sel.border_color = Color(GameTheme.GOLD.r, GameTheme.GOLD.g, GameTheme.GOLD.b, 0.78)
+	sel.set_border_width_all(1)
+	sel.set_corner_radius_all(3)
+	sel.content_margin_left = 5
+	sel.content_margin_right = 5
+	sel.content_margin_top = 3
+	sel.content_margin_bottom = 3
+	_room_list.add_theme_stylebox_override("selected", sel)
+	_room_list.add_theme_stylebox_override("selected_focus", sel)
+	var hov := StyleBoxFlat.new()
+	hov.bg_color = Color(1, 1, 1, 0.06)
+	hov.set_corner_radius_all(3)
+	hov.content_margin_left = 5
+	hov.content_margin_right = 5
+	hov.content_margin_top = 3
+	hov.content_margin_bottom = 3
+	_room_list.add_theme_stylebox_override("hovered", hov)
+	_room_list.add_theme_color_override("font_color", Color("#d8e2ea"))
+	_room_list.add_theme_color_override("font_selected_color", Color("#f8e8b8"))
+	_room_list.add_theme_color_override("font_disabled_color", Color(0.55, 0.61, 0.67, 0.70))
 	_room_list.item_activated.connect(_on_room_activated)
 	_room_list.item_selected.connect(func(_i: int): _update_join_btn())
 	_server_box.add_child(_room_list)
 
 	_offline_hint = GameTheme.label("未连接服务器：先填好右上角的地址和端口，点「连接」。\n也可以直接开一台本地服务器，连 127.0.0.1:8765。",
-			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+			12, Color(0.68, 0.74, 0.80, 0.78))
 	_offline_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_server_box.add_child(_offline_hint)
 
 	_join_btn = GameTheme.make_button("加入房间", GameTheme.ACCENT2)
+	_style_online_button(_join_btn, "secondary", 36, 14)
 	_join_btn.pressed.connect(_on_join_room)
 	_server_box.add_child(_join_btn)
 
 	## 建房表单一整块收起来：没连服务器时把它藏掉，左边只剩「连接」一条指路话。
 	_create_box = VBoxContainer.new()
-	_create_box.add_theme_constant_override("separation", 6)
-	_create_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_create_box.add_child(_spacer(4))
+	_create_box.add_theme_constant_override("separation", 5)
 	_create_box.add_child(_section("新建房间"))
 
 	## 建房时就把模式定下来，进房后房主随时还能改（见房间页那一排）。
 	var create_mode_row := HBoxContainer.new()
 	create_mode_row.add_theme_constant_override("separation", 6)
-	var create_mode_title := GameTheme.label("模式",
-			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	create_mode_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var create_mode_title := _field_caption("模式")
+	create_mode_title.custom_minimum_size = Vector2(28, 0)
 	create_mode_row.add_child(create_mode_title)
 	_create_mode_option = _make_mode_option(_create_mode,
 			func(i: int): _choose_create_mode(String(MODE_CHOICES[i].get("key", DEFAULT_MODE))))
@@ -405,6 +614,7 @@ func _build_server_page() -> void:
 	_create_box.add_child(create_mode_row)
 
 	_room_name_edit = GameTheme.make_input("新房间名", "")
+	_style_compact_input(_room_name_edit, 0, 32)
 	_room_name_edit.text_submitted.connect(func(_t: String):
 		Sfx.play("keypress")
 		_on_create_room())
@@ -413,18 +623,22 @@ func _build_server_page() -> void:
 	## 公开 / 私人：勾上私人房就多出一行密码，不勾密码框直接收起来。
 	_create_private = CheckBox.new()
 	_create_private.text = "私人房（需要密码）"
-	_create_private.add_theme_font_size_override("font_size", GameTheme.FONT_SIZE_SMALL)
+	_create_private.focus_mode = Control.FOCUS_NONE
+	_create_private.add_theme_font_size_override("font_size", 12)
+	_create_private.add_theme_color_override("font_color", Color(0.82, 0.87, 0.92, 0.88))
+	_create_private.add_theme_color_override("font_hover_color", Color("#f8e8b8"))
+	_create_private.add_theme_color_override("font_pressed_color", Color("#f0d796"))
 	_create_private.toggled.connect(func(on: bool): _refresh_create_password_row())
 	_create_box.add_child(_create_private)
 
 	_create_password_row = HBoxContainer.new()
 	_create_password_row.add_theme_constant_override("separation", 6)
-	var pwd_title := GameTheme.label("密码", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	pwd_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var pwd_title := _field_caption("密码")
 	_create_password_row.add_child(pwd_title)
 	_create_password_edit = GameTheme.make_input("进入房间要报的密码", "")
 	_create_password_edit.secret = true
 	_create_password_edit.max_length = 16
+	_style_compact_input(_create_password_edit, 0, 30)
 	_create_password_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_create_password_edit.text_submitted.connect(func(_t: String):
 		Sfx.play("keypress")
@@ -434,10 +648,17 @@ func _build_server_page() -> void:
 	_create_box.add_child(_create_password_row)
 
 	_create_btn = GameTheme.make_button("创建房间", GameTheme.ACCENT)
+	_style_online_button(_create_btn, "outline", 34, 14)
 	_create_btn.pressed.connect(_on_create_room)
 	_create_box.add_child(_create_btn)
-	_create_box.add_child(_spacer(4))
 	_server_box.add_child(_create_box)
+
+	_in_room_hint = GameTheme.label("你已在房间中。\n离开当前房间后，可在这里加入或新建其他房间。",
+			12, Color(0.66, 0.73, 0.80, 0.78))
+	_in_room_hint.name = "OnlineInRoomHint"
+	_in_room_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_in_room_hint.visible = false
+	_server_box.add_child(_in_room_hint)
 
 	var grow := Control.new()
 	grow.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -445,9 +666,16 @@ func _build_server_page() -> void:
 
 
 func _build_room_page(box: VBoxContainer) -> void:
-	box.add_child(_section("房间"))
+	var kick := Label.new()
+	kick.text = "ROOM · 房间"
+	kick.add_theme_font_size_override("font_size", 9)
+	kick.add_theme_color_override("font_color", Color(0.64, 0.72, 0.79, 0.78))
+	box.add_child(kick)
 
-	_room_title = GameTheme.label("尚未加入房间", GameTheme.FONT_SIZE_BODY, GameTheme.TEXT)
+	_room_title = Label.new()
+	_room_title.text = "尚未加入房间"
+	_room_title.add_theme_font_size_override("font_size", 22)
+	_room_title.add_theme_color_override("font_color", Color("#f2e2b6"))
 	_room_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_room_title)
 
@@ -457,37 +685,57 @@ func _build_room_page(box: VBoxContainer) -> void:
 	_room_mode_option = _make_mode_option(_room_mode,
 			func(i: int): _on_room_mode_picked(String(MODE_CHOICES[i].get("key", DEFAULT_MODE))))
 	_room_mode_row.add_child(_room_mode_option)
-	_room_mode_caption = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_room_mode_caption = GameTheme.label("", 12, Color(0.76, 0.82, 0.88, 0.90))
 	_room_mode_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_room_mode_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_room_mode_row.add_child(_room_mode_caption)
 	box.add_child(_room_mode_row)
 
-	_announcement_label = GameTheme.label("公告：无", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	var ann_box := PanelContainer.new()
+	var ann_style := StyleBoxFlat.new()
+	ann_style.bg_color = Color(0.030, 0.055, 0.077, 0.70)
+	ann_style.border_color = Color(0.56, 0.68, 0.80, 0.20)
+	ann_style.set_border_width_all(1)
+	ann_style.set_corner_radius_all(4)
+	ann_style.content_margin_left = 10
+	ann_style.content_margin_right = 10
+	ann_style.content_margin_top = 6
+	ann_style.content_margin_bottom = 6
+	ann_box.add_theme_stylebox_override("panel", ann_style)
+	_announcement_label = GameTheme.label("公告：无", 12, Color(0.76, 0.82, 0.88, 0.90))
 	_announcement_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_announcement_label)
+	ann_box.add_child(_announcement_label)
+	box.add_child(ann_box)
 
 	_announcement_edit = GameTheme.make_input("房间公告（回车保存）", "")
+	_style_compact_input(_announcement_edit, 0, 28)
 	_announcement_edit.text_submitted.connect(_on_announcement_submitted)
 	box.add_child(_announcement_edit)
 
 	var scroll := ScrollContainer.new()
+	scroll.name = "OnlineMembersScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(0, 180)
+	scroll.custom_minimum_size = Vector2(0, 108)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_members_box = VBoxContainer.new()
+	_members_box.name = "OnlineMembersBox"
 	_members_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_members_box.add_theme_constant_override("separation", 3)
 	scroll.add_child(_members_box)
 	box.add_child(scroll)
 
 	_hero_row = HBoxContainer.new()
 	_hero_row.add_theme_constant_override("separation", 8)
 	_hero_btn = GameTheme.make_button("选将", GameTheme.ACCENT, GameTheme.FONT_SIZE_SMALL)
+	_style_online_button(_hero_btn, "secondary", 34, 13)
+	_hero_btn.custom_minimum_size = Vector2(84, 34)
 	_hero_btn.tooltip_text = "从服务器发给你的三张武将牌面里挑一张"
 	_hero_btn.pressed.connect(_on_pick_hero)
 	_hero_row.add_child(_hero_btn)
-	_hero_caption = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_hero_caption = GameTheme.label("", 12, Color(0.76, 0.82, 0.88, 0.90))
 	_hero_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hero_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hero_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_hero_row.add_child(_hero_caption)
 	## 立绘用 VBox 当壳子：没图时壳子是 0 尺寸，不会在面板上留个空位。
 	_hero_art = VBoxContainer.new()
@@ -495,15 +743,20 @@ func _build_room_page(box: VBoxContainer) -> void:
 	box.add_child(_hero_row)
 
 	_ready_btn = GameTheme.make_button("准备", GameTheme.ACCENT2)
+	_style_online_button(_ready_btn, "primary", 36, 16)
 	_ready_btn.pressed.connect(_on_toggle_ready)
 	box.add_child(_ready_btn)
 
 	var host_row := HBoxContainer.new()
 	host_row.add_theme_constant_override("separation", 8)
 	_add_bot_btn = GameTheme.make_button("添加机器人", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
+	_style_online_button(_add_bot_btn, "ghost", 28, 12)
+	_add_bot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_add_bot_btn.pressed.connect(_on_add_bot)
 	host_row.add_child(_add_bot_btn)
 	_remove_bot_btn = GameTheme.make_button("移除机器人", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
+	_style_online_button(_remove_bot_btn, "danger", 28, 12)
+	_remove_bot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_remove_bot_btn.pressed.connect(_on_remove_bot)
 	host_row.add_child(_remove_bot_btn)
 	box.add_child(host_row)
@@ -513,37 +766,76 @@ func _build_room_page(box: VBoxContainer) -> void:
 	_prompt_row = HBoxContainer.new()
 	_prompt_row.add_theme_constant_override("separation", 6)
 	_prompt_option = OptionButton.new()
-	_prompt_option.custom_minimum_size = Vector2(118, 32)
+	_prompt_option.custom_minimum_size = Vector2(76, 30)
+	_prompt_option.focus_mode = Control.FOCUS_NONE
 	for s in PROMPT_CHOICES:
 		_prompt_option.add_item("%d 秒" % int(s), int(s))
 	_prompt_option.select(_prompt_index(PROMPT_CHOICES[0]))
+	_style_online_option(_prompt_option)
 	_prompt_option.item_selected.connect(_on_prompt_picked)
 	_prompt_row.add_child(_prompt_option)
-	_prompt_caption = GameTheme.label("", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_prompt_caption = GameTheme.label("", 11, Color(0.68, 0.75, 0.82, 0.86))
 	_prompt_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_prompt_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prompt_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_prompt_row.add_child(_prompt_caption)
 	box.add_child(_prompt_row)
 
 	_start_btn = GameTheme.make_button("开始游戏", GameTheme.GOLD, GameTheme.FONT_SIZE_BODY)
+	_style_online_button(_start_btn, "primary", 34, 15)
 	_start_btn.pressed.connect(_on_start_game)
 	box.add_child(_start_btn)
 
+	var bottom_row := HBoxContainer.new()
+	bottom_row.add_theme_constant_override("separation", 8)
 	var leave := GameTheme.make_button("离开房间", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
+	_style_online_button(leave, "danger", 28, 12)
+	leave.custom_minimum_size = Vector2(92, 28)
 	leave.pressed.connect(_on_leave_room)
-	box.add_child(leave)
+	bottom_row.add_child(leave)
+	var bottom_sp := Control.new()
+	bottom_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom_row.add_child(bottom_sp)
+	box.add_child(bottom_row)
 
 
 func _build_chat_page(box: VBoxContainer) -> void:
 	box.add_child(_section("聊天"))
 	_chat_view = RichTextLabel.new()
+	_chat_view.name = "OnlineChatView"
 	_chat_view.scroll_following = true
-	_chat_view.custom_minimum_size = Vector2(0, 320)
+	_chat_view.custom_minimum_size = Vector2(0, 120)
 	_chat_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_chat_view.add_theme_font_size_override("normal_font_size", 13)
+	var chat_style := StyleBoxFlat.new()
+	chat_style.bg_color = Color(0.020, 0.040, 0.058, 0.74)
+	chat_style.border_color = Color(0.56, 0.68, 0.80, 0.22)
+	chat_style.set_border_width_all(1)
+	chat_style.set_corner_radius_all(4)
+	chat_style.content_margin_left = 10
+	chat_style.content_margin_right = 10
+	chat_style.content_margin_top = 8
+	chat_style.content_margin_bottom = 8
+	_chat_view.add_theme_stylebox_override("normal", chat_style)
+	_chat_view.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_chat_view.add_theme_color_override("default_color", Color("#dfe8ee"))
 	box.add_child(_chat_view)
+	var input_row := HBoxContainer.new()
+	input_row.add_theme_constant_override("separation", 6)
 	_chat_edit = GameTheme.make_input("说点什么…", "")
+	_style_compact_input(_chat_edit, 0, 32)
+	_chat_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chat_edit.text_submitted.connect(_on_chat_submitted)
-	box.add_child(_chat_edit)
+	input_row.add_child(_chat_edit)
+	var send_btn := GameTheme.make_button("发送", GameTheme.ACCENT2, 12)
+	_style_online_button(send_btn, "outline", 32, 12)
+	send_btn.custom_minimum_size = Vector2(48, 32)
+	send_btn.name = "OnlineChatSend"
+	send_btn.pressed.connect(func():
+		Sfx.play("keypress")
+		_on_chat_submitted(_chat_edit.text))
+	input_row.add_child(send_btn)
+	box.add_child(input_row)
 
 
 # ---------------------------------------------------------------------------
@@ -738,6 +1030,9 @@ func _join_room_by_name(target: String, password := "") -> void:
 	if not Net.is_connected:
 		_toast_error("请先连接服务器")
 		return
+	if _in_room:
+		_toast_msg("你已在房间中，先离开当前房间")
+		return
 	## 目标房带锁：先弹密码框，别把空密码发过去白吃一条服务器报错。
 	if password == "" and _room_is_locked(target):
 		_open_join_dialog(target)
@@ -813,6 +1108,7 @@ func _build_join_dialog() -> void:
 	_dialog_password = GameTheme.make_input("输入房间密码", "")
 	_dialog_password.secret = true
 	_dialog_password.max_length = 16
+	_style_compact_input(_dialog_password, 0, 34)
 	_dialog_password.text_submitted.connect(func(_t: String):
 		Sfx.play("keypress")
 		_confirm_join())
@@ -821,10 +1117,12 @@ func _build_join_dialog() -> void:
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 8)
 	var cancel := GameTheme.make_button("取消", GameTheme.PANEL, GameTheme.FONT_SIZE_SMALL)
+	_style_online_button(cancel, "secondary", 34, 13)
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel.pressed.connect(func(): _join_dialog.visible = false)
 	btns.add_child(cancel)
 	var enter := GameTheme.make_button("进入房间", GameTheme.ACCENT)
+	_style_online_button(enter, "primary", 34, 13)
 	enter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	enter.pressed.connect(_confirm_join)
 	btns.add_child(enter)
@@ -869,7 +1167,7 @@ func _reopen_join_dialog() -> void:
 ## 人数够不够由房间那一行的说明实时讲，别塞进按钮里。
 func _make_mode_option(current: String, on_pick: Callable) -> OptionButton:
 	var opt := OptionButton.new()
-	opt.custom_minimum_size = Vector2(118, 32)
+	opt.custom_minimum_size = Vector2(118, 30)
 	for i in MODE_CHOICES.size():
 		opt.add_item(String(MODE_CHOICES[i].get("label", "")))
 		opt.set_item_tooltip(i, String(MODE_CHOICES[i].get("hint", "")))
@@ -878,6 +1176,7 @@ func _make_mode_option(current: String, on_pick: Callable) -> OptionButton:
 	if opt.selected < 0:
 		opt.select(0)
 	opt.item_selected.connect(on_pick)
+	_style_online_option(opt)
 	return opt
 
 
@@ -1301,6 +1600,52 @@ func _as_dict(v: Variant) -> Dictionary:
 	return v if typeof(v) == TYPE_DICTIONARY else {}
 
 
+## 仅开发截图用：把大厅填成「已连接 + 示例房间/成员」状态，不发起网络连接。
+func _debug_apply_demo_state(as_host: bool) -> void:
+	_demo_connected = true
+	Net.status_text = "已连接 · 3 间房在线　本地大厅 · 127.0.0.1:8765"
+	Net.player_id = "p_me"
+	Net.player_name = "玩家"
+	Net.host_id = "p_me" if as_host else "p_zhou"
+	Net.is_host = as_host
+	Net.room_name = "周瑜的茶局"
+	Net.announcement = "今晚先身份局，下一把 2V2。 —— 周瑜"
+	Net.prompt_seconds = 45
+	_in_room = true
+	_room_locked = false
+	_room_mode = "identity"
+	_room_mode_seats = 0
+	_room_mode_min = 4
+	_my_ready = false
+	_my_hero = ""
+	_offers = []
+	_members = {
+		"p_zhou": {"name": "周瑜", "is_ready": true, "is_bot": false, "hero": "周瑜"},
+		"p_daqiao": {"name": "大乔", "is_ready": true, "is_bot": false, "hero": "大乔"},
+		"p_caocao": {"name": "曹操", "is_ready": true, "is_bot": true, "hero": "曹操"},
+		"p_liubei": {"name": "刘备", "is_ready": true, "is_bot": true, "hero": "刘备"},
+		"p_me": {"name": "玩家", "is_ready": false, "is_bot": false, "hero": ""},
+	}
+	_fill_rooms({"rooms": [
+		{"room_name": "周瑜的茶局", "mode": "identity", "seats": 5, "seat_cap": 8,
+				"status": "等待中", "joinable": true, "locked": false},
+		{"room_name": "赤壁夜谈", "mode": "team_open", "seats": 3, "seat_cap": 4,
+				"status": "准备中", "joinable": true, "locked": false},
+		{"room_name": "大乱斗 · 试胆", "mode": "brawl", "seats": 6, "seat_cap": 8,
+				"status": "对局中 · 可观战", "joinable": false, "watchable": true, "locked": false},
+		{"room_name": "建安诗会", "mode": "team_hidden", "seats": 2, "seat_cap": 4,
+				"status": "等待中", "joinable": true, "locked": true},
+	]})
+	_room_list.select(0)
+	_update_join_btn()
+	_announcement_edit.text = Net.announcement
+	_append_chat({"name": "大乔", "text": "来了来了，等我选个将。"})
+	_append_chat({"name": "周瑜", "text": "今晚先身份局，下一把 2V2。"})
+	_append_chat({"name": "曹操", "text": "准备好了，随时开。"})
+	_refresh_room()
+	_refresh_page()
+
+
 func _append_chat(msg: Dictionary) -> void:
 	_chat_view.push_color(GameTheme.GOLD)
 	_chat_view.add_text("%s：" % String(msg.get("name", "有人")))
@@ -1344,14 +1689,20 @@ func _leave_room_local() -> void:
 
 
 func _refresh_page() -> void:
-	var connected := Net.is_connected
+	var connected := Net.is_connected or _demo_connected
 	## 主动断开（退出观战就走这条）不发 connection_changed，状态行没人写，
 	## 只能在这里跟着 Net 现读一次，否则人已经下场，界面上还挂着「已连接」。
 	_status_label.text = Net.status_text
+	var dot: Label = null
+	if _status_label != null:
+		dot = _status_label.get_parent().get_node_or_null("OnlineStatusDot") as Label
+	if dot != null:
+		dot.add_theme_color_override("font_color",
+				Color(0.56, 0.86, 0.74, 0.95) if connected else Color(0.68, 0.62, 0.62, 0.65))
 	_connect_btn.text = "断开连接" if connected else "连接"
 	_host_edit.editable = not connected
 	_port_edit.editable = not connected
-	_room_list.visible = connected and not _in_room
+	_room_list.visible = connected
 	_join_btn.visible = connected and not _in_room
 	_create_btn.visible = connected and not _in_room
 	_room_name_edit.visible = connected and not _in_room
@@ -1362,6 +1713,8 @@ func _refresh_page() -> void:
 		_create_password_row.visible = (connected and not _in_room
 				and _create_private != null and _create_private.button_pressed)
 	_offline_hint.visible = not connected
+	if _in_room_hint != null:
+		_in_room_hint.visible = connected and _in_room
 	_create_box.visible = connected and not _in_room
 	_room_empty.visible = not _in_room
 	_room_content.visible = _in_room
@@ -1407,10 +1760,10 @@ func _refresh_room() -> void:
 		if id == Net.host_id:
 			caption = "★ " + caption
 		var hero := String(info.get("hero", ""))
-		if hero != "":
-			caption += "　" + hero
-		var lbl := GameTheme.label(caption, GameTheme.FONT_SIZE_SMALL,
-				GameTheme.GOLD if is_me else GameTheme.TEXT)
+		if hero != "" and hero != String(info.get("name", "")):
+			caption += "  ·  " + hero
+		var lbl := GameTheme.label(caption, 13,
+				Color("#f5e3ae") if is_me else Color("#e2eaef"))
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.clip_text = true
 		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1423,10 +1776,12 @@ func _refresh_room() -> void:
 		row.add_child(lbl)
 		var is_ready := bool(info.get("is_ready", false))
 		row.add_child(GameTheme.label("已准备" if is_ready else "未准备",
-				GameTheme.FONT_SIZE_SMALL,
-				GameTheme.ACCENT if is_ready else GameTheme.TEXT_DIM))
+				11,
+				Color("#8ad6c1") if is_ready else Color(0.62, 0.69, 0.75, 0.78)))
 		if Net.is_host and not is_me:
-			var kick := GameTheme.make_button("踢出", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
+			var kick := GameTheme.make_button("踢出", GameTheme.DANGER, 11)
+			_style_online_button(kick, "danger", 24, 11)
+			kick.custom_minimum_size = Vector2(44, 24)
 			kick.pressed.connect(_on_kick.bind(id))
 			row.add_child(kick)
 		_members_box.add_child(row)

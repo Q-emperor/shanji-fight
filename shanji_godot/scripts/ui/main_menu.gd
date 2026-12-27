@@ -23,6 +23,7 @@ const MODE_ROGUE_BG := preload("res://assets/ui/mode_roguelike_bg.png")
 const MODE_ROGUE_PORTAL := preload("res://assets/ui/rogue_portal_card.jpg")
 const MODE_PAPER_PORTRAIT := preload("res://assets/ui/paper_mode_portrait.webp")
 const MODE_RIPPLE_SHADER := preload("res://scripts/ui/mode_ripple.gdshader")
+const MODE_PAPER_SCROLL := preload("res://scripts/ui/paper_scroll_transition.gd")
 const RL_DATA := preload("res://scripts/roguelike/roguelike_data.gd")
 const RL_STORE := preload("res://scripts/roguelike/roguelike_store.gd")
 const CODEX_BG_PATH := "res://assets/ui/codex_bg.webp"
@@ -46,6 +47,54 @@ const MODES := [
 ]
 
 const BOT_COUNT_MAX := 8
+
+## 单机备战页的卡片文案与局内说明（模式规则以 MODES 里的 hint 为准）。
+const MODE_PRESENTATION := {
+	"identity": {
+		"grid_sub": "5-9 人 · 身份推理", "grid_meta": "主公 / 忠臣 / 反贼 / 内奸",
+		"en": "IDENTITY MODE", "tag": "经典",
+		"desc": "主公与忠臣，找出藏在暗处的反贼。",
+		"bullets": [
+			"主公 +1 体力上限，并由主公先手",
+			"身份选完即公开：主公与忠臣对抗反贼与内奸",
+			"人机模式至少 4 个机器人，推荐 5 人标准局",
+		],
+		"duration": "约 8-15 分钟",
+	},
+	"team_open": {
+		"grid_sub": "四人 · 身份全开", "grid_meta": "明牌对弈 · 配合为王",
+		"en": "TEAM OPEN", "tag": "2V2",
+		"desc": "四家身份全开，与队友明牌配合击破对方主公。",
+		"bullets": [
+			"四家身份全部翻开，每队一名主公并 +1 体力上限",
+			"出牌顺序固定：一方主公 → 另一方主公 → 忠臣",
+			"任一方主公阵亡，对局立刻结束",
+		],
+		"duration": "约 5-10 分钟",
+	},
+	"team_hidden": {
+		"grid_sub": "四人 · 身份暗置", "grid_meta": "暗置身份 · 猜位连携",
+		"en": "TEAM HIDDEN", "tag": "2V2",
+		"desc": "身份暗置，靠推理找出对面主公。",
+		"bullets": [
+			"身份只对本人和队友可见，对方主公全靠判断",
+			"主公没有体力加成，体力上限相同",
+			"出牌顺序随机，任一方主公阵亡即结束",
+		],
+		"duration": "约 5-10 分钟",
+	},
+	"brawl": {
+		"grid_sub": "无身份 · 各自为战", "grid_meta": "活到最后 · 唯我独尊",
+		"en": "BRAWL", "tag": "乱斗",
+		"desc": "没有身份与队友，活到最后的人获胜。",
+		"bullets": [
+			"无身份、无阵营，所有人各自为战",
+			"出牌顺序随机，落单也可能翻盘",
+			"机器人数量与难度自由调整，随开随玩",
+		],
+		"duration": "约 4-10 分钟",
+	},
+}
 
 const MODE_ALIASES := {"2v2": "team_open", "2": "team_open", "team": "team_open",
 		"team_open": "team_open", "open": "team_open", "明牌": "team_open",
@@ -108,6 +157,9 @@ var _mode_transition_overlay: Control
 var _mode_transition_blocker: Control
 var _mode_transition_tween: Tween
 var _debug_ripple_freeze := -1.0
+var _paper_scroll_overlay: Control
+var _paper_scroll_tween: Tween
+var _debug_paper_scroll_freeze := -1.0
 
 var _home: Control
 var _home_avatar: PlayerAvatar
@@ -132,6 +184,11 @@ var _codex_exit_tween: Tween
 var _mode_boxes: Dictionary = {}
 var _single_mode_title: Label
 var _single_mode_desc: Label
+var _single_detail_tag: Label
+var _single_detail_en: Label
+var _single_detail_bullets: VBoxContainer
+var _single_detail_setting: Label
+var _single_detail_duration: Label
 var _codex_buttons: Dictionary = {}
 var _codex_detail: VBoxContainer
 var _profile_box: VBoxContainer
@@ -1083,6 +1140,11 @@ func _clear_page() -> void:
 	_mode_boxes.clear()
 	_single_mode_title = null
 	_single_mode_desc = null
+	_single_detail_tag = null
+	_single_detail_en = null
+	_single_detail_bullets = null
+	_single_detail_setting = null
+	_single_detail_duration = null
 	_codex_buttons.clear()
 	_codex_detail = null
 	_profile_box = null
@@ -1163,7 +1225,7 @@ func _play_codex_exit_snapshot() -> void:
 
 
 func _on_page_back() -> void:
-	if _page_kind == "":
+	if _page_kind == "" or _mode_transition_active:
 		return
 	if _page_back.is_valid():
 		_page_back.call()
@@ -3946,7 +4008,7 @@ func _open_mode_select_page() -> void:
 			"身份局 · 2V2 · 大乱斗\n和机器人或好友来一局纯粹对决。",
 			["16 名武将自由选将", "单机 / 联机对战", "身份 · 2V2 明牌与谜底 · 大乱斗"],
 			"进入纸上谈兵", MODE_PAPER_PORTRAIT, "ModeCardPaper", "PaperModePortrait",
-			func(): _open_platform_page()))
+			func(): _open_platform_from_modes()))
 	row.add_child(_mode_card(
 			"rogue", "山鸡往事 · 残卷", "ROGUELIKE · CHRONICLE", "ROGUELIKE · 肉鸽塔防",
 			"肉鸽塔防 · 词条装备 · 古遗物\n选英雄入局，每一趟都是新的往事。",
@@ -4138,21 +4200,379 @@ func _mode_card(kind: String, title: String, en: String, kicker: String, desc: S
 	return panel
 
 
+func _open_platform_from_modes() -> void:
+	if _mode_transition_active:
+		return
+	var origin := get_local_mouse_position()
+	var press_rect := Rect2(44.0, 122.0, 585.0, 570.0)
+	if _page != null and is_instance_valid(_page):
+		var card := _page.find_child("ModeCardPaper", true, false) as Control
+		if card != null:
+			press_rect = card.get_global_rect()
+			press_rect.position -= get_global_rect().position
+			if DisplayServer.get_name() == "headless" or (origin.x <= 1.0 and origin.y <= 1.0):
+				origin = press_rect.get_center()
+	if origin.x <= 1.0 and origin.y <= 1.0:
+		origin = press_rect.get_center()
+	_play_paper_scroll_transition(origin, press_rect)
+
+
+## 「墨卷入画」：旧页面定格成快照，点击处金线裂开，纸卷向两翼展开露出「选择对战方式」。
+func _play_paper_scroll_transition(origin: Vector2, press_rect: Rect2) -> void:
+	if _mode_transition_active:
+		return
+	_mode_transition_active = true
+	_paper_scroll_tween = null
+	var blocker := Control.new()
+	blocker.name = "ModeTransitionBlocker"
+	blocker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(blocker)
+	_mode_transition_blocker = blocker
+
+	var snap_img: Image = null
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		if is_inside_tree():
+			var vtex := get_viewport().get_texture()
+			if vtex != null:
+				snap_img = vtex.get_image()
+	if not is_inside_tree():
+		return
+	var snap_tex: Texture2D = null
+	if snap_img != null and not snap_img.is_empty():
+		snap_tex = ImageTexture.create_from_image(snap_img)
+	_open_platform_page()
+	var overlay: Control = MODE_PAPER_SCROLL.new()
+	overlay.name = "PaperScrollTransition"
+	overlay.call("setup", snap_tex, origin, press_rect)
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(overlay)
+	_paper_scroll_overlay = overlay
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	if _page != null and is_instance_valid(_page):
+		_page.pivot_offset = _page.size * 0.5
+	_set_paper_scroll_progress(0.0)
+	if _debug_paper_scroll_freeze >= 0.0:
+		_set_paper_scroll_progress(_debug_paper_scroll_freeze)
+		return
+	_paper_scroll_tween = create_tween()
+	_paper_scroll_tween.tween_method(_set_paper_scroll_progress, 0.0, 1.0, 1.05) \
+			.set_trans(Tween.TRANS_LINEAR)
+	_paper_scroll_tween.tween_callback(_finish_paper_scroll_transition)
+
+
+func _set_paper_scroll_progress(v: float) -> void:
+	if _paper_scroll_overlay != null and is_instance_valid(_paper_scroll_overlay):
+		_paper_scroll_overlay.call("set_t", v)
+	if _page != null and is_instance_valid(_page):
+		var settle := clampf(v / 0.92, 0.0, 1.0)
+		var inv := 1.0 - settle
+		_page.scale = Vector2.ONE * (1.035 - 0.035 * (1.0 - inv * inv * inv))
+
+
+func _finish_paper_scroll_transition() -> void:
+	if _paper_scroll_overlay != null and is_instance_valid(_paper_scroll_overlay):
+		_paper_scroll_overlay.queue_free()
+	_paper_scroll_overlay = null
+	if _mode_transition_blocker != null and is_instance_valid(_mode_transition_blocker):
+		_mode_transition_blocker.queue_free()
+	_mode_transition_blocker = null
+	_paper_scroll_tween = null
+	if _page != null and is_instance_valid(_page):
+		_page.scale = Vector2.ONE
+	_mode_transition_active = false
+
+
 func _open_platform_page() -> void:
 	var body := _make_page("platform", "选择对战方式", "BATTLE MODE", "选择模式", _open_mode_select_page)
-	var intro := Label.new()
-	intro.text = "纸上谈兵 · 选单机还是联机。"
-	intro.add_theme_font_size_override("font_size", 14)
-	intro.add_theme_color_override("font_color", TEXT_DIM)
-	body.add_child(intro)
-	body.add_child(_battle_card(
-			"单机对战", "SOLO", "和机器人打一局：身份局、2V2 明牌/谜底、大乱斗，开局自由选将。",
-			"进入", "solo", true,
+	if _page != null and is_instance_valid(_page):
+		var bg := TextureRect.new()
+		bg.name = "PlatformBg"
+		bg.texture = MODE_ROGUE_BG
+		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bg.modulate = Color(0.88, 0.94, 1.0, 0.78)
+		_page.add_child(bg)
+		_page.move_child(bg, 0)
+		var shade := _page.get_child(1) as ColorRect
+		if shade != null:
+			shade.color = Color(0.014, 0.028, 0.044, 0.66)
+
+	var intro_row := HBoxContainer.new()
+	intro_row.name = "PlatformIntro"
+	intro_row.add_theme_constant_override("separation", 14)
+	body.add_child(intro_row)
+	var intro_title := Label.new()
+	intro_title.text = "纸上谈兵 · 与谁对局？"
+	intro_title.add_theme_font_size_override("font_size", 21)
+	intro_title.add_theme_color_override("font_color", Color("#f3e5b8"))
+	intro_row.add_child(intro_title)
+	var intro_sub := Label.new()
+	intro_sub.text = "先选对手，再定战场。"
+	intro_sub.add_theme_font_size_override("font_size", 13)
+	intro_sub.add_theme_color_override("font_color", TEXT_DIM)
+	intro_sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	intro_row.add_child(intro_sub)
+	var intro_sp := Control.new()
+	intro_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	intro_row.add_child(intro_sp)
+	var intro_right := Label.new()
+	intro_right.text = "单机 SOLO  /  联机 ONLINE"
+	intro_right.add_theme_font_size_override("font_size", 11)
+	intro_right.add_theme_color_override("font_color", Color(0.82, 0.74, 0.54, 0.9))
+	intro_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	intro_row.add_child(intro_right)
+
+	var row := HBoxContainer.new()
+	row.name = "PlatformCardRow"
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 22)
+	body.add_child(row)
+	row.add_child(_platform_entry_card(
+			"solo", "单机对战", "SOLO · 单人推演", "SOLO BATTLE",
+			"与机器人对局：身份局、2V2、大乱斗。",
+			["身份局 · 2V2 明牌 / 谜底 · 大乱斗", "单人推演，三档人机难度与机器人数量可选", "16 名武将自由选将，即开即玩"],
+			"无需联网 · 即开即玩", "进入单机备战  ›", MODE_PAPER_PORTRAIT,
+			"纸 上 谈 兵 · 单 机", "SOLO", "PlatformCardSolo",
 			func(): _open_single_page()))
-	body.add_child(_battle_card(
-			"联机对战", "ONLINE", "连上服务器，创建或加入房间，和真人一起打。",
-			"进入", "online", true,
+	var online_atlas := AtlasTexture.new()
+	online_atlas.atlas = MODE_ROGUE_BG
+	online_atlas.region = Rect2(822.0, 0.0, 478.0, 1080.0)
+	row.add_child(_platform_entry_card(
+			"online", "联机对战", "ONLINE · 与友对弈", "ONLINE BATTLE",
+			"连接大厅，创建或加入房间，与好友来一局。",
+			["房间大厅 · 自定义房名与模式", "私人房密码保护，好友凭密入局", "断线重连 · 观战 · 房主管理"],
+			"本地 / 局域网 / 服务器", "进入联机大厅  ›", online_atlas,
+			"纸 上 谈 兵 · 联 机", "ONLINE", "PlatformCardOnline",
 			func(): _on_open_online()))
+
+
+func _platform_entry_card_style(hover: bool) -> StyleBoxFlat:
+	var sb := _flat_box(
+			Color(0.045, 0.082, 0.112, 0.97) if hover else Color(0.032, 0.060, 0.086, 0.95),
+			Color(GOLD.r, GOLD.g, GOLD.b, 0.95 if hover else 0.62), 2 if hover else 1, 8)
+	sb.content_margin_left = 0
+	sb.content_margin_right = 0
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	sb.shadow_size = 10 if hover else 6
+	return sb
+
+
+func _entry_bullet(text: String, font_size: int = 13) -> HBoxContainer:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 8)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dot := Label.new()
+	dot.text = "◆"
+	dot.add_theme_font_size_override("font_size", 9)
+	dot.add_theme_color_override("font_color", GOLD)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(dot)
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", Color(0.80, 0.86, 0.91, 0.92))
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(lbl)
+	return line
+
+
+func _platform_entry_card(kind: String, title: String, kicker: String, en: String, desc: String,
+		bullets: Array, footnote: String, cta: String, art: Texture2D, art_caption: String, badge: String,
+		node_name: String, on_press: Callable) -> Control:
+	var primary := kind == "online"
+	var panel := PanelContainer.new()
+	panel.name = node_name + "Panel"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", _platform_entry_card_style(false))
+
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	panel.add_child(margin)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 20)
+	margin.add_child(row)
+
+	var art_frame := PanelContainer.new()
+	art_frame.name = node_name + "ArtFrame"
+	art_frame.custom_minimum_size = Vector2(242, 0)
+	art_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	art_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_frame.clip_contents = true
+	var frame_style := _flat_box(Color(0.02, 0.035, 0.05, 1.0), Color(GOLD.r, GOLD.g, GOLD.b, 0.55), 1, 4)
+	frame_style.content_margin_left = 1
+	frame_style.content_margin_right = 1
+	frame_style.content_margin_top = 1
+	frame_style.content_margin_bottom = 1
+	art_frame.add_theme_stylebox_override("panel", frame_style)
+	row.add_child(art_frame)
+	var art_wrap := Control.new()
+	art_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_wrap.clip_contents = true
+	art_frame.add_child(art_wrap)
+	var art_tex := TextureRect.new()
+	art_tex.name = node_name + "Art"
+	art_tex.texture = art
+	art_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	art_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_wrap.add_child(art_tex)
+	var badge_lbl := Label.new()
+	badge_lbl.text = " " + badge + " "
+	badge_lbl.add_theme_font_size_override("font_size", 9)
+	badge_lbl.add_theme_color_override("font_color", Color("#f1dfb0"))
+	var badge_box := StyleBoxFlat.new()
+	badge_box.bg_color = Color(0.02, 0.035, 0.05, 0.72)
+	badge_box.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.55)
+	badge_box.set_border_width_all(1)
+	badge_box.set_corner_radius_all(2)
+	badge_box.content_margin_left = 6
+	badge_box.content_margin_right = 6
+	badge_box.content_margin_top = 2
+	badge_box.content_margin_bottom = 2
+	badge_lbl.add_theme_stylebox_override("normal", badge_box)
+	badge_lbl.position = Vector2(10.0, 10.0)
+	badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_wrap.add_child(badge_lbl)
+	var cap_lbl := Label.new()
+	cap_lbl.text = art_caption
+	cap_lbl.add_theme_font_size_override("font_size", 16)
+	cap_lbl.add_theme_color_override("font_color", Color("#f4e4b7"))
+	cap_lbl.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.03, 0.9))
+	cap_lbl.add_theme_constant_override("outline_size", 5)
+	cap_lbl.anchor_left = 0.0
+	cap_lbl.anchor_top = 1.0
+	cap_lbl.anchor_right = 1.0
+	cap_lbl.anchor_bottom = 1.0
+	cap_lbl.offset_left = 12.0
+	cap_lbl.offset_top = -36.0
+	cap_lbl.offset_right = -8.0
+	cap_lbl.offset_bottom = -10.0
+	cap_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_wrap.add_child(cap_lbl)
+
+	var info_margin := MarginContainer.new()
+	info_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_margin.add_theme_constant_override("margin_left", 0)
+	info_margin.add_theme_constant_override("margin_right", 4)
+	info_margin.add_theme_constant_override("margin_top", 8)
+	info_margin.add_theme_constant_override("margin_bottom", 8)
+	row.add_child(info_margin)
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_theme_constant_override("separation", 8)
+	info_margin.add_child(info)
+
+	var kicker_lbl := Label.new()
+	kicker_lbl.text = kicker
+	kicker_lbl.add_theme_font_size_override("font_size", 11)
+	kicker_lbl.add_theme_color_override("font_color", GOLD.lightened(0.12) if primary else CYAN)
+	kicker_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(kicker_lbl)
+	var title_lbl := Label.new()
+	title_lbl.name = node_name + "Title"
+	title_lbl.text = title
+	title_lbl.add_theme_font_size_override("font_size", 34)
+	title_lbl.add_theme_color_override("font_color", Color("#f6e7b6"))
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(title_lbl)
+	var en_lbl := Label.new()
+	en_lbl.text = en
+	en_lbl.add_theme_font_size_override("font_size", 10)
+	en_lbl.add_theme_color_override("font_color", TEXT_DIM)
+	en_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(en_lbl)
+	var sep := ColorRect.new()
+	sep.color = LINE
+	sep.custom_minimum_size = Vector2(0, 1)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(sep)
+	var desc_lbl := Label.new()
+	desc_lbl.text = desc
+	desc_lbl.add_theme_font_size_override("font_size", 14)
+	desc_lbl.add_theme_color_override("font_color", Color(0.90, 0.93, 0.96, 0.95))
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(desc_lbl)
+	var bullet_col := VBoxContainer.new()
+	bullet_col.add_theme_constant_override("separation", 7)
+	bullet_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(bullet_col)
+	for b in bullets:
+		bullet_col.add_child(_entry_bullet(String(b)))
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(spacer)
+	var foot_lbl := Label.new()
+	foot_lbl.text = footnote
+	foot_lbl.add_theme_font_size_override("font_size", 12)
+	foot_lbl.add_theme_color_override("font_color", TEXT_DIM)
+	foot_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(foot_lbl)
+	var cta_box := PanelContainer.new()
+	cta_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cta_style := _flat_box(
+			Color("#e2b653") if primary else Color(0.07, 0.13, 0.18, 0.92),
+			Color("#f7e1a4") if primary else Color(GOLD.r, GOLD.g, GOLD.b, 0.72), 1, 3)
+	cta_style.content_margin_left = 14
+	cta_style.content_margin_right = 14
+	cta_style.content_margin_top = 8
+	cta_style.content_margin_bottom = 8
+	cta_box.add_theme_stylebox_override("panel", cta_style)
+	info.add_child(cta_box)
+	var cta_lbl := Label.new()
+	cta_lbl.name = node_name + "Cta"
+	cta_lbl.text = cta
+	cta_lbl.add_theme_font_size_override("font_size", 16)
+	cta_lbl.add_theme_color_override("font_color", Color("#14212b") if primary else GOLD)
+	cta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cta_box.add_child(cta_lbl)
+
+	var btn := Button.new()
+	btn.name = node_name
+	btn.text = ""
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	var hover_box := StyleBoxFlat.new()
+	hover_box.bg_color = Color(1, 1, 1, 0.035)
+	hover_box.set_corner_radius_all(8)
+	btn.add_theme_stylebox_override("hover", hover_box)
+	btn.add_theme_stylebox_override("pressed", hover_box)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	GameTheme.attach_click_fx(btn)
+	btn.mouse_entered.connect(func(): panel.add_theme_stylebox_override("panel", _platform_entry_card_style(true)))
+	btn.mouse_exited.connect(func(): panel.add_theme_stylebox_override("panel", _platform_entry_card_style(false)))
+	btn.pressed.connect(func():
+		Sfx.play("keypress")
+		on_press.call())
+	panel.add_child(btn)
+	return panel
 
 
 func _battle_card(title: String, en: String, desc: String, tag: String,
@@ -4233,106 +4653,477 @@ func _open_single_page() -> void:
 	body.add_child(row)
 
 	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.add_theme_constant_override("separation", 10)
+	left.custom_minimum_size = Vector2(600, 0)
+	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 9)
 	row.add_child(left)
-	left.add_child(_section_title("小模式"))
-	for m in MODES:
-		var key := String(m.get("key", ""))
-		var btn := Button.new()
-		btn.text = ""
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(0, 66)
-		btn.tooltip_text = String(m.get("hint", ""))
-		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		btn.add_theme_stylebox_override("normal", _panel_box(false))
-		btn.add_theme_stylebox_override("hover", _panel_box(false, true))
-		btn.add_theme_stylebox_override("pressed", _panel_box(true))
-		GameTheme.attach_click_fx(btn)
-		btn.pressed.connect(func():
-			Sfx.play("keypress")
-			_select_mode(key))
-		var h := HBoxContainer.new()
-		h.set_anchors_preset(Control.PRESET_FULL_RECT)
-		h.offset_left = 18.0
-		h.offset_right = 18.0
-		h.add_theme_constant_override("separation", 14)
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		btn.add_child(h)
-		var tc := VBoxContainer.new()
-		tc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tc.alignment = BoxContainer.ALIGNMENT_CENTER
-		tc.add_theme_constant_override("separation", 0)
-		tc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.add_child(tc)
-		var t := Label.new()
-		t.text = String(m.get("label", ""))
-		t.add_theme_font_size_override("font_size", 19)
-		t.add_theme_color_override("font_color", TEXT)
-		tc.add_child(t)
-		var s := Label.new()
-		s.text = String(m.get("sub", ""))
-		s.add_theme_font_size_override("font_size", 12)
-		s.add_theme_color_override("font_color", TEXT_DIM)
-		tc.add_child(s)
-		var mark := Label.new()
-		mark.text = "›"
-		mark.add_theme_font_size_override("font_size", 22)
-		mark.add_theme_color_override("font_color", GOLD)
-		mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		h.add_child(mark)
-		left.add_child(btn)
-		_mode_boxes[key] = btn
+	left.add_child(_single_section_header("小模式", "CHOOSE A MODE"))
 
-	left.add_child(_spacer(2))
-	left.add_child(_section_title("设置"))
-	left.add_child(_field("昵称", GameTheme.label(Profile.player_name, 16, TEXT)))
-	left.add_child(_field("机器人数量", _make_bot_option()))
-	left.add_child(_field("人机难度", _make_difficulty_option()))
+	var grid := GridContainer.new()
+	grid.name = "SingleModeGrid"
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	left.add_child(grid)
+	for i in MODES.size():
+		var m: Dictionary = MODES[i]
+		var key := String(m.get("key", ""))
+		grid.add_child(_single_mode_grid_card(key, String(m.get("label", "")), String(m.get("hint", "")), i))
+
+	left.add_child(_single_section_header("对局设置", "SETTINGS"))
+	var settings := GridContainer.new()
+	settings.name = "SingleSettingsGrid"
+	settings.columns = 2
+	settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings.add_theme_constant_override("h_separation", 10)
+	settings.add_theme_constant_override("v_separation", 8)
+	left.add_child(settings)
+	settings.add_child(_single_setting_box("昵称", GameTheme.label(Profile.player_name, 15, TEXT)))
+	settings.add_child(_single_setting_box("机器人数量", _make_bot_option()))
+	settings.add_child(_single_setting_box("人机难度", _make_difficulty_option()))
 	var hero_note := Label.new()
-	hero_note.text = "选将：自由选将，全部武将里挑一张。"
-	hero_note.add_theme_font_size_override("font_size", 13)
-	hero_note.add_theme_color_override("font_color", TEXT_DIM)
-	left.add_child(_field("选将", hero_note))
-	left.add_child(_spacer(2))
-	var start := GameTheme.make_button("开始对战", GameTheme.ACCENT, 17)
+	hero_note.text = "自由选将 · 16 名武将"
+	hero_note.add_theme_font_size_override("font_size", 14)
+	hero_note.add_theme_color_override("font_color", TEXT)
+	hero_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	settings.add_child(_single_setting_box("选将", hero_note))
+
+	var left_sp := Control.new()
+	left_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(left_sp)
+	var start := Button.new()
 	start.name = "StartSingleButton"
+	start.text = "开始对战  ▶"
+	start.focus_mode = Control.FOCUS_NONE
 	start.custom_minimum_size = Vector2(0, 48)
+	start.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var start_normal := _flat_box(Color("#d9ad4f"), Color("#f7e1a4"), 1, 4)
+	start_normal.content_margin_left = 18
+	start_normal.content_margin_right = 18
+	start_normal.content_margin_top = 6
+	start_normal.content_margin_bottom = 6
+	var start_hover := _flat_box(Color("#efc76d"), Color("#fff0c4"), 1, 4)
+	start_hover.content_margin_left = 18
+	start_hover.content_margin_right = 18
+	start_hover.content_margin_top = 6
+	start_hover.content_margin_bottom = 6
+	var start_pressed := _flat_box(Color("#c49a40"), Color("#e6cd92"), 1, 4)
+	start_pressed.content_margin_left = 18
+	start_pressed.content_margin_right = 18
+	start_pressed.content_margin_top = 6
+	start_pressed.content_margin_bottom = 6
+	start.add_theme_stylebox_override("normal", start_normal)
+	start.add_theme_stylebox_override("hover", start_hover)
+	start.add_theme_stylebox_override("pressed", start_pressed)
+	start.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	start.add_theme_font_size_override("font_size", 18)
+	start.add_theme_color_override("font_color", Color("#14212b"))
+	start.add_theme_color_override("font_hover_color", Color("#0f1a22"))
+	start.add_theme_color_override("font_pressed_color", Color("#0f1a22"))
+	GameTheme.attach_click_fx(start)
 	start.pressed.connect(_on_start_single_player)
 	left.add_child(start)
 
-	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(330, 0)
-	right.add_theme_constant_override("separation", 10)
-	row.add_child(right)
-	right.add_child(_section_title("当前玩法"))
-	_single_mode_title = Label.new()
-	_single_mode_title.add_theme_font_size_override("font_size", 24)
-	_single_mode_title.add_theme_color_override("font_color", GOLD)
-	right.add_child(_single_mode_title)
-	_single_mode_desc = Label.new()
-	_single_mode_desc.add_theme_font_size_override("font_size", 14)
-	_single_mode_desc.add_theme_color_override("font_color", TEXT)
-	_single_mode_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_single_mode_desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(_single_mode_desc)
+	row.add_child(_build_single_detail_panel())
 
 	_refresh_mode_boxes()
 	_sync_bot_option()
 
 
+func _single_section_header(title: String, en: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dot := Label.new()
+	dot.text = "◆"
+	dot.add_theme_font_size_override("font_size", 10)
+	dot.add_theme_color_override("font_color", GOLD)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(dot)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_size_override("font_size", 17)
+	t.add_theme_color_override("font_color", Color("#e8d7a6"))
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(t)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(sp)
+	var e := Label.new()
+	e.text = en
+	e.add_theme_font_size_override("font_size", 10)
+	e.add_theme_color_override("font_color", Color(0.66, 0.72, 0.78, 0.75))
+	e.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	e.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(e)
+	return row
+
+
+func _a_mode_box_style(active: bool, hover: bool) -> StyleBoxFlat:
+	var bg := Color(0.032, 0.062, 0.090, 0.82)
+	if active:
+		bg = Color(0.055, 0.108, 0.145, 0.94)
+	elif hover:
+		bg = Color(0.050, 0.090, 0.126, 0.90)
+	var border := Color(0.64, 0.75, 0.84, 0.24)
+	if active:
+		border = Color(1.0, 0.84, 0.48, 0.96)
+	elif hover:
+		border = Color(GOLD.r, GOLD.g, GOLD.b, 0.58)
+	var sb := _flat_box(bg, border, 2 if active else 1, 4)
+	sb.content_margin_left = 0
+	sb.content_margin_right = 0
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
+	return sb
+
+
+func _single_mode_grid_card(key: String, title: String, hint: String, index: int) -> Button:
+	var pres: Dictionary = MODE_PRESENTATION.get(key, {})
+	var btn := Button.new()
+	btn.name = "ModeBox_" + key
+	btn.text = ""
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(0, 122)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.tooltip_text = hint
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_stylebox_override("normal", _a_mode_box_style(false, false))
+	btn.add_theme_stylebox_override("hover", _a_mode_box_style(false, true))
+	btn.add_theme_stylebox_override("pressed", _a_mode_box_style(true, false))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	GameTheme.attach_click_fx(btn)
+	btn.pressed.connect(func():
+		Sfx.play("keypress")
+		_select_mode(key))
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(margin)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(col)
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(top)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_size_override("font_size", 20)
+	t.add_theme_color_override("font_color", TEXT)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(t)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(sp)
+	var num := Label.new()
+	num.text = "%02d" % (index + 1)
+	num.add_theme_font_size_override("font_size", 10)
+	num.add_theme_color_override("font_color", Color(0.60, 0.66, 0.72, 0.7))
+	num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	num.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(num)
+	var s := Label.new()
+	s.text = String(pres.get("grid_sub", ""))
+	s.add_theme_font_size_override("font_size", 12)
+	s.add_theme_color_override("font_color", TEXT_DIM)
+	s.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(s)
+	var mid := Control.new()
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(mid)
+	var bottom := HBoxContainer.new()
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(bottom)
+	var m := Label.new()
+	m.text = String(pres.get("grid_meta", ""))
+	m.add_theme_font_size_override("font_size", 11)
+	m.add_theme_color_override("font_color", Color(0.70, 0.76, 0.82, 0.82))
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(m)
+	var sp2 := Control.new()
+	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(sp2)
+	var check := Label.new()
+	check.text = "●"
+	check.add_theme_font_size_override("font_size", 11)
+	check.add_theme_color_override("font_color", GOLD)
+	check.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(check)
+	btn.set_meta("title_lbl", t)
+	btn.set_meta("sub_lbl", s)
+	btn.set_meta("meta_lbl", m)
+	btn.set_meta("check_lbl", check)
+	_mode_boxes[key] = btn
+	return btn
+
+
+func _single_setting_box(caption: String, ctrl: Control) -> PanelContainer:
+	var box := PanelContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, 56)
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	var sb := _flat_box(Color(0.030, 0.056, 0.080, 0.86), Color(0.62, 0.74, 0.84, 0.20), 1, 4)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 10
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
+	box.add_theme_stylebox_override("panel", sb)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.add_child(col)
+	var cap := Label.new()
+	cap.text = caption
+	cap.add_theme_font_size_override("font_size", 10)
+	cap.add_theme_color_override("font_color", Color(0.60, 0.67, 0.73, 0.85))
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(cap)
+	ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctrl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col.add_child(ctrl)
+	return box
+
+
+func _build_single_detail_panel() -> Control:
+	var panel := PanelContainer.new()
+	panel.name = "SingleDetailPanel"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.clip_contents = true
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := _flat_box(Color(0.026, 0.052, 0.076, 0.96), Color(GOLD.r, GOLD.g, GOLD.b, 0.42), 1, 6)
+	sb.content_margin_left = 0
+	sb.content_margin_right = 0
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
+	panel.add_theme_stylebox_override("panel", sb)
+
+	var wrap := Control.new()
+	wrap.clip_contents = true
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(wrap)
+	var art := TextureRect.new()
+	art.name = "SingleDetailArt"
+	art.texture = MODE_PAPER_PORTRAIT
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.anchor_left = 0.52
+	art.anchor_right = 1.0
+	art.anchor_top = 0.0
+	art.anchor_bottom = 1.0
+	art.offset_left = 0.0
+	art.offset_right = 0.0
+	art.offset_top = 0.0
+	art.offset_bottom = 0.0
+	art.modulate = Color(0.86, 0.95, 1.05, 0.52)
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(art)
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	grad.colors = PackedColorArray([
+		Color(0.022, 0.043, 0.062, 0.97),
+		Color(0.022, 0.043, 0.062, 0.88),
+		Color(0.022, 0.043, 0.062, 0.36),
+	])
+	var gtex := GradientTexture2D.new()
+	gtex.gradient = grad
+	gtex.width = 256
+	gtex.height = 4
+	gtex.fill_from = Vector2(0.0, 0.0)
+	gtex.fill_to = Vector2(1.0, 0.0)
+	var shade := TextureRect.new()
+	shade.name = "SingleDetailShade"
+	shade.texture = gtex
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(shade)
+
+	var content_margin := MarginContainer.new()
+	content_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	content_margin.add_theme_constant_override("margin_left", 26)
+	content_margin.add_theme_constant_override("margin_right", 24)
+	content_margin.add_theme_constant_override("margin_top", 22)
+	content_margin.add_theme_constant_override("margin_bottom", 18)
+	content_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(content_margin)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 7)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content_margin.add_child(col)
+
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(top)
+	var kicker := Label.new()
+	kicker.text = "CURRENT MODE · 当前玩法"
+	kicker.add_theme_font_size_override("font_size", 10)
+	kicker.add_theme_color_override("font_color", Color(0.91, 0.72, 0.40, 0.95))
+	kicker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kicker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(kicker)
+	_single_detail_tag = Label.new()
+	_single_detail_tag.name = "SingleDetailTag"
+	_single_detail_tag.add_theme_font_size_override("font_size", 10)
+	_single_detail_tag.add_theme_color_override("font_color", Color("#f1d487"))
+	var tag_style := StyleBoxFlat.new()
+	tag_style.bg_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.10)
+	tag_style.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.55)
+	tag_style.set_border_width_all(1)
+	tag_style.set_corner_radius_all(10)
+	tag_style.content_margin_left = 12
+	tag_style.content_margin_right = 12
+	tag_style.content_margin_top = 3
+	tag_style.content_margin_bottom = 3
+	_single_detail_tag.add_theme_stylebox_override("normal", tag_style)
+	_single_detail_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(_single_detail_tag)
+
+	_single_mode_title = Label.new()
+	_single_mode_title.name = "SingleModeTitle"
+	_single_mode_title.add_theme_font_size_override("font_size", 38)
+	_single_mode_title.add_theme_color_override("font_color", Color("#f6e7b6"))
+	_single_mode_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_single_mode_title)
+	_single_detail_en = Label.new()
+	_single_detail_en.add_theme_font_size_override("font_size", 10)
+	_single_detail_en.add_theme_color_override("font_color", TEXT_DIM)
+	_single_detail_en.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_single_detail_en)
+	_single_mode_desc = Label.new()
+	_single_mode_desc.name = "SingleModeDesc"
+	_single_mode_desc.add_theme_font_size_override("font_size", 15)
+	_single_mode_desc.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96, 0.95))
+	_single_mode_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_single_mode_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_single_mode_desc)
+	var sep := ColorRect.new()
+	sep.color = Color(0.92, 0.74, 0.40, 0.45)
+	sep.custom_minimum_size = Vector2(0, 1)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(sep)
+	_single_detail_bullets = VBoxContainer.new()
+	_single_detail_bullets.name = "SingleDetailBullets"
+	_single_detail_bullets.add_theme_constant_override("separation", 7)
+	_single_detail_bullets.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_single_detail_bullets)
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(sp)
+	var summary_row := HBoxContainer.new()
+	summary_row.add_theme_constant_override("separation", 10)
+	summary_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(summary_row)
+	var set_box := PanelContainer.new()
+	set_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	set_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sum_style := _flat_box(Color(0.030, 0.058, 0.082, 0.86), Color(0.62, 0.74, 0.84, 0.22), 1, 4)
+	sum_style.content_margin_left = 12
+	sum_style.content_margin_right = 10
+	sum_style.content_margin_top = 7
+	sum_style.content_margin_bottom = 7
+	set_box.add_theme_stylebox_override("panel", sum_style)
+	summary_row.add_child(set_box)
+	var set_col := VBoxContainer.new()
+	set_col.add_theme_constant_override("separation", 1)
+	set_box.add_child(set_col)
+	var set_cap := Label.new()
+	set_cap.text = "当前设置"
+	set_cap.add_theme_font_size_override("font_size", 10)
+	set_cap.add_theme_color_override("font_color", Color(0.62, 0.69, 0.75, 0.85))
+	set_col.add_child(set_cap)
+	_single_detail_setting = Label.new()
+	_single_detail_setting.add_theme_font_size_override("font_size", 13)
+	_single_detail_setting.add_theme_color_override("font_color", TEXT)
+	set_col.add_child(_single_detail_setting)
+	var dur_box := PanelContainer.new()
+	dur_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dur_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dur_style := sum_style.duplicate() as StyleBoxFlat
+	dur_box.add_theme_stylebox_override("panel", dur_style)
+	summary_row.add_child(dur_box)
+	var dur_col := VBoxContainer.new()
+	dur_col.add_theme_constant_override("separation", 1)
+	dur_box.add_child(dur_col)
+	var dur_cap := Label.new()
+	dur_cap.text = "预计时长"
+	dur_cap.add_theme_font_size_override("font_size", 10)
+	dur_cap.add_theme_color_override("font_color", Color(0.62, 0.69, 0.75, 0.85))
+	dur_col.add_child(dur_cap)
+	_single_detail_duration = Label.new()
+	_single_detail_duration.add_theme_font_size_override("font_size", 13)
+	_single_detail_duration.add_theme_color_override("font_color", TEXT)
+	dur_col.add_child(_single_detail_duration)
+	return panel
+
+
 func _refresh_mode_boxes() -> void:
+	var pres: Dictionary = MODE_PRESENTATION.get(_mode, {})
 	for key in _mode_boxes.keys():
 		var btn: Button = _mode_boxes[key]
-		if btn == null:
+		if btn == null or not is_instance_valid(btn):
 			continue
-		btn.add_theme_stylebox_override("normal", _panel_box(key == _mode))
-		btn.add_theme_stylebox_override("hover", _panel_box(key == _mode, true))
-		btn.add_theme_stylebox_override("pressed", _panel_box(true))
+		var active: bool = String(key) == _mode
+		btn.add_theme_stylebox_override("normal", _a_mode_box_style(active, false))
+		btn.add_theme_stylebox_override("hover", _a_mode_box_style(active, true))
+		btn.add_theme_stylebox_override("pressed", _a_mode_box_style(active, false))
+		var t := btn.get_meta("title_lbl", null) as Label
+		if t != null:
+			t.add_theme_color_override("font_color", Color("#f8e8b8") if active else TEXT)
+		var c := btn.get_meta("check_lbl", null) as Label
+		if c != null:
+			c.visible = active
+		var m := btn.get_meta("meta_lbl", null) as Label
+		if m != null:
+			m.add_theme_color_override("font_color",
+					Color(0.86, 0.75, 0.54, 0.95) if active else Color(0.70, 0.76, 0.82, 0.82))
 	if _single_mode_title != null:
 		_single_mode_title.text = _mode_label()
 	if _single_mode_desc != null:
-		_single_mode_desc.text = _mode_hint_text()
+		_single_mode_desc.text = String(pres.get("desc", ""))
+	if _single_detail_tag != null:
+		_single_detail_tag.text = String(pres.get("tag", ""))
+	if _single_detail_en != null:
+		_single_detail_en.text = String(pres.get("en", ""))
+	if _single_detail_bullets != null and is_instance_valid(_single_detail_bullets):
+		for child in _single_detail_bullets.get_children():
+			_single_detail_bullets.remove_child(child)
+			child.queue_free()
+		for b in pres.get("bullets", []):
+			_single_detail_bullets.add_child(_entry_bullet(String(b), 14))
+	if _single_detail_duration != null:
+		_single_detail_duration.text = String(pres.get("duration", ""))
+	_refresh_single_setting_summary()
+
+
+func _refresh_single_setting_summary() -> void:
+	if _single_detail_setting == null or not is_instance_valid(_single_detail_setting):
+		return
+	if bool(MODES[_mode_index()].get("fixed", false)):
+		_single_detail_setting.text = "%d 个机器人（固定）" % _bot_count
+		return
+	var diff_txt := "普通"
+	if _difficulty == "easy":
+		diff_txt = "简单"
+	elif _difficulty == "hard":
+		diff_txt = "困难"
+	_single_detail_setting.text = "%d 个机器人 · %s难度" % [_bot_count, diff_txt]
 
 
 ## 图鉴入口页：三张牌面（角色图鉴 / 牌意一览 / 事件），牌面不做闪光特效。
@@ -5266,10 +6057,34 @@ func _field(caption: String, ctrl: Control) -> HBoxContainer:
 	return row
 
 
+func _style_single_option(opt: OptionButton) -> void:
+	var empty := StyleBoxFlat.new()
+	empty.bg_color = Color(0, 0, 0, 0)
+	empty.content_margin_left = 0
+	empty.content_margin_right = 0
+	empty.content_margin_top = 0
+	empty.content_margin_bottom = 0
+	var hover := empty.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(1.0, 1.0, 1.0, 0.05)
+	opt.add_theme_stylebox_override("normal", empty)
+	opt.add_theme_stylebox_override("hover", hover)
+	opt.add_theme_stylebox_override("pressed", hover)
+	opt.add_theme_stylebox_override("disabled", empty)
+	opt.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	opt.add_theme_color_override("font_color", TEXT)
+	opt.add_theme_color_override("font_hover_color", Color("#f7e1a4"))
+	opt.add_theme_color_override("font_pressed_color", TEXT)
+	opt.add_theme_color_override("font_disabled_color", Color(0.86, 0.88, 0.90, 0.92))
+	opt.add_theme_font_size_override("font_size", 14)
+	opt.custom_minimum_size = Vector2(0, 26)
+
+
 func _make_bot_option() -> OptionButton:
 	var opt := OptionButton.new()
-	opt.custom_minimum_size = Vector2(0, 36)
-	opt.item_selected.connect(func(i: int): _bot_count = int(opt.get_item_id(i)))
+	_style_single_option(opt)
+	opt.item_selected.connect(func(i: int):
+		_bot_count = int(opt.get_item_id(i))
+		_refresh_single_setting_summary())
 	_bot_dropdown = opt
 	_sync_bot_option()
 	return opt
@@ -5277,14 +6092,16 @@ func _make_bot_option() -> OptionButton:
 
 func _make_difficulty_option() -> OptionButton:
 	var opt := OptionButton.new()
-	opt.custom_minimum_size = Vector2(0, 36)
+	_style_single_option(opt)
 	var names := ["简单", "普通", "困难"]
 	var keys := ["easy", "normal", "hard"]
 	for i in names.size():
 		opt.add_item(names[i], i)
 		if keys[i] == _difficulty:
 			opt.selected = i
-	opt.item_selected.connect(func(i: int): _difficulty = keys[i])
+	opt.item_selected.connect(func(i: int):
+		_difficulty = keys[i]
+		_refresh_single_setting_summary())
 	return opt
 
 
@@ -5326,6 +6143,7 @@ func _sync_bot_option() -> void:
 		_bot_dropdown.add_item("%d 个" % n, n)
 	_bot_dropdown.select(_bot_count - lo)
 	_bot_dropdown.disabled = bool(MODES[_mode_index()].get("fixed", false))
+	_refresh_single_setting_summary()
 
 
 func _bot_min() -> int:
@@ -5610,6 +6428,9 @@ func _maybe_shot() -> void:
 	if args.has("--lobby"):
 		_on_open_online()
 		await get_tree().create_timer(0.8).timeout
+		if args.has("--lobby-demo") and _lobby != null and is_instance_valid(_lobby):
+			_lobby.call("_debug_apply_demo_state", args.has("--lobby-demo-host"))
+			await get_tree().create_timer(0.25).timeout
 	if args.has("--hover"):
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -5645,6 +6466,13 @@ func _maybe_shot() -> void:
 			_debug_ripple_freeze = -1.0
 		else:
 			await _transition_to_mode(rtarget, size * Vector2(0.55, 0.5))
+	if args.has("--paper-scroll") and _page_kind == "mode_select":
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var raw_scroll := _str_arg(args, "--scroll-at", "0.45")
+		_debug_paper_scroll_freeze = clampf(
+				float(raw_scroll) if raw_scroll.is_valid_float() else 0.45, 0.0, 1.0)
+		_open_platform_from_modes()
 	if args.has("--codex-exit") and (_page_kind == "codex" or _page_kind == "card_types"):
 		await get_tree().create_timer(0.9).timeout
 		_on_page_back()
