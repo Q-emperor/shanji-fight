@@ -165,6 +165,8 @@ var _codex_card_desc_lbl: Label
 var _rl_store_ref
 var _rl_page_class := "triangle"
 var _rl_page_note := ""
+var _rl_page_body: VBoxContainer
+var _rl_upgrade_modal_was_open := false
 var _rl_skills_class := "triangle"
 var _rl_skills_skills: Array = []
 var _rl_skills_passives: Array = []
@@ -1549,12 +1551,39 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 14)
 	root.add_child(body)
+	_rl_page_body = body
 	if codex_page:
 		_build_codex_bottom_nav(back_label, on_back)
 		_play_codex_page_in(prev_codex, margin, bg_node)
 	elif rl_page:
 		_play_rl_page_enter(margin)
 	return body
+
+
+func _rl_remove_upgrade_modal() -> bool:
+	var had := false
+	if _page != null and is_instance_valid(_page):
+		for child in _page.get_children():
+			if String(child.name) == "RlUpgradeDetailModal":
+				_page.remove_child(child)
+				child.queue_free()
+				had = true
+	_rl_upgrade_ring = null
+	return had
+
+
+## 同一页面内的选项切换只重建 body，不销毁整页、不重播整页入场动画，避免闪屏。
+func _rl_begin_in_place_refresh(kind: String) -> VBoxContainer:
+	if _page_kind != kind or _rl_page_body == null or not is_instance_valid(_rl_page_body):
+		return null
+	if kind == "rl_upgrade":
+		_rl_upgrade_modal_was_open = _rl_remove_upgrade_modal()
+	else:
+		_rl_upgrade_modal_was_open = false
+	for child in _rl_page_body.get_children():
+		_rl_page_body.remove_child(child)
+		child.queue_free()
+	return _rl_page_body
 
 
 func _play_rl_page_enter(margin: MarginContainer) -> void:
@@ -1594,6 +1623,8 @@ func _clear_page() -> void:
 	_brk_bt_btn = null
 	_brk_lack_lbl = null
 	_rl_upgrade_ring = null
+	_rl_page_body = null
+	_rl_upgrade_modal_was_open = false
 	_reset_history_portal(true)
 	_mode_boxes.clear()
 	_single_mode_title = null
@@ -2231,7 +2262,9 @@ func _open_roguelike_stash_page(cid: String = "") -> void:
 		cid = "triangle"
 	_rl_page_class = cid
 	var store = _rl_store()
-	var body := _make_page("rl_stash", "仓库", "STASH", "大厅", _open_roguelike_lobby_page)
+	var body := _rl_begin_in_place_refresh("rl_stash")
+	if body == null:
+		body = _make_page("rl_stash", "仓库", "STASH", "大厅", _open_roguelike_lobby_page)
 	body.add_child(_rl_class_tabs("StashClass", cid, _open_roguelike_stash_page))
 	if _rl_page_note != "":
 		var note := GameTheme.label(_rl_page_note, 13, GOLD)
@@ -2618,7 +2651,9 @@ func _open_roguelike_skills_page(cid: String = "") -> void:
 	_rl_skills_selected_type = "skill"
 	_rl_skills_selected_id = String(_rl_skills_skills[0]) if not _rl_skills_skills.is_empty() else ""
 
-	var body := _make_page("rl_skills", "技能预设", "SKILL PRESETS", "大厅", _open_roguelike_lobby_page)
+	var body := _rl_begin_in_place_refresh("rl_skills")
+	if body == null:
+		body = _make_page("rl_skills", "技能预设", "SKILL PRESETS", "大厅", _open_roguelike_lobby_page)
 	body.add_child(_rl_class_tabs("RlSkillsClass", cid, _open_roguelike_skills_page))
 	if _rl_page_note != "":
 		var note := GameTheme.label(_rl_page_note, 13, GOLD)
@@ -4315,7 +4350,8 @@ func _rl_upgrade_build_detail_modal(cur: Dictionary, shards: int, stones: int, n
 	stage.add_child(equip_ring)
 	equip_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	equip_ring.call("setup", cur)
-	equip_ring.call("play_intro")
+	if not _rl_upgrade_modal_was_open:
+		equip_ring.call("play_intro")
 	_rl_upgrade_ring = equip_ring
 	var cc := CenterContainer.new()
 	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -4406,7 +4442,10 @@ func _open_roguelike_upgrade_page(cid: String = "", view: String = "") -> void:
 		_rl_upgrade_uid = String((equipped[first_slot] as Dictionary).get("uid", "")) if first_slot != "" else ""
 	var pending_note := _rl_upgrade_note
 	_rl_upgrade_note = ""
-	var body := _make_page("rl_upgrade", "装备强化", "ENHANCE", "大厅", _open_roguelike_lobby_page)
+	var body := _rl_begin_in_place_refresh("rl_upgrade")
+	if body == null:
+		_rl_upgrade_modal_was_open = false
+		body = _make_page("rl_upgrade", "装备强化", "ENHANCE", "大厅", _open_roguelike_lobby_page)
 	body.add_child(_rl_class_tabs("RlUpgradeClass", cid, func(new_cid):
 		if not _rl_upgrade_preview.is_empty():
 			_rl_upgrade_note = "请先选择保留新词条或放弃洗练结果"
@@ -4430,6 +4469,7 @@ func _open_roguelike_upgrade_page(cid: String = "", view: String = "") -> void:
 	if _rl_upgrade_view == "detail" and equipped.has(_rl_upgrade_slot):
 		var cur: Dictionary = equipped[_rl_upgrade_slot]
 		_rl_upgrade_build_detail_modal(cur, shards, stones, pending_note)
+	_rl_upgrade_modal_was_open = false
 
 func _open_platform_page() -> void:
 	var body := _make_page("platform", "选择对战方式", "BATTLE MODE", "大厅", _close_page)

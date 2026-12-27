@@ -1217,8 +1217,10 @@ func _check_grand_modes(menu: Node) -> void:
 
 func _upgrade_detail_assertions(menu: Node, page_before: Control) -> void:
 	var upgrade_page := menu.get("_page") as Control
-	_eq("点击已装备卡牌进入强化详情", upgrade_page != null and upgrade_page != page_before
+	_eq("点击已装备卡牌原地进入强化详情，不重建整页", upgrade_page != null and upgrade_page == page_before
 			and upgrade_page.find_child("RlUpgradeDetailModal", true, false) != null, true)
+	var page_identity := upgrade_page
+	var back_identity := upgrade_page.find_child("PageBack", true, false)
 	_eq("强化详情页有装备大牌", upgrade_page != null and upgrade_page.find_child("RlUpgradeDetailCard", true, false) != null, true)
 	var detail_ring := upgrade_page.find_child("RlUpgradeDetailRing", true, false) if upgrade_page != null else null
 	_eq("强化详情大牌背后有装饰圆环", detail_ring != null and detail_ring.has_method("play_enhance")
@@ -1244,6 +1246,9 @@ func _upgrade_detail_assertions(menu: Node, page_before: Control) -> void:
 	var enh_tab := upgrade_page.find_child("RlUpgradeTrainEnhance", true, false) as Button if upgrade_page != null else null
 	if enh_tab != null:
 		enh_tab.pressed.emit()
+	upgrade_page = menu.get("_page") as Control
+	_eq("详情内切换页签不重建整页", upgrade_page == page_identity
+			and upgrade_page.find_child("PageBack", true, false) == back_identity, true)
 
 
 ## 模式改了，数量框该锁的锁、该回默认值的回、该抬的下限抬，提示行跟着换。
