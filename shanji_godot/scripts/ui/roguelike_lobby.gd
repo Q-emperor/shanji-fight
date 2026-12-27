@@ -1,8 +1,7 @@
 extends Control
 class_name RoguelikeLobby
 
-## 山鸡往事·残卷的大厅：布局与主页一致（左列菜单 + 右侧悬停预览 + 右下主按钮），
-## 背景由 main_menu 的视频背景透出；仓库 / 技能预设 / 强化子页由 main_menu 打开。
+## 山鸡往事·残卷的大厅：左列菜单 + 右侧悬停预览；仓库 / 技能预设 / 强化子页由 main_menu 打开。
 
 signal start_requested
 signal open_stash
@@ -10,7 +9,6 @@ signal open_skills
 signal open_upgrade
 signal open_breakthrough
 signal return_requested
-signal quit_requested
 
 const D := preload("res://scripts/roguelike/roguelike_data.gd")
 const STORE := preload("res://scripts/roguelike/roguelike_store.gd")
@@ -136,13 +134,6 @@ func _build_left() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(hint)
 
-	var quit_btn := _ghost_button("退出游戏", func(): quit_requested.emit())
-	quit_btn.name = "RogueLobbyQuit"
-	quit_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	quit_btn.custom_minimum_size = Vector2(120, 34)
-	col.add_child(_spacer(10))
-	col.add_child(quit_btn)
-
 
 func _menu_row(kind: String, item: Dictionary) -> Button:
 	var btn := Button.new()
@@ -257,7 +248,7 @@ func _build_preview() -> void:
 
 
 func _build_return_button() -> void:
-	var btn := _ghost_button("‹ 返回纸上谈兵", func(): return_requested.emit())
+	var btn := _ghost_button("‹ 返回选择模式", func(): return_requested.emit())
 	btn.name = "RogueLobbyReturnPaper"
 	btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	btn.offset_left = -232.0

@@ -724,7 +724,7 @@ func _check_keyboard_sfx(menu: Node) -> void:
 	var keypress: Variant = (sfx.get("_streams") as Dictionary).get("keypress")
 	menu.call("_close_page")
 	var cases := [
-		[KEY_ENTER, "platform"], [KEY_1, "codex"],
+		[KEY_ENTER, "mode_select"], [KEY_1, "codex"],
 		[KEY_2, "history"], [KEY_3, "profile"],
 	]
 	for c in cases:
@@ -823,17 +823,64 @@ func _check_settings(menu: Node) -> void:
 	await process_frame
 
 
-## 双模式入口：默认纸上谈兵；山鸡往事右半 40% 悬停淡出 → 残卷选项从右下淡入 → 点击过渡 → 残卷主页；可返回。
+## 双模式入口：开始游戏 → 纸上谈兵 / 山鸡往事·残卷两张卡并列 → 各自进入对应模式 → 返回模式选择。
 func _check_grand_modes(menu: Node) -> void:
 	await process_frame
 	_eq("默认大模式是纸上谈兵", String(menu.get("_grand_mode")), "paper")
 	_eq("顶部模式切换已移除", menu.find_child("ModeSwitch", true, false) == null, true)
 	_eq("主页默认显示纸上谈兵", String(menu.get("_page_kind")), "")
+	_eq("旧隐藏残卷热区已移除", menu.find_child("HistoryPortalHot", true, false), null)
+	_eq("旧残卷选项已移除", menu.find_child("RoguePortalOption", true, false), null)
+	_eq("旧残卷预览已移除", menu.find_child("RoguePortalPreview", true, false), null)
+	_eq("旧残卷入口函数已移除", menu.has_method("_open_history_portal"), false)
+	_eq("主页退出按钮仍保留在主页", menu.find_child("MenuQuit", true, false) != null, true)
 	var enter_btn := menu.find_child("EnterBattleButton", true, false) as Button
 	_eq("大厅有开始游戏按钮", enter_btn != null and enter_btn.text.contains("开始游戏"), true)
 	if enter_btn != null:
 		enter_btn.pressed.emit()
-	_eq("开始游戏直达单机/联机选择", String(menu.get("_page_kind")), "platform")
+	await process_frame
+	await process_frame
+	_eq("开始游戏后进入模式选择页", String(menu.get("_page_kind")), "mode_select")
+	_eq("模式选择页隐藏主页", (menu.get("_home") as Control).visible, false)
+	var mode_page := menu.get("_page") as Control
+	_eq("模式选择页有引导语", mode_page != null and mode_page.find_child("ModeSelectHint", true, false) != null, true)
+	var mode_labels: Array = []
+	if mode_page != null:
+		for n in mode_page.find_children("*", "Label", true, false):
+			mode_labels.append((n as Label).text)
+	_eq("模式选择页并列纸上谈兵标题", mode_labels.has("纸上谈兵"), true)
+	_eq("模式选择页并列残卷标题", mode_labels.has("山鸡往事 · 残卷"), true)
+	_eq("纸上谈兵卡片有进入按钮文案", mode_labels.has("进入纸上谈兵  ›"), true)
+	_eq("残卷卡片有进入按钮文案", mode_labels.has("进入残卷  ›"), true)
+	var paper_card := mode_page.find_child("ModeCardPaper", true, false) as Button if mode_page != null else null
+	var rogue_card := mode_page.find_child("ModeCardRogue", true, false) as Button if mode_page != null else null
+	var paper_panel := mode_page.find_child("ModeCardPaperPanel", true, false) as Control if mode_page != null else null
+	var rogue_panel := mode_page.find_child("ModeCardRoguePanel", true, false) as Control if mode_page != null else null
+	_eq("模式选择页有纸上谈兵卡片", paper_card != null and paper_panel != null, true)
+	_eq("模式选择页有残卷卡片", rogue_card != null and rogue_panel != null, true)
+	_eq("两张模式卡并排且等高", paper_panel != null and rogue_panel != null
+			and is_equal_approx(paper_panel.position.y, rogue_panel.position.y)
+			and is_equal_approx(paper_panel.size.y, rogue_panel.size.y)
+			and paper_panel.position.x < rogue_panel.position.x, true)
+	_eq("两张模式卡等宽铺满", paper_panel != null and rogue_panel != null
+			and is_equal_approx(paper_panel.size.x, rogue_panel.size.x) and paper_panel.size.x > 400.0, true)
+	var paper_portrait := mode_page.find_child("PaperModePortrait", true, false) as TextureRect if mode_page != null else null
+	var rogue_portrait := mode_page.find_child("RogueModePortrait", true, false) as TextureRect if mode_page != null else null
+	_eq("纸上谈兵立绘已接入模式卡", paper_portrait != null and paper_portrait.texture != null
+			and paper_portrait.is_visible_in_tree()
+			and paper_portrait.texture.resource_path == "res://assets/ui/paper_mode_portrait.webp", true)
+	_eq("残卷卡使用原卷轴立绘", rogue_portrait != null and rogue_portrait.texture != null
+			and rogue_portrait.is_visible_in_tree()
+			and rogue_portrait.texture.resource_path == "res://assets/ui/rogue_portal_card.jpg", true)
+	_eq("两张模式卡立绘显示尺寸一致", paper_portrait != null and rogue_portrait != null
+			and paper_portrait.size.x > 200.0 and paper_portrait.size.y > 300.0
+			and is_equal_approx(paper_portrait.size.x, rogue_portrait.size.x)
+			and is_equal_approx(paper_portrait.size.y, rogue_portrait.size.y), true)
+	# 纸上谈兵卡 → 原单机/联机页 → 返回模式选择。
+	if paper_card != null:
+		paper_card.pressed.emit()
+	await process_frame
+	_eq("点击纸上谈兵进入单机/联机选择", String(menu.get("_page_kind")), "platform")
 	var platform_page := menu.get("_page") as Control
 	var plat_titles: Array = []
 	if platform_page != null:
@@ -841,69 +888,52 @@ func _check_grand_modes(menu: Node) -> void:
 			plat_titles.append((n as Label).text)
 	_eq("单机/联机选择页有单机入口", plat_titles.has("单机对战"), true)
 	_eq("单机/联机选择页有联机入口", plat_titles.has("联机对战"), true)
-	menu.call("_close_page")
+	var platform_back := platform_page.find_child("PageBack", true, false) as Button if platform_page != null else null
+	_eq("单机/联机页返回按钮指向选择模式", platform_back != null and platform_back.text.contains("选择模式"), true)
+	if platform_back != null:
+		platform_back.pressed.emit()
 	await process_frame
-	_eq("返回后是纸上谈兵主页", String(menu.get("_page_kind")), "")
-	_eq("返回后主页可见", (menu.get("_home") as Control).visible, true)
-	var hist := menu.find_child("MenuHistory", true, false) as Button
-	var hot := menu.find_child("HistoryPortalHot", true, false) as Control
-	var opt := menu.find_child("RoguePortalOption", true, false) as Button
-	var portal_preview := menu.find_child("RoguePortalPreview", true, false) as Control
-	_eq("山鸡往事入口含右半 40% 热区", hist != null and hot != null
-			and is_equal_approx(hot.anchor_left, 0.9) and is_equal_approx(hot.anchor_right, 1.0), true)
-	_eq("残卷选项初始隐藏", opt != null and not opt.visible, true)
-	_eq("残卷预览初始隐藏", portal_preview != null and not portal_preview.visible, true)
-	if hot != null:
-		hot.emit_signal("mouse_entered")
-	await create_timer(0.65).timeout
-	_eq("右半悬停进入残卷入口状态", bool(menu.get("_portal_active")), true)
-	var hist_row := hist.get_meta("row", false) as Control if hist != null else null
-	_eq("山鸡往事一栏向左淡出", hist_row != null and hist_row.modulate.a < 0.1 and hist_row.offset_left <= -60.0, true)
-	_eq("残卷选项淡入可见", opt != null and opt.visible and opt.modulate.a > 0.9, true)
-	_eq("残卷选项停在栏位内", opt != null and opt.offset_left <= 4.0 and opt.offset_top <= 5.0, true)
-	_eq("残卷预览从右下淡入可见", portal_preview != null and portal_preview.visible and portal_preview.modulate.a > 0.9, true)
-	_eq("残卷预览停在右下", portal_preview != null and portal_preview.offset_left <= -700.0 and portal_preview.offset_bottom <= -100.0, true)
-	_eq("残卷入口出现时开始游戏向右下淡出", enter_btn != null and not enter_btn.visible
-			and enter_btn.offset_left > -300.0 and enter_btn.offset_top > -92.0, true)
-	var preview_titles: Array = []
-	if portal_preview != null:
-		for n in portal_preview.find_children("*", "Label", true, false):
-			preview_titles.append((n as Label).text)
-	_eq("残卷预览带标题", preview_titles.has("山鸡往事 · 残卷"), true)
-	var prof := menu.find_child("MenuProfile", true, false) as Button
-	if prof != null:
-		prof.emit_signal("mouse_entered")
-	await create_timer(0.40).timeout
-	_eq("直接移入其他选项后残卷入口退出", bool(menu.get("_portal_active")), false)
-	_eq("山鸡往事一栏淡出后恢复", hist_row != null and hist_row.modulate.a > 0.9, true)
-	_eq("残卷选项淡出后隐藏", opt != null and opt.modulate.a < 0.1 and not opt.visible, true)
-	_eq("残卷预览淡出后隐藏", portal_preview != null and portal_preview.modulate.a < 0.1 and not portal_preview.visible, true)
-	_eq("直接切到其他菜单后开始游戏淡入恢复", enter_btn != null and enter_btn.visible
-			and enter_btn.modulate.a > 0.9 and is_equal_approx(enter_btn.offset_left, -300.0)
-			and is_equal_approx(enter_btn.offset_top, -92.0), true)
-	if hot != null:
-		hot.emit_signal("mouse_entered")
-	await create_timer(0.65).timeout
-	_eq("再次悬停热区仍可进入残卷入口", bool(menu.get("_portal_active")), true)
-	if opt != null:
-		opt.pressed.emit()
+	_eq("单机/联机页返回模式选择", String(menu.get("_page_kind")), "mode_select")
+	_eq("返回后主页仍隐藏", (menu.get("_home") as Control).visible, false)
+	mode_page = menu.get("_page") as Control
+	rogue_card = mode_page.find_child("ModeCardRogue", true, false) as Button if mode_page != null else null
+	if rogue_card != null:
+		rogue_card.pressed.emit()
 	await create_timer(1.25).timeout
-	_eq("点击残卷选项进入残卷模式", String(menu.get("_grand_mode")), "grand_2")
-	_eq("点击残卷选项进入残卷主页", String(menu.get("_page_kind")), "roguelike_lobby")
+	_eq("点击残卷卡片进入残卷模式", String(menu.get("_grand_mode")), "grand_2")
+	_eq("点击残卷卡片进入残卷主页", String(menu.get("_page_kind")), "roguelike_lobby")
 	_eq("过渡结束后遮罩清空", menu.find_child("ModeRippleOverlay", true, false) == null, true)
 	var lobby_page0 := menu.get("_page") as Control
+	var lobby0 := lobby_page0.find_child("RoguelikeLobby", true, false) if lobby_page0 != null else null
 	_eq("肉鸽大厅已挂出 RoguelikeLobby",
-			lobby_page0 != null and lobby_page0.find_child("RoguelikeLobby", true, false) != null, true)
+			lobby0 != null, true)
 	_eq("肉鸽大厅使用新生成背景", lobby_page0 != null and lobby_page0.find_child("RogueLobbyBg", true, false) != null, true)
+	_eq("残卷大厅已删除退出游戏按钮", lobby_page0 != null and lobby_page0.find_child("RogueLobbyQuit", true, false) == null, true)
+	_eq("残卷大厅已移除退出信号", lobby0 != null and not lobby0.has_signal("quit_requested"), true)
+	var lobby_has_quit_label := false
+	if lobby0 != null:
+		for n in lobby0.find_children("*", "Button", true, false):
+			if (n as Button).text == "退出游戏":
+				lobby_has_quit_label = true
+	_eq("残卷大厅菜单不再有退出游戏文字", lobby_has_quit_label, false)
 	var return_btn := lobby_page0.find_child("RogueLobbyReturnPaper", true, false) as Button if lobby_page0 != null else null
-	_eq("肉鸽大厅有返回纸上谈兵按钮", return_btn != null, true)
+	_eq("肉鸽大厅有返回选择模式按钮", return_btn != null and return_btn.text == "‹ 返回选择模式", true)
 	if return_btn != null:
 		return_btn.pressed.emit()
 	await create_timer(1.25).timeout
-	_eq("返回纸上谈兵", String(menu.get("_grand_mode")), "paper")
-	_eq("返回后回到纸上谈兵主页", String(menu.get("_page_kind")), "")
-	_eq("返回后纸上谈兵主页可见", (menu.get("_home") as Control).visible, true)
-	_eq("返回后入口重置", bool(menu.get("_portal_active")), false)
+	_eq("残卷大厅返回纸上谈兵大模式", String(menu.get("_grand_mode")), "paper")
+	_eq("残卷大厅返回模式选择页", String(menu.get("_page_kind")), "mode_select")
+	_eq("返回后主页仍隐藏", (menu.get("_home") as Control).visible, false)
+	_eq("返回后页面层仍可见", (menu.get("_page_layer") as Control).visible, true)
+	mode_page = menu.get("_page") as Control
+	_eq("返回后两张模式卡仍在", mode_page != null
+			and mode_page.find_child("ModeCardPaper", true, false) != null
+			and mode_page.find_child("ModeCardRogue", true, false) != null, true)
+	_eq("返回后过渡遮罩清空", menu.find_child("ModeRippleOverlay", true, false) == null, true)
+	menu.call("_on_page_back")
+	await process_frame
+	_eq("模式选择页返回大厅", String(menu.get("_page_kind")), "")
+	_eq("返回大厅后主页可见", (menu.get("_home") as Control).visible, true)
 	menu.call("_open_roguelike_lobby_page")
 	await process_frame
 	var rl_store = RL_STORE.new()
