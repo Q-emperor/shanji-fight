@@ -16,6 +16,12 @@ func _eq(what: String, got: Variant, want: Variant) -> void:
 		_fails.append("%s：期望 %s，实际 %s" % [what, str(want), str(got)])
 
 
+func _check_scroll_origin_center(menu: Node, what: String) -> void:
+	var overlay := menu.find_child("PaperScrollTransition", true, false)
+	var at_center := overlay != null and (overlay.get("_origin") as Vector2).distance_to((menu as Control).size * 0.5) < 1.0
+	_eq(what, at_center, true)
+
+
 func _init() -> void:
 	await process_frame
 	var packed := load(MENU_SCENE) as PackedScene
@@ -989,6 +995,7 @@ func _check_grand_modes(menu: Node) -> void:
 	await process_frame
 	await process_frame
 	_eq("单机备战页返回出现手卷转场", menu.find_child("PaperScrollTransition", true, false) != null, true)
+	_check_scroll_origin_center(menu, "单机备战页返回手卷默认向画面正中合拢")
 	_eq("单机备战页返回已切回单机/联机选择页", String(menu.get("_page_kind")), "platform")
 	await create_timer(1.40).timeout
 	_eq("单机备战页返回后手卷遮罩清空", menu.find_child("PaperScrollTransition", true, false) == null, true)
@@ -1016,6 +1023,7 @@ func _check_grand_modes(menu: Node) -> void:
 	await process_frame
 	await process_frame
 	_eq("关闭联机大厅后出现手卷转场", menu.find_child("PaperScrollTransition", true, false) != null, true)
+	_check_scroll_origin_center(menu, "联机大厅退出时手卷默认向画面正中合拢")
 	_eq("关闭联机大厅后回到单机/联机入口页", String(menu.get("_page_kind")) == "platform"
 			and (menu as Control).visible, true)
 	await create_timer(1.40).timeout
@@ -1027,6 +1035,7 @@ func _check_grand_modes(menu: Node) -> void:
 	await process_frame
 	await process_frame
 	_eq("单机/联机页返回出现手卷转场", menu.find_child("PaperScrollTransition", true, false) != null, true)
+	_check_scroll_origin_center(menu, "单机/联机页返回手卷默认向画面正中合拢")
 	_eq("单机/联机页返回模式选择", String(menu.get("_page_kind")), "mode_select")
 	await create_timer(1.40).timeout
 	_eq("单机/联机页返回后手卷遮罩清空", menu.find_child("PaperScrollTransition", true, false) == null, true)
@@ -1070,6 +1079,7 @@ func _check_grand_modes(menu: Node) -> void:
 	await process_frame
 	await process_frame
 	_eq("模式选择页返回也走手卷转场", menu.find_child("PaperScrollTransition", true, false) != null, true)
+	_check_scroll_origin_center(menu, "模式选择页返回手卷默认向画面正中合拢")
 	_eq("模式选择页返回大厅", String(menu.get("_page_kind")), "")
 	_eq("返回大厅后主页可见", (menu.get("_home") as Control).visible, true)
 	await create_timer(1.40).timeout

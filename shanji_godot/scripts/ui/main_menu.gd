@@ -4226,37 +4226,29 @@ func _open_platform_from_modes() -> void:
 	_play_paper_scroll_transition(_open_platform_page, origin, press_rect)
 
 
-## 返回上一页时，卷轴合拢的位置与高亮落在当前页的 PageBack 按钮上。
-func _paper_scroll_back_geo(default_origin: Vector2) -> Array:
-	var origin := default_origin
-	var press_rect := Rect2()
-	if _page != null and is_instance_valid(_page):
-		var back := _page.find_child("PageBack", true, false) as Control
-		if back != null and back.is_visible_in_tree():
-			press_rect = back.get_global_rect()
-			press_rect.position -= get_global_rect().position
-			origin = press_rect.get_center()
-	return [origin, press_rect]
+## 返回 / 退出时，手卷默认向画面正中合拢，不再跟随各页的返回按钮。
+func _paper_scroll_back_geo() -> Array:
+	return [size * 0.5, Rect2()]
 
 
 func _leave_modes_to_home() -> void:
 	if _mode_transition_active:
 		return
-	var geo := _paper_scroll_back_geo(Vector2(210.0, 70.0))
+	var geo := _paper_scroll_back_geo()
 	_play_paper_scroll_transition(_close_page, geo[0], geo[1])
 
 
 func _leave_platform_to_modes() -> void:
 	if _mode_transition_active:
 		return
-	var geo := _paper_scroll_back_geo(Vector2(210.0, 70.0))
+	var geo := _paper_scroll_back_geo()
 	_play_paper_scroll_transition(_open_mode_select_page, geo[0], geo[1])
 
 
 func _leave_single_to_platform() -> void:
 	if _mode_transition_active:
 		return
-	var geo := _paper_scroll_back_geo(Vector2(210.0, 70.0))
+	var geo := _paper_scroll_back_geo()
 	_play_paper_scroll_transition(_open_platform_page, geo[0], geo[1])
 
 
@@ -6366,8 +6358,7 @@ func _on_lobby_closed() -> void:
 		_pending_lobby_back_scroll = false
 		var snap := _pending_lobby_back_snap
 		_pending_lobby_back_snap = null
-		_play_paper_scroll_transition(_open_platform_page, Vector2(92.0, 33.0),
-				Rect2(33.0, 14.0, 118.0, 38.0), snap, false)
+		_play_paper_scroll_transition(_open_platform_page, size * 0.5, Rect2(), snap, false)
 
 
 func _show_toast(msg: String) -> void:
