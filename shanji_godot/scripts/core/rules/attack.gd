@@ -194,6 +194,8 @@ func use_zhangba(pid: String, card_ids: Array, targets: Array[String] = []) -> D
 	## 蛇矛攻击范围 3，2V2 里对角那位队友本来就够得着。
 	if not e.foes_of(player.player_id).has(target.player_id):
 		return e._fail("%s 是队友，不能成为目标" % target.name)
+	if e._big_dan_blocks(player, target, "attack"):
+		return e._fail("%s 的【Big胆】让他无法成为你【肘】的目标" % target.name)
 	var dist = player.distance_to(target.player_id, e.seat_order, e.players)
 	var reach: int = e._effective_attack_range(player, target.player_id)
 	if dist > reach:

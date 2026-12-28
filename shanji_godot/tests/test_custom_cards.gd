@@ -16,6 +16,7 @@ func _init() -> void:
 	_test_qin_none()
 	_test_yoxi()
 	_test_qin()
+	_test_big_dan_engine_paths()
 	_test_jiuzu()
 	_test_lin_muyuan()
 	if _fails == 0:
@@ -290,3 +291,100 @@ func _test_lin_muyuan() -> void:
 	r = eng.play_card("p0", 910, [] as Array[String], "dizhi")
 	_check(bool(r.get("success", false)), "古一中：原有手牌当底盘（%s）" % r.get("message", ""))
 	_check(lin.hand_cards.size() == before + 1, "底盘摸 2：手牌净 +1（%d→%d）" % [before, lin.hand_cards.size()])
+
+
+func _borrow_qin_setup(blocked: bool = false) -> Object:
+	## 陈子谦(p0)、持青龙偃月刀的刘备(p1)、借刀的周瑜(p2)、凑座位的张飞(p3)。
+	## 默认座位排成 p0-p3-p1-p2：刘备离陈子谦 2 格，不吃【Big胆】，借来的刀能打到；
+	## blocked=true 时排成 p0-p1-p3-p2：刘备紧邻陈子谦，出肘会被【Big胆】拒绝。
+	## 陈子谦已有 1 个「秦」且无【闪】：借来的这一刀会走到伤害入口的【冰冰冰】。
+	var eng = _make(["陈子谦", "刘备", "周瑜", "张飞"])
+	for pid in ["p0", "p1", "p2", "p3"]:
+		var p = eng.players[pid]
+		p.hand_cards.clear()
+		p.equipment["weapon"] = {}
+		p.equipment["armor"] = {}
+		p.judge_area.clear()
+	eng.seat_order.clear()
+	for pid in (["p0", "p1", "p3", "p2"] if blocked else ["p0", "p3", "p1", "p2"]):
+		eng.seat_order.append(pid)
+	var chen = eng.players["p0"]
+	var holder = eng.players["p1"]
+	var borrower = eng.players["p2"]
+	chen.qin_marks = 1
+	chen.hp = chen.max_hp
+	holder.equipment["weapon"] = {"card_id": 700, "suit": 0, "number": 1,
+			"card_type": CARD.CardType.EQUIPMENT, "kind": 0, "name": "青龙偃月刀",
+			"attack_range": 3}
+	holder.hand_cards = [{"card_id": 701, "suit": 0, "number": 2,
+			"card_type": CARD.CardType.BASIC, "kind": CARD.BasicKind.ATTACK, "name": "肘"}]
+	borrower.hand_cards = [{"card_id": 702, "suit": 0, "number": 3,
+			"card_type": CARD.CardType.STRATAGEM,
+			"kind": CARD.StratagemKind.BORROW_SWORD, "name": "借刀杀人"}]
+	eng.current_player_id = "p2"
+	eng.turn_phase = ENGINE.TurnPhase.PLAY
+	eng.pending_action = {"type": "await_play", "player": "p2"}
+	return eng
+
+
+func _test_big_dan_engine_paths() -> void:
+	## 1）丈八蛇矛把两张牌当【肘】：射程内不能选陈子谦。
+	var eng = _make(["陈子谦", "刘备"])
+	var chen = eng.players["p0"]
+	var liu = eng.players["p1"]
+	chen.hand_cards.clear()
+	chen.equipment["armor"] = {}
+	liu.equipment["weapon"] = {"card_id": 800, "suit": 0, "number": 1, "card_type": 2,
+			"kind": 0, "name": "丈八蛇矛", "attack_range": 3}
+	liu.hand_cards = [{"card_id": 801, "suit": 1, "number": 2, "card_type": 0,
+			"kind": 1, "name": "闪"}, {"card_id": 802, "suit": 1, "number": 3, "card_type": 0,
+			"kind": 1, "name": "闪"}]
+	liu.attack_used = 0
+	eng.pending_action = {"type": "await_play", "player": "p1"}
+	eng.current_player_id = "p1"
+	var before_hp: int = int(chen.hp)
+	var r: Dictionary = eng.use_zhangba("p1", [801, 802] as Array[int], ["p0"] as Array[String])
+	_check(not bool(r.get("success", false)), "丈八蛇矛射程内不能肘陈子谦")
+	_check(str(r.get("message", "")).find("Big胆") != -1, "丈八蛇矛被拒时说明 Big胆")
+	_check(liu.hand_cards.size() == 2, "丈八蛇矛被拒后两张牌没有被消耗")
+	_check(int(liu.attack_used) == 0, "丈八蛇矛被拒后不占出肘次数")
+	_check(int(chen.hp) == before_hp, "丈八蛇矛被拒后陈子谦不掉血")
+	_check(str(eng.pending_action.get("type", "")) == "await_play", "丈八蛇矛被拒后仍停在出牌窗口")
+
+	## 2）借刀杀人：射程内的持刀者不能选陈子谦出肘，但可以交武器。
+	eng = _borrow_qin_setup(true)
+	var ok: bool = bool(eng.play_card("p2", 702, ["p1", "p0"] as Array[String]).get("success", false))
+	_check(ok, "借刀杀人正常进入持刀者响应")
+	_check(str(eng.pending_action.get("type", "")) == "await_borrow_sword", "借刀询问挂在持刀者身上")
+	r = eng.respond_borrow_sword("p1", 701)
+	_check(not bool(r.get("success", false)), "借刀出肘被陈子谦的 Big胆 拒绝")
+	_check(str(r.get("message", "")).find("Big胆") != -1, "借刀被拒时说明 Big胆")
+	_check(str(eng.pending_action.get("type", "")) == "await_borrow_sword", "被拒后还能改选交武器")
+	_check(eng.players["p1"].hand_cards.size() == 1, "被拒后持刀者的肘没有打出去")
+	r = eng.respond_borrow_sword("p1", -1)
+	_check(bool(r.get("success", false)), "借刀改选交武器成功")
+	_check(eng.players["p2"].hand_cards.size() == 1, "借刀者拿到武器")
+	_check(str(eng.pending_action.get("type", "")) == "await_play", "借刀交武器后回到借刀者出牌窗口")
+
+	## 3）借刀的那一刀若触发【冰冰冰】，三种选择都必须把出牌窗口还回来，
+	##    不能停在空 pending 上让真人/机器人无牌可出。
+	for choice in ["cancel", "none", "accept"]:
+		eng = _borrow_qin_setup()
+		chen = eng.players["p0"]
+		ok = bool(eng.play_card("p2", 702, ["p1", "p0"] as Array[String]).get("success", false))
+		_check(ok, "借刀冰冰冰[%s]：借刀打出" % choice)
+		r = eng.respond_borrow_sword("p1", 701)
+		_check(bool(r.get("success", false)), "借刀冰冰冰[%s]：持刀者出肘" % choice)
+		_check(str(eng.pending_action.get("type", "")) == "await_qin",
+				"借刀冰冰冰[%s]：借来的肘进入冰冰冰询问（实际 %s）" % [choice, eng.pending_action.get("type", "")])
+		before_hp = int(chen.hp)
+		r = eng.respond_qin("p0", choice)
+		_check(bool(r.get("success", false)), "借刀冰冰冰[%s]：响应成功（%s）" % [choice, r.get("message", "")])
+		_check(eng.phase == ENGINE.GamePhase.PLAYING, "借刀冰冰冰[%s]：对局仍在进行" % choice)
+		_check(str(eng.pending_action.get("type", "")) == "await_play",
+				"借刀冰冰冰[%s]：响应后回到出牌窗口（实际 %s）" % [choice, eng.pending_action.get("type", "")])
+		_check(str(eng.pending_action.get("player", "")) == "p2", "借刀冰冰冰[%s]：轮到借刀者继续出牌" % choice)
+		if choice == "cancel":
+			_check(int(chen.hp) == before_hp, "借刀冰冰冰[cancel]：抵消后陈子谦不掉血")
+		else:
+			_check(int(chen.hp) < before_hp, "借刀冰冰冰[%s]：按选择结算后陈子谦受了伤" % choice)

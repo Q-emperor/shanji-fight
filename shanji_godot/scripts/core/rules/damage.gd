@@ -478,28 +478,75 @@ func respond_qin(pid: String, choice: String) -> Dictionary:
 		e._play_stratagem(qin, virtual_pd, "archery", [] as Array[String])
 		return e._advance_attack(dodge_pa, "%s 弃秦反击" % qin.name)
 
+	var resume: Dictionary = pa.get("resume", {})
 	if choice == "none":
 		## 不弃秦：正常吃这一刀，也不发月考。
 		e.pending_action = {}
 		var src: PlayerState = e.players.get(str(pa.get("source", "")))
 		e._log("%s 选择不弃「秦」，正常承受这张【肘】" % qin.name)
+		var none_resume: Dictionary = resume.duplicate(true)
+		none_resume["qin_none"] = true
 		e._deal_damage(src, qin, int(pa.get("amount", 1)),
-				pa.get("card", {}), false, false, {"qin_none": true})
-		return e._ok("已承受伤害")
+				pa.get("card", {}), false, false, none_resume)
+		if e.phase != e.GamePhase.PLAYING or e._pending_type() == "await_peach":
+			return e._ok("已承受伤害")
+		## 伤害结算可能因濒死/阵亡恢复过链条；只有 pending 真的空了才由这里续上。
+		if not e.pending_action.is_empty():
+			return e._ok("已承受伤害")
+		return _resume_after_qin(resume, "%s 选择不弃「秦」，承受了这张【肘】" % qin.name)
 	qin.qin_marks -= 1
 	e.pending_action = {}
 	var source: PlayerState = e.players.get(str(pa.get("source", "")))
 	if choice == "cancel":
 		e._log("%s 弃 1 个「秦」，令这张【肘】失效（剩 %d 个）"
 				% [qin.name, qin.qin_marks])
-		return e._ok("【肘】已失效")
+		return _resume_after_qin(resume, "%s 的【肘】被【冰冰冰】抵消" % qin.name)
 	e._log("%s 弃 1 个「秦」，接受这张【肘】的伤害并视为使用【月考】" % qin.name)
+	var accept_resume: Dictionary = resume.duplicate(true)
+	accept_resume["qin_accept"] = true
 	e._deal_damage(source, qin, int(pa.get("amount", 1)),
-			pa.get("card", {}), false, false, {"qin_accept": true})
+			pa.get("card", {}), false, false, accept_resume)
 	if e.phase != e.GamePhase.PLAYING or not qin.is_alive:
+		return e._ok("已结算")
+	if not e.pending_action.is_empty():
 		return e._ok("已结算")
 	var virtual := {"card_id": -1, "suit": -1, "number": 0,
 			"card_type": CardData.CardType.STRATAGEM,
 			"kind": CardData.StratagemKind.ARCHERY, "name": "月考"}
 	e._play_stratagem(qin, virtual, "archery", [] as Array[String])
-	return e._ok("【月考】已生效")
+	## 月考可能有【烦死了】/逐人响应窗口；有 pending 时由那条链自己收尾，
+	## 不要在这里强行推进原来的攻击链把月考的询问覆盖掉。
+	if not e.pending_action.is_empty():
+		return e._ok("【月考】已生效")
+	return _resume_after_qin(resume, "【月考】已生效")
+
+
+func _resume_after_qin(resume: Dictionary, msg: String) -> Dictionary:
+	## 【冰冰冰】在伤害入口挂起时，原攻击链存在 resume 里；
+	## 选择完毕后必须接着推进（借刀杀人的那一刀就是从这里回到出牌窗口的）。
+	e.pending_action = {}
+	match str(resume.get("type", "")):
+		"attack_chain":
+			var chain: Dictionary = resume.get("pa", {})
+			if bool(resume.get("weapon", false)):
+				return e._weapon_continue(chain, str(resume.get("msg", msg)))
+			return e._advance_attack(chain, str(resume.get("msg", msg)))
+		"await_aoe":
+			e.pending_action = resume
+			e._aoe_advance(resume)
+			return e._ok(msg)
+		"await_duel":
+			var a: PlayerState = e.players.get(str(resume.get("current", "")))
+			var b: PlayerState = e.players.get(str(resume.get("other", "")))
+			if a != null and b != null and a.is_alive and b.is_alive:
+				e.pending_action = resume
+			else:
+				e._back_to_play()
+			return e._ok(msg)
+		"await_nullify":
+			e.pending_action = resume
+			e._prune_nullify_queue(resume)
+			return e._ok(msg)
+		_:
+			e._chain_finished()
+			return e._ok(msg)

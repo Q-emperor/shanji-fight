@@ -725,6 +725,8 @@ func respond_borrow_sword(pid: String, card_id: int = -1) -> Dictionary:
 		e.pending_action = {}
 		e._back_to_play()
 		return e._fail("响应异常")
+	if card_id >= 0 and e._big_dan_blocks(holder, victim, "attack"):
+		return e._fail("%s 的【Big胆】让他无法成为你【肘】的目标" % victim.name)
 
 	if card_id >= 0:
 		var card = e._find_hand_card(holder, card_id)

@@ -291,6 +291,11 @@ func _bot_respond_borrow_sword(bot_id: String) -> void:
 	if player == null or not player.is_alive:
 		engine.respond_borrow_sword(bot_id, -1)
 		return
+	var victim := engine.get_player(str(engine.pending_action.get("victim", "")))
+	if victim != null and engine._big_dan_blocks(player, victim, "attack"):
+		# 【陈子谦·Big胆】挡着，这一刀不能出，只能交出武器。
+		engine.respond_borrow_sword(bot_id, -1)
+		return
 	for card in player.hand_cards:
 		if engine._can_use_as_attack(player, card):
 			engine.respond_borrow_sword(bot_id, int(card.get("card_id", -1)))
@@ -701,6 +706,8 @@ func _bot_stratagem_play(bot_id: String, player: GameEngine.PlayerState) -> Dict
 			var p := engine.get_player(pid)
 			if p == null or not p.is_alive or engine._judge_area_has(p, "indulgence"):
 				continue
+			if engine._big_dan_blocks(player, p, "indulgence"):
+				continue
 			marks.append(pid)
 		if not marks.is_empty():
 			marks.sort_custom(_by_hand_desc)
@@ -718,10 +725,14 @@ func _bot_stratagem_play(bot_id: String, player: GameEngine.PlayerState) -> Dict
 	if target == null or not target.is_alive:
 		return {}
 
-	# 垫脚：目标有手牌才拼
+	# 垫脚：目标有手牌才拼；陈子谦的【Big胆】挡着就换一个能拼的敌人。
 	card = _find_tag(player, "duel")
-	if not card.is_empty() and not target.hand_cards.is_empty():
-		return {"card": card, "targets": [victim]}
+	if not card.is_empty():
+		if not target.hand_cards.is_empty() and not engine._big_dan_blocks(player, target, "duel"):
+			return {"card": card, "targets": [victim]}
+		var duel_victim := _big_dan_fallback_victim(bot_id, player, "duel")
+		if duel_victim != "" and not engine.get_player(duel_victim).hand_cards.is_empty():
+			return {"card": card, "targets": [duel_victim]}
 
 	# 借刀杀人：找一个射程够到受害者的持械者。
 	# 两个目标都得是敌人（引擎会驳回队友），别白扔一张锦囊。
@@ -736,8 +747,14 @@ func _bot_stratagem_play(bot_id: String, player: GameEngine.PlayerState) -> Dict
 			var weapon: Dictionary = p.equipment.get("weapon", {})
 			if weapon.is_empty():
 				continue
-			if p.distance_to(victim, engine.seat_order, engine.players) <= p.attack_range():
+			if p.distance_to(victim, engine.seat_order, engine.players) <= p.attack_range() \
+					and not engine._big_dan_blocks(p, target, "attack"):
 				return {"card": card, "targets": [pid, victim]}
+	# 原定受害者被【Big胆】挡住时，换一个能借刀成功的敌人组合。
+	if not card.is_empty():
+		var combo := _big_dan_borrow_combo(bot_id, player, others)
+		if not combo.is_empty():
+			return {"card": card, "targets": combo}
 
 	if target.hand_cards.is_empty() and target.equipment_cards().is_empty():
 		return {}
@@ -755,6 +772,55 @@ func _bot_stratagem_play(bot_id: String, player: GameEngine.PlayerState) -> Dict
 	return {}
 
 
+## 陈子谦【Big胆】让原定目标不合法时，换一个不吃这类牌的敌人。
+## 按血量从低到高挑（hard 再看手牌数），不消耗 RNG，保证 easy 以外的确定性。
+func _big_dan_fallback_victim(bot_id: String, player: GameEngine.PlayerState, tag: String) -> String:
+	var candidates: Array[String] = []
+	for pid in _bot_foes(bot_id):
+		if pid == bot_id or _bot_is_ally(bot_id, pid):
+			continue
+		var p := engine.get_player(str(pid))
+		if p == null or not p.is_alive or p == player:
+			continue
+		if engine._big_dan_blocks(player, p, tag):
+			continue
+		candidates.append(str(pid))
+	if candidates.is_empty():
+		return ""
+	candidates.sort_custom(_by_hp_then_hand if is_hard() else _by_hp_asc)
+	return str(candidates[0])
+
+
+## 借刀杀人的备选组合：先按血量挑一个合法受害者，再按座位顺序找持械者。
+func _big_dan_borrow_combo(bot_id: String, player: GameEngine.PlayerState,
+		others: Array[String]) -> Array[String]:
+	var victims: Array[String] = []
+	for pid in _bot_foes(bot_id):
+		if pid == bot_id or _bot_is_ally(bot_id, pid):
+			continue
+		var v := engine.get_player(str(pid))
+		if v == null or not v.is_alive or v == player:
+			continue
+		victims.append(str(pid))
+	victims.sort_custom(_by_hp_then_hand if is_hard() else _by_hp_asc)
+	for victim in victims:
+		var vt := engine.get_player(victim)
+		for pid in others:
+			if pid == victim or pid == player.player_id or _bot_is_ally(bot_id, pid):
+				continue
+			var p := engine.get_player(pid)
+			if p == null or not p.is_alive:
+				continue
+			if p.equipment.get("weapon", {}).is_empty():
+				continue
+			if p.distance_to(victim, engine.seat_order, engine.players) > p.attack_range():
+				continue
+			if engine._big_dan_blocks(p, vt, "attack"):
+				continue
+			return [pid, victim]
+	return [] as Array[String]
+
+
 ## 为一把【肘】挑选合法且合适的目标：点名一个人还是一串人，
 ## 由引擎的 _attack_max_targets 说了算（【方天画戟】握着最后一张手牌时才给到三名）。
 func _bot_attack_targets(bot_id: String, player: GameEngine.PlayerState,
@@ -766,6 +832,8 @@ func _bot_attack_targets(bot_id: String, player: GameEngine.PlayerState,
 	for pid in _bot_foes(bot_id):
 		var t := engine.get_player(pid)
 		if t == null:
+			continue
+		if engine._big_dan_blocks(player, t, "attack"):
 			continue
 		# 防具抵消（除非持青釭剑无视）
 		if engine._armor_blocks_attack(t, atk_card, ignore_armor, is_fire) != "":
@@ -898,6 +966,8 @@ func _zhangba_target(bot_id: String, player: GameEngine.PlayerState,
 	for pid in _bot_foes(bot_id):
 		var t := engine.get_player(pid)
 		if t == null:
+			continue
+		if engine._big_dan_blocks(player, t, "attack"):
 			continue
 		if t.has_armor("藤甲") or (both_black and t.has_armor("仁王盾")):
 			continue
@@ -1087,6 +1157,10 @@ func _suggest_response(pid: String, pa: Dictionary) -> Dictionary:
 				return _suggest_play(card, [], "用【%s】拆掉这张锦囊" % _card_name(card))
 			return {"text": "这张锦囊对你不痛不痒，无懈攥着别动", "card_id": -1, "targets": []}
 		"await_borrow_sword":
+			var victim := engine.get_player(str(pa.get("victim", "")))
+			if victim != null and engine._big_dan_blocks(player, victim, "attack"):
+				return {"text": "【Big胆】挡着，打不了 %s，只能交出武器" % victim.name,
+						"card_id": -1, "targets": []}
 			for card in player.hand_cards:
 				if engine._can_use_as_attack(player, card):
 					return _suggest_play(card, [], "打出【%s】留下武器" % _card_name(card))

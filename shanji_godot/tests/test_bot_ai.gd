@@ -82,6 +82,7 @@ func _init() -> void:
 	test_bot_zhangba()
 	test_bot_fanjian()
 	test_bot_protects_lord()
+	test_bot_big_dan()
 
 	print("==== bot soak: %d games, %d failures ====" % [GAMES, _fails.size()])
 	for f in _fails:
@@ -187,6 +188,106 @@ func _has_id(player: GameEngine.PlayerState, card_id: int) -> bool:
 		if int(card.get("card_id", -1)) == card_id:
 			return true
 	return false
+
+
+# ------------------------------------------------------------------ 陈子谦 Big胆
+
+## 【Big胆】挡着射程内陈子谦时，机器人不能拿【肘】/丈八蛇矛/【垫脚】/【音乐】选他，
+## 【借刀杀人】也不能明知打不了还逼持刀者出肘；但被借刀时可以乖乖交武器。
+func test_bot_big_dan() -> void:
+	## 3 人大乱斗：p0 陈子谦、p1 刘备（机器人当前回合）、p2 周瑜，三人互为敌人且距离都是 1。
+	var eng: GameEngine = ENGINE.new()
+	for i in 3:
+		eng.add_player("p%d" % i, "P%d" % i)
+	check(eng.start_game({"p0": "陈子谦", "p1": "刘备", "p2": "周瑜"}, true),
+			"Big胆人机：3 人大乱斗开局")
+	for pid in ["p0", "p1", "p2"]:
+		clear_hand(eng, pid)
+		eng.players[pid].equipment["weapon"] = {}
+		eng.players[pid].equipment["armor"] = {}
+		eng.players[pid].judge_area.clear()
+	var bot: BotAI = BOT.new(eng, "")
+	var p1 = eng.players["p1"]
+	var atk := mk_card(901, 0, 0, "肘", 0, 7)
+	var targets: Array[String] = bot._bot_attack_targets("p1", p1, atk)
+	check(not targets.has("p0"), "Big胆人机：普通【肘】不再选射程内的陈子谦")
+	check(targets.has("p2"), "Big胆人机：普通【肘】改选其他合法敌人")
+
+	p1.hand_cards = [mk_card(902, 0, 1, "闪", 1, 3), mk_card(903, 0, 1, "闪", 1, 4)]
+	p1.equipment["weapon"] = mk_card(904, 2, 0, "丈八蛇矛", 0, 5, 3)
+	var pair: Array[int] = [902, 903]
+	var zb_target: String = bot._zhangba_target("p1", p1, pair)
+	check(zb_target == "p2", "Big胆人机：丈八蛇矛改打其他合法敌人（实际 %s）" % zb_target)
+
+	## 垫脚/音乐：原来靠 _bot_pick_victim 挑人，现在遇到陈子谦必须换另一个敌人。
+	for item in [["垫脚", 0, 905], ["音乐", 10, 906]]:
+		clear_hand(eng, "p0")
+		clear_hand(eng, "p2")
+		give_card(eng, "p0", mk_card(920, 0, 1, "闪", 1, 2))
+		give_card(eng, "p2", mk_card(921, 0, 1, "闪", 1, 2))
+		p1.hand_cards = [mk_card(int(item[2]), 1, int(item[1]), str(item[0]), 0, 7)]
+		var pick: Dictionary = bot._bot_stratagem_play("p1", p1)
+		check(not pick.is_empty(), "Big胆人机：%s 仍能选择其他敌人" % item[0])
+		if not pick.is_empty():
+			var tg: Array = pick.get("targets", [])
+			check(tg.size() == 1 and str(tg[0]) == "p2",
+					"Big胆人机：%s 不选陈子谦，改选 p2（实际 %s）" % [item[0], str(tg)])
+
+	## 借刀杀人：只有 p1 持械、p1 打不到陈子谦，p2 手里只有借刀——应直接不借，不要空选。
+	p1.equipment["weapon"] = mk_card(907, 2, 0, "青龙偃月刀", 0, 5, 3)
+	clear_hand(eng, "p1")
+	give_card(eng, "p1", mk_card(908, 0, 0, "肘", 0, 6))
+	clear_hand(eng, "p2")
+	give_card(eng, "p2", mk_card(909, 1, 7, "借刀杀人", 0, 8))
+	var only_borrow: Dictionary = bot._bot_stratagem_play("p2", eng.players["p2"])
+	check(only_borrow.is_empty(), "Big胆人机：借刀只有被挡组合时不硬打")
+
+	clear_hand(eng, "p0")
+	eng.players["p0"].hp = 4
+	set_turn(eng, "p2")
+	check(bot.step_once(), "Big胆人机：不硬打借刀也能正常结束回合")
+	check(int(eng.players["p0"].hp) == 4, "Big胆人机：陈子谦没有无故掉血")
+	check(str(eng.pending_action.get("type", "")) != "await_borrow_sword", "Big胆人机：没有挂起非法借刀")
+
+	## 4 人局有别的合法组合：p1 持械射程 3，受害者从陈子谦换成别人。
+	var eng4: GameEngine = ENGINE.new()
+	for i in 4:
+		eng4.add_player("p%d" % i, "P%d" % i)
+	check(eng4.start_game({"p0": "陈子谦", "p1": "刘备", "p2": "周瑜", "p3": "张飞"}, true),
+			"Big胆人机：4 人大乱斗开局")
+	for pid in ["p0", "p1", "p2", "p3"]:
+		clear_hand(eng4, pid)
+		eng4.players[pid].equipment["weapon"] = {}
+		eng4.players[pid].equipment["armor"] = {}
+		eng4.players[pid].judge_area.clear()
+	## 座位排成 p0-p2-p3-p1：刘备离陈子谦 2 格（Big胆按陈子谦攻击范围 1 判，挡不住），
+	## 离 p3 只有 1 格；再把陈子谦设为残血首选，逼 AI 走“原定目标被挡→换人”的备选路径。
+	eng4.seat_order.clear()
+	for pid in ["p0", "p2", "p3", "p1"]:
+		eng4.seat_order.append(pid)
+	eng4.players["p0"].hp = 1
+	eng4.players["p3"].hp = 3
+	eng4.players["p1"].equipment["weapon"] = mk_card(930, 2, 0, "青龙偃月刀", 0, 5, 3)
+	eng4.players["p2"].hand_cards = [mk_card(931, 1, 7, "借刀杀人", 0, 8)]
+	var bot4: BotAI = BOT.new(eng4, "")
+	var pick4: Dictionary = bot4._bot_stratagem_play("p2", eng4.players["p2"])
+	var tg4: Array = pick4.get("targets", [])
+	check(tg4.size() == 2 and str(tg4[0]) == "p1" and str(tg4[1]) != "p0",
+			"Big胆人机：借刀换成其他可打目标（实际 %s）" % str(tg4))
+
+	## 被借刀且自己被 Big胆挡着：不出肘，交武器，不能继续尝试非法攻击。
+	clear_hand(eng, "p1")
+	give_card(eng, "p1", mk_card(908, 0, 0, "肘", 0, 6))
+	var weapon_before: Dictionary = p1.equipment["weapon"]
+	clear_hand(eng, "p2")
+	set_turn(eng, "p2")
+	eng.pending_action = {"type": "await_borrow_sword", "player": "p1", "victim": "p0",
+			"borrower": "p2", "weapon": weapon_before}
+	bot._bot_respond_borrow_sword("p1")
+	check(p1.hand_cards.size() == 1, "Big胆人机：被借刀时不出肘")
+	check(p1.equipment.get("weapon", {}).is_empty(), "Big胆人机：被借刀时交出武器")
+	check(eng.players["p2"].hand_cards.size() == 1, "Big胆人机：借刀者拿到武器")
+	check(str(eng.pending_action.get("type", "")) == "await_play", "Big胆人机：交武器后回到出牌窗口")
 
 
 # ------------------------------------------------------------------ 忠臣护主
