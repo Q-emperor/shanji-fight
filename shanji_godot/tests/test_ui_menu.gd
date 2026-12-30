@@ -793,10 +793,50 @@ func _check_settings(menu: Node) -> void:
 		return
 	var codex := hub.find_child("CardCodex", true, false)
 	_eq("设置里不再嵌牌意一览", codex, null)
+	var settings := root.get_node("Settings")
 	var tabs: Array = hub.get("_tabs")
-	_eq("设置只剩外观声音一个页签", tabs.size(), 1)
-	if tabs.size() == 1:
-		_eq("页签叫外观·声音", (tabs[0] as Button).text, "外观 · 声音")
+	_eq("设置分栏为四个页签", tabs.size(), 4)
+	var expected_tabs := ["外观与牌面", "对局", "声音", "数据与回放"]
+	for i in mini(tabs.size(), expected_tabs.size()):
+		_eq("设置第 %d 个页签是%s" % [i + 1, expected_tabs[i]],
+				String((tabs[i] as Button).get_meta("tab_title", "")), expected_tabs[i])
+	_eq("设置默认落在外观与牌面页", int(hub.call("current_tab")), 0)
+	var appearance_page := hub.find_child("SettingsPage_appearance", true, false) as Control
+	var gameplay_page := hub.find_child("SettingsPage_gameplay", true, false) as Control
+	var audio_page := hub.find_child("SettingsPage_audio", true, false) as Control
+	var data_page := hub.find_child("SettingsPage_data", true, false) as Control
+	_eq("外观页默认显示", appearance_page != null and appearance_page.visible, true)
+	_eq("对局页默认隐藏", gameplay_page != null and not gameplay_page.visible, true)
+	_eq("设置含一个实时预览桌面", hub.find_children("*", "TableSurface", true, false).size(), 1)
+	_eq("设置含三张实时预览样牌", hub.find_children("*", "CardView", true, false).size(), 3)
+	## 外观页：换桌面 / 换牌面仍然写入设置，测试后恢复原值。
+	var old_table: String = String(settings.get("table_skin"))
+	var old_card: String = String(settings.get("card_skin"))
+	var table_btn: Button = null
+	var card_btn: Button = null
+	for node in hub.find_children("*", "Button", true, false) as Array:
+		var b := node as Button
+		if b.name == "SettingsSkin_table_track":
+			table_btn = b
+		elif b.name == "SettingsSkin_card_celadon":
+			card_btn = b
+	_eq("外观页有桌面皮肤按钮", table_btn != null, true)
+	_eq("外观页有牌面皮肤按钮", card_btn != null, true)
+	if table_btn != null:
+		table_btn.pressed.emit()
+	_eq("点桌面皮肤写入设置", String(settings.get("table_skin")), "track")
+	if card_btn != null:
+		card_btn.pressed.emit()
+	_eq("点牌面皮肤写入设置", String(settings.get("card_skin")), "celadon")
+	settings.call("set_table_skin", old_table)
+	settings.call("set_card_skin", old_card)
+	## 切到「对局」页签：只显示对局页，新手提示与隐藏日志都在这里。
+	if tabs.size() == 4:
+		(tabs[1] as Button).pressed.emit()
+		await process_frame
+	_eq("点对局页签后切换到对局页", int(hub.call("current_tab")), 1)
+	_eq("对局页签显示对局页", gameplay_page != null and gameplay_page.visible, true)
+	_eq("切到对局页后外观页隐藏", appearance_page != null and not appearance_page.visible, true)
 	## 新增：新手提示、隐藏日志、回放保留局数
 	var novice_check: CheckBox = null
 	var hide_check: CheckBox = null
@@ -808,7 +848,6 @@ func _check_settings(menu: Node) -> void:
 			hide_check = cb
 	_eq("设置有新手提示开关", novice_check != null, true)
 	_eq("设置有隐藏日志开关", hide_check != null, true)
-	var settings := root.get_node("Settings")
 	var old_novice: bool = bool(settings.get("novice_mode"))
 	var old_hide: bool = bool(settings.get("hide_log"))
 	var old_keep: int = int(settings.get("replay_keep"))
@@ -818,6 +857,12 @@ func _check_settings(menu: Node) -> void:
 	if hide_check != null:
 		hide_check.button_pressed = not old_hide
 	_eq("隐藏日志开关写入设置", bool(settings.get("hide_log")), not old_hide)
+	## 切到「数据与回放」页签：回放保留按钮在这里。
+	if tabs.size() == 4:
+		(tabs[3] as Button).pressed.emit()
+		await process_frame
+	_eq("点数据页签后切换到数据与回放页", int(hub.call("current_tab")), 3)
+	_eq("数据页签显示回放设置", data_page != null and data_page.visible, true)
 	var keep3: Button = null
 	for node in hub.find_children("*", "Button", true, false) as Array:
 		if (node as Button).text == "3 局":
@@ -830,6 +875,12 @@ func _check_settings(menu: Node) -> void:
 	settings.call("set_novice_mode", old_novice)
 	settings.call("set_hide_log", old_hide)
 	settings.call("set_replay_keep", old_keep)
+	## 切到「声音」页签：声音页显示。
+	if tabs.size() == 4:
+		(tabs[2] as Button).pressed.emit()
+		await process_frame
+	_eq("点声音页签后切换到声音页", int(hub.call("current_tab")), 2)
+	_eq("声音页签显示声音页", audio_page != null and audio_page.visible, true)
 	hub.call("close")
 	await process_frame
 

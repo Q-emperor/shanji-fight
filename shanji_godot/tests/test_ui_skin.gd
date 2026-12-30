@@ -632,11 +632,11 @@ func _check_table(settings: Node, music: Node) -> void:
 	_true("桌面上有设置按钮", _has_button(buttons, "设置"))
 	_click(buttons, "设置")
 	await process_frame
-	_eq("点设置铺出一层面板", _nodes_of_class(table, "SettingsPanel").size(), 1)
+	_eq("点设置铺出设置壳子", _nodes_of_class(table, "SettingsHub").size(), 1)
 
 	_click(_buttons(table), "设置")
 	await process_frame
-	_eq("面板开着时再点不该铺第二层", _nodes_of_class(table, "SettingsPanel").size(), 1)
+	_eq("面板开着时再点不该铺第二层", _nodes_of_class(table, "SettingsHub").size(), 1)
 
 	settings.call("set_card_skin", "celadon")
 	await process_frame
