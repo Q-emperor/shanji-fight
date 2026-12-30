@@ -485,13 +485,13 @@ func _check_codex_pages(menu: Node) -> void:
 			if first_row != null:
 				var rows: Dictionary = menu.get("_codex_card_rows")
 				var selected_name := String(first_row.get_meta("card", ""))
-				_eq("默认选中第一张牌", String(menu.get("_codex_card_preview").get("card").get("name", "")) == selected_name, true)
+				_eq("默认选中第一张牌", CardData.display_name(menu.get("_codex_card_preview").get("card")) == selected_name, true)
 				for row_key in rows.keys():
 					if String(row_key) != selected_name:
 						(rows[row_key] as Button).pressed.emit()
 						await process_frame
 						_eq("点牌义列表行切换右侧预览",
-								String(menu.get("_codex_card_preview").get("card").get("name", "")) == String(row_key), true)
+								CardData.display_name(menu.get("_codex_card_preview").get("card")) == String(row_key), true)
 						_eq("点牌义列表行切换标题",
 								String(menu.get("_codex_card_title_lbl").text) == CardData.titled(String(row_key)), true)
 						_eq("右侧规则说明非空", String(menu.get("_codex_card_desc_lbl").text) != "", true)

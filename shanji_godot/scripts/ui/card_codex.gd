@@ -205,7 +205,7 @@ func _group_by_type() -> Dictionary:
 	var seen := {}
 	var groups := {}
 	for card in CardData.create_deck():
-		var card_name := String(card.get("name", ""))
+		var card_name := CardData.display_name(card)
 		var group := String(CardData.TYPE_CN.get(int(card.get("card_type", -1)), "其他"))
 		if seen.has(card_name):
 			seen[card_name]["count"] = int(seen[card_name]["count"]) + 1

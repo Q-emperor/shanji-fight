@@ -5674,7 +5674,7 @@ func _codex_card_entries_for(group: String) -> Array:
 		var ctype := String(CardData.TYPE_CN.get(int(card.get("card_type", -1)), ""))
 		if ctype != group:
 			continue
-		var card_name := String(card.get("name", ""))
+		var card_name := CardData.display_name(card)
 		if seen.has(card_name):
 			seen[card_name]["count"] = int(seen[card_name]["count"]) + 1
 			continue

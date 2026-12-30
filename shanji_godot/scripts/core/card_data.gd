@@ -5,6 +5,8 @@ class_name CardData
 ## create_deck() 返回固定顺序的牌堆，洗牌由引擎自行负责。
 ##
 ## 字典字段：card_id / suit / number / card_type / kind / name / attack_range。
+## 学科【肘】（文肘 / 理肘 / 体肘）的 name 仍是「肘」，额外带 variant = "文"/"理"/"体"，
+## 这样无特殊学科技能时它们和普通【肘】走完全相同的规则与 AI 分支。
 ## kind 的取值依赖 card_type 对应的枚举（BasicKind / StratagemKind / EquipKind），
 ## 三者可能存在相同的整数，判断牌义时必须先看 card_type 再看 kind。
 ## number 用 2~13 表示 2~K，1 表示 A（牌堆里只有【直升机】的黑桃 A 会用到）。
@@ -55,6 +57,7 @@ enum EquipKind {
 }
 
 const DECK_SIZE := 116
+const ELBOW_VARIANTS := ["文", "理", "体"]
 
 const SUIT_CN := ["黑桃", "红桃", "梅花", "方块"] ## 下标与 Suit 枚举一致
 const TYPE_CN := {CardType.BASIC: "基本牌", CardType.STRATAGEM: "锦囊牌",
@@ -91,7 +94,8 @@ static func create_deck() -> Array[Dictionary]:
 	return deck
 
 
-## 26 张【肘】，与 game.py 的 attack_numbers / attack_suits 完全一致。
+## 26 张【肘】：普通 11 张 + 文肘 5 张 + 理肘 5 张 + 体肘 5 张。
+## 花色与点数仍与 game.py 的 attack_numbers / attack_suits 完全一致。
 static func _append_attacks(deck: Array[Dictionary]) -> void:
 	var attack_numbers: Array[int] = [
 		8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7, 8, 9, 10,
@@ -106,7 +110,14 @@ static func _append_attacks(deck: Array[Dictionary]) -> void:
 	_repeat_suit(Suit.CLUBS, 3, attack_suits)
 
 	for i in attack_numbers.size():
-		_add_card(deck, attack_suits[i], attack_numbers[i], CardType.BASIC, BasicKind.ATTACK, "肘", 0)
+		var variant := ""
+		if i >= 11 and i < 16:
+			variant = "文"
+		elif i >= 16 and i < 21:
+			variant = "理"
+		elif i >= 21:
+			variant = "体"
+		_add_card(deck, attack_suits[i], attack_numbers[i], CardType.BASIC, BasicKind.ATTACK, "肘", 0, variant)
 
 
 ## 22 张【闪】：红桃 2-12 共 11 张，方块 K、2-11 共 11 张。
@@ -252,8 +263,9 @@ static func _add_card(
 		card_type: int,
 		kind: int,
 		card_name: String,
-		attack_range: int) -> void:
-	deck.append({
+		attack_range: int,
+		variant: String = "") -> void:
+	var card := {
 		"card_id": deck.size(),
 		"suit": suit,
 		"number": number,
@@ -261,13 +273,19 @@ static func _add_card(
 		"kind": kind,
 		"name": card_name,
 		"attack_range": attack_range,
-	})
+	}
+	if variant != "":
+		card["variant"] = variant
+	deck.append(card)
 
 
 ## 牌名 -> 规则说明。悬停提示、右键查牌和「牌义」图鉴都读这张表。
 ## 移植自 Python 版 game.py 的 CARD_DESC / EQUIP_DESC。
 const CARD_DESC := {
 	"肘": "出牌阶段，对攻击范围内的一名角色使用。目标需打出【闪】，否则受到 1 点伤害。",
+	"文肘": "出牌阶段，对攻击范围内的一名角色使用。目标需打出【闪】，否则受到 1 点伤害。无对应学科技能时与普通【肘】完全相同。",
+	"理肘": "出牌阶段，对攻击范围内的一名角色使用。目标需打出【闪】，否则受到 1 点伤害。无对应学科技能时与普通【肘】完全相同。",
+	"体肘": "出牌阶段，对攻击范围内的一名角色使用。目标需打出【闪】，否则受到 1 点伤害。无对应学科技能时与普通【肘】完全相同。",
 	"闪": "当你成为【肘】的目标时打出，抵消此【肘】。",
 	"大台北": "出牌阶段或有人濒死时使用，回复 1 点体力。",
 	"哟西": "出牌阶段，对自己使用，回复 2 点体力（不超过体力上限）。",
@@ -310,6 +328,9 @@ const CARD_DESC := {
 ## 所以悬停说明、右键查牌、图鉴都要把原名带上。
 const CARD_ORIGIN := {
 	"肘": "杀",
+	"文肘": "杀",
+	"理肘": "杀",
+	"体肘": "杀",
 	"大台北": "桃",
 	"底盘": "无中生有",
 	"融侨楼废墟": "顺手牵羊",
@@ -334,6 +355,22 @@ static func titled(card_name: String) -> String:
 	return "%s（原【%s】）" % [card_name, origin] if origin != "" else card_name
 
 
+## 带学科小字的展示名：普通牌返回 name，学科【肘】返回「文肘」/「理肘」/「体肘」。
+static func display_name(card: Dictionary) -> String:
+	var card_name := String(card.get("name", ""))
+	var variant := String(card.get("variant", ""))
+	if card_name == "肘" and variant != "":
+		return variant + card_name
+	return card_name
+
+
+## 取牌上的学科小字；普通牌返回空串。
+static func variant_of(card: Dictionary) -> String:
+	if String(card.get("name", "")) != "肘":
+		return ""
+	return String(card.get("variant", ""))
+
+
 ## 这张牌的规则说明，查不到返回占位文案。
 static func desc_of(card_name: String) -> String:
 	return String(CARD_DESC.get(card_name, "无额外说明"))
@@ -343,7 +380,7 @@ static func desc_of(card_name: String) -> String:
 static func describe(card: Dictionary) -> String:
 	if card.is_empty():
 		return ""
-	var card_name := String(card.get("name", ""))
+	var card_name := display_name(card)
 	var meta := "%s%s · %s" % [suit_name(int(card.get("suit", 0))),
 			rank_label(int(card.get("number", 1))),
 			String(TYPE_CN.get(int(card.get("card_type", -1)), "牌"))]
@@ -351,4 +388,3 @@ static func describe(card: Dictionary) -> String:
 	if range > 0:
 		meta += " · 攻击范围 %d" % range
 	return "%s\n%s\n%s" % [titled(card_name), meta, desc_of(card_name)]
-

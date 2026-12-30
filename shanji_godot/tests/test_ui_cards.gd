@@ -87,6 +87,17 @@ func _check_describe() -> void:
 	if CardData.describe({}) != "":
 		_fails.append("空牌的说明应当是空串")
 
+	## 学科肘：大牌面仍是「肘」，悬停 / 图鉴文案要带上「文肘」等展示名和原名。
+	for v in CardData.ELBOW_VARIANTS:
+		var subject := _mk_card(803, 2, 8, "肘", CardData.CardType.BASIC, CardData.BasicKind.ATTACK)
+		subject["variant"] = v
+		var stext := CardData.describe(subject)
+		for want in [v + "肘（原【杀】）", "与普通【肘】完全相同"]:
+			if not stext.contains(want):
+				_fails.append("【%s肘】说明缺「%s」：%s" % [v, want, stext])
+		if CardData.display_name(subject) != v + "肘":
+			_fails.append("【%s肘】展示名错误：%s" % [v, CardData.display_name(subject)])
+
 
 ## 手牌悬停：CardView 自带 tooltip，另有一条铺在手牌区上方的即时说明。
 func _check_hand_hover(table: Control) -> void:
@@ -325,7 +336,7 @@ func _check_codex(table: Control) -> void:
 		_fails.append("牌义面板数量不对：%d" % panels.size())
 		return
 	var body := _all_text(panels[0] as Node)
-	for want in ["直升机", "闪电", "音游", "乐不思蜀", "大台北", "桃"]:
+	for want in ["直升机", "闪电", "音游", "乐不思蜀", "大台北", "桃", "文肘", "理肘", "体肘"]:
 		if not body.contains(want):
 			_fails.append("牌义一览缺「%s」" % want)
 

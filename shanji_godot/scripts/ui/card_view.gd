@@ -225,6 +225,7 @@ func _draw() -> void:
 	var suit := int(card.get("suit", 0))
 	var number := int(card.get("number", 1))
 	var name := String(card.get("name", ""))
+	var variant := CardData.variant_of(card)
 	var is_red := suit == CardData.Suit.HEARTS or suit == CardData.Suit.DIAMONDS
 	var ink := _ink(is_red)
 	var symbol := String(GameTheme.SUIT_SYMBOL.get(suit, "?"))
@@ -261,7 +262,7 @@ func _draw() -> void:
 		draw_string(_font(17), chip.position + Vector2(6, 18), chip_text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.12, 0.08, 0.02))
 
-	_draw_card_name(name, accent_col)
+	_draw_card_name(name, accent_col, variant)
 
 	# 右下角花色
 	draw_string(_font(16), Vector2(W - 22, H - 8), symbol,
@@ -312,19 +313,27 @@ func _ink(is_red: bool) -> Color:
 ## 牌名占牌面中间那一块。字号先按牌高估，再拿实测宽度往牌框里收：
 ## 汉字不是等宽的，旧写法给两个字固定 44 号，算出来 88px 比 78 宽的牌还宽，
 ## 「音乐」「垫脚」就是这么把左右边框压没的。
-func _draw_card_name(name: String, accent: Color) -> void:
+func _draw_card_name(name: String, accent: Color, variant: String = "") -> void:
 	var n := name.length()
 	if n == 0:
 		return
 
 	if n <= 2:
-		var size := int(H * 0.40)
+		## 学科【肘】把大字稍缩小上移，在正下方留给「文 / 理 / 体」小字；
+		## 小字水平居中，避开右下角花色与左下角神模式签。
+		var size := int(H * (0.35 if variant != "" else 0.40))
 		var tw := _text_w(name, size)
 		if tw > W - 14.0:
 			size = maxi(12, int(float(size) * (W - 14.0) / tw))
 			tw = _text_w(name, size)
-		draw_string(_font(size), Vector2((W - tw) / 2.0, H * 0.62 + size * 0.30), name,
+		var baseline := H * (0.55 if variant != "" else 0.62) + size * 0.30
+		draw_string(_font(size), Vector2((W - tw) / 2.0, baseline), name,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, size, accent)
+		if variant != "":
+			var v_size := 18
+			var vw := _text_w(variant, v_size)
+			draw_string(_font(v_size), Vector2((W - vw) / 2.0, H - 9.0), variant,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, v_size, accent)
 		return
 
 	# 长牌名竖排：一格一个字，字号受牌宽和可用高度两头夹

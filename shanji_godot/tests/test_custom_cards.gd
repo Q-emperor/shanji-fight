@@ -9,6 +9,7 @@ var _fails := 0
 
 func _init() -> void:
 	_test_deck_has_cards()
+	_test_subject_elbows()
 	_test_delay()
 	_test_void()
 	_test_dice()
@@ -62,6 +63,59 @@ func _test_deck_has_cards() -> void:
 	_check(names.count("骰子") == 0, "牌堆里不再有【骰子】")
 	_check(names.count("哟西") == 1, "牌堆里有 1 张【哟西】")
 	_check(deck.size() == 116, "牌堆总数 116（实际 %d）" % deck.size())
+	var attacks: Array = []
+	var variants := {"": 0, "文": 0, "理": 0, "体": 0}
+	for c in deck:
+		if int(c.get("card_type", -1)) == CARD.CardType.BASIC and int(c.get("kind", -1)) == CARD.BasicKind.ATTACK:
+			attacks.append(c)
+			var variant := CARD.variant_of(c)
+			if variants.has(variant):
+				variants[variant] = int(variants[variant]) + 1
+	_check(attacks.size() == 26, "肘总数仍为 26（实际 %d）" % attacks.size())
+	_check(int(variants[""]) == 11, "普通肘 11 张（实际 %d）" % int(variants[""]))
+	for v in CARD.ELBOW_VARIANTS:
+		_check(int(variants.get(v, -1)) == 5, "%s肘 5 张（实际 %d）" % [v, int(variants.get(v, -1))])
+	## 新学科肘只往原 26 张肘上贴学科，花色点数序列不能变。
+	var origin_pairs := [[0, 8], [0, 9], [0, 10], [0, 11], [0, 12], [0, 13], [0, 2],
+			[2, 3], [2, 4], [2, 5], [2, 6], [2, 7], [2, 8], [2, 9],
+			[1, 10], [1, 2], [1, 3], [3, 4], [3, 5], [3, 6],
+			[0, 7], [0, 8], [0, 9], [2, 10], [2, 11], [2, 12]]
+	var got_pairs: Array = []
+	for c in attacks:
+		got_pairs.append([int(c.get("suit", -1)), int(c.get("number", -1))])
+	var pairs_ok := got_pairs.size() == origin_pairs.size()
+	for j in mini(got_pairs.size(), origin_pairs.size()):
+		if int(got_pairs[j][0]) != int(origin_pairs[j][0]) or int(got_pairs[j][1]) != int(origin_pairs[j][1]):
+			pairs_ok = false
+			break
+	_check(pairs_ok, "26 张肘的花色点数与旧牌堆一致")
+
+
+func _test_subject_elbows() -> void:
+	## 无特殊学科技能时，文肘 / 理肘 / 体肘与普通肘完全等价：规则按 tag 走，
+	## 出牌 → 响应闪 → 回到出牌窗口的链路对三种学科都成立。
+	for v in CARD.ELBOW_VARIANTS:
+		var card := {"card_id": 900, "suit": CARD.Suit.HEARTS, "number": 2,
+				"card_type": CARD.CardType.BASIC, "kind": CARD.BasicKind.ATTACK,
+				"name": "肘", "attack_range": 0, "variant": v}
+		_check(ENGINE.card_tag(card) == "attack", "%s肘按普通【肘】规则结算" % v)
+		_check(CARD.display_name(card) == v + "肘", "%s肘展示名为%s肘" % [v, v])
+		var eng = _make(["刘备", "关羽"])
+		var liu = eng.players["p0"]
+		var guan = eng.players["p1"]
+		liu.hand_cards = [card]
+		guan.hand_cards = [{"card_id": 901, "suit": CARD.Suit.HEARTS, "number": 3,
+				"card_type": CARD.CardType.BASIC, "kind": CARD.BasicKind.DODGE, "name": "闪"}]
+		eng.pending_action = {"type": "await_play", "player": "p0"}
+		var r: Dictionary = eng.play_card("p0", 900, ["p1"] as Array[String])
+		_check(bool(r.get("success", false)), "%s肘可正常使用（%s）" % [v, r.get("message", "")])
+		_check(str(eng.pending_action.get("type", "")) == "await_dodge", "%s肘进入【闪】响应" % v)
+		var hp_before: int = int(guan.hp)
+		r = eng.respond_dodge("p1", 901)
+		_check(bool(r.get("success", false)), "%s肘被【闪】抵消（%s）" % [v, r.get("message", "")])
+		_check(int(guan.hp) == hp_before, "%s肘被闪后不受伤" % v)
+		_check(str(eng.pending_action.get("type", "")) == "await_play", "%s肘响应后回到出牌窗口" % v)
+		_check(liu.hand_cards.is_empty(), "%s肘已离开手牌" % v)
 
 
 func _test_delay() -> void:
