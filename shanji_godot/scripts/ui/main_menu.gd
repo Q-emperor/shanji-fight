@@ -7,6 +7,7 @@ extends Control
 
 const GAME_TABLE_SCENE := "res://scenes/ui/game_table.tscn"
 const ONLINE_LOBBY_SCENE := "res://scenes/ui/online_lobby.tscn"
+const HOME_BUTTON := preload("res://scripts/ui/home_button.gd")
 
 const MENU_BG_NODE := "MenuBg"
 const MENU_VIDEO := preload("res://assets/campus_clouds.ogv")
@@ -1062,6 +1063,17 @@ func _make_page(kind: String, title: String, en: String, back_label: String,
 		en_lbl.add_theme_constant_override("outline_size", 4)
 	en_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(en_lbl)
+	var header_spacer := Control.new()
+	header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(header_spacer)
+	var home_btn: Button = HOME_BUTTON.new()
+	home_btn.name = "PageHome"
+	home_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	home_btn.pressed.connect(func():
+		Sfx.play("keypress")
+		_return_to_hall())
+	header.add_child(home_btn)
 
 	var line := ColorRect.new()
 	line.color = LINE
@@ -1240,6 +1252,14 @@ func _on_page_back() -> void:
 		_page_back.call()
 
 
+## 各层页头右上角的房子按钮：无论在哪一层页面，都直接回主大厅。
+func _return_to_hall() -> void:
+	if _mode_transition_active or _page_kind == "":
+		return
+	_grand_mode = "paper"
+	_close_page()
+
+
 # ---------------------------------------------------------------------------
 # 页面：大模式 → 单机/联机 → 单机小模式
 # ---------------------------------------------------------------------------
@@ -1313,6 +1333,7 @@ func _open_roguelike_lobby_page() -> void:
 	lobby.open_upgrade.connect(_open_roguelike_upgrade_page)
 	lobby.open_breakthrough.connect(_open_roguelike_break_page)
 	lobby.return_requested.connect(_leave_roguelike_to_modes)
+	lobby.home_requested.connect(_return_to_hall)
 	_page.add_child(lobby)
 	if lobby.has_method("play_intro"):
 		lobby.call("play_intro")
@@ -6338,6 +6359,8 @@ func _on_open_online() -> void:
 	_pending_lobby_back_snap = null
 	_lobby = scene.instantiate()
 	_lobby.tree_exited.connect(_on_lobby_closed)
+	if _lobby.has_signal("home_requested"):
+		_lobby.connect("home_requested", _on_online_lobby_home)
 	get_tree().root.add_child.call_deferred(_lobby)
 	hide()
 
@@ -6359,6 +6382,18 @@ func _on_lobby_closed() -> void:
 		var snap := _pending_lobby_back_snap
 		_pending_lobby_back_snap = null
 		_play_paper_scroll_transition(_open_platform_page, size * 0.5, Rect2(), snap, false)
+
+
+## 联机大厅页头右上角的主页按钮：断开联机并回主大厅，不保留大厅快照。
+func _on_online_lobby_home() -> void:
+	if _lobby == null or not is_instance_valid(_lobby):
+		return
+	_pending_lobby_back_scroll = false
+	_pending_lobby_back_snap = null
+	_grand_mode = "paper"
+	_close_page()
+	if is_instance_valid(_lobby):
+		_lobby.queue_free()
 
 
 func _show_toast(msg: String) -> void:

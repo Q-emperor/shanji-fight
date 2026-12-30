@@ -9,9 +9,11 @@ signal open_skills
 signal open_upgrade
 signal open_breakthrough
 signal return_requested
+signal home_requested
 
 const D := preload("res://scripts/roguelike/roguelike_data.gd")
 const STORE := preload("res://scripts/roguelike/roguelike_store.gd")
+const HOME_BUTTON := preload("res://scripts/ui/home_button.gd")
 
 const LEFT_FRAC := 0.30901699437494745
 const MENU_HOVER_SCALE := 1.12
@@ -251,12 +253,25 @@ func _build_return_button() -> void:
 	var btn := _ghost_button("‹ 返回选择模式", func(): return_requested.emit())
 	btn.name = "RogueLobbyReturnPaper"
 	btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	btn.offset_left = -232.0
+	btn.offset_left = -282.0
 	btn.offset_top = 24.0
-	btn.offset_right = -36.0
+	btn.offset_right = -86.0
 	btn.offset_bottom = 62.0
 	btn.add_theme_font_size_override("font_size", 14)
 	add_child(btn)
+
+	## 页头右上角的主页按钮：回主大厅（选择模式之外的上一级）。
+	var home: Button = HOME_BUTTON.new()
+	home.name = "RogueLobbyHome"
+	home.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	home.offset_left = -76.0
+	home.offset_top = 23.0
+	home.offset_right = -36.0
+	home.offset_bottom = 63.0
+	home.pressed.connect(func():
+		Sfx.play("keypress")
+		home_requested.emit())
+	add_child(home)
 
 
 func play_intro() -> void:

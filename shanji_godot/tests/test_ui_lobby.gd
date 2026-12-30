@@ -68,6 +68,7 @@ func _init() -> void:
 	_check_kick_rows(lobby, net)
 	_check_prompt_limit(lobby, net)
 	_check_mode_gate(lobby, net)
+	_check_home_button(lobby)
 
 	print("==== ui lobby: %d failures ====" % _fails.size())
 	for f in _fails:
@@ -76,6 +77,20 @@ func _init() -> void:
 
 
 ## 进房报文带着三张牌面：认不出的名字不能摆成一张空牌。
+## 联机大厅页头右上角的返回大厅按钮：只负责断开联机并发信号，由主菜单接住回主页。
+func _check_home_button(lobby: Node) -> void:
+	var home := lobby.find_child("OnlineHome", true, false) as Button
+	_eq("联机大厅有返回大厅按钮", home != null, true)
+	_eq("联机大厅返回大厅按钮有提示", home != null and home.tooltip_text == "返回大厅", true)
+	_eq("联机大厅返回大厅按钮是圆角方形", home != null and home.size.x >= 34.0
+			and absf(home.size.x - home.size.y) < 1.0, true)
+	var hits := [0]
+	lobby.connect("home_requested", func(): hits[0] += 1)
+	if home != null:
+		home.pressed.emit()
+	_eq("联机大厅返回大厅按钮发出 home_requested", hits[0], 1)
+
+
 func _check_room_entry(lobby: Node) -> void:
 	lobby.call("_on_net_message", {
 		"type": "room_created",

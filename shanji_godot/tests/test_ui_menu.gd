@@ -56,6 +56,7 @@ func _init() -> void:
 	await _check_identity_floor(menu)
 	await _check_draft_then_start(menu)
 	await _check_random_start(menu)
+	await _check_home_buttons(menu)
 
 	print("==== ui menu: %d failures ====" % _fails.size())
 	for f in _fails:
@@ -1430,6 +1431,101 @@ func _upgrade_detail_assertions(menu: Node, page_before: Control) -> void:
 	upgrade_page = menu.get("_page") as Control
 	_eq("详情内切换页签不重建整页", upgrade_page == page_identity
 			and upgrade_page.find_child("PageBack", true, false) == back_identity, true)
+
+
+## 各层页头右上角的主页按钮：无论在哪一层，点一下都直接回大厅。
+func _check_home_buttons(menu: Node) -> void:
+	if String(menu.get("_page_kind")) != "":
+		menu.call("_return_to_hall")
+	await process_frame
+	_eq("主页按钮自检前已在大厅", String(menu.get("_page_kind")), "")
+	_eq("主页按钮自检前大厅可见", (menu.get("_home") as Control).visible, true)
+
+	# 模式选择页
+	menu.call("_open_mode_select_page")
+	await process_frame
+	await process_frame
+	var home := menu.find_child("PageHome", true, false) as Button
+	_eq("选择模式页右上角有返回大厅按钮", home != null, true)
+	_eq("返回大厅按钮提示为返回大厅", home != null and home.tooltip_text == "返回大厅", true)
+	_eq("返回大厅按钮是约 40 的方形", home != null and home.size.x >= 36.0
+			and absf(home.size.x - home.size.y) < 1.0, true)
+	var back_btn := menu.find_child("PageBack", true, false) as Button
+	_eq("返回大厅按钮挂在同一页头横排容器中", home != null and back_btn != null
+			and home.get_parent() == back_btn.get_parent(), true)
+	if home != null:
+		home.pressed.emit()
+	await process_frame
+	_eq("选择模式页点主页按钮直接回大厅", String(menu.get("_page_kind")), "")
+	_eq("选择模式页回大厅后大厅可见", (menu.get("_home") as Control).visible, true)
+
+	# 单机/联机选择页与单机备战页
+	for page_call in ["_open_platform_page", "_open_single_page"]:
+		menu.call(page_call)
+		await process_frame
+		home = menu.find_child("PageHome", true, false) as Button
+		_eq("%s 页右上角有返回大厅按钮" % page_call, home != null, true)
+		if home != null:
+			home.pressed.emit()
+		await process_frame
+		_eq("%s 页点主页按钮直接回大厅" % page_call,
+				String(menu.get("_page_kind")) == "" and (menu.get("_home") as Control).visible, true)
+
+	# 残卷大厅与残卷子页
+	menu.call("_open_roguelike_lobby_page")
+	await process_frame
+	var rl_home := menu.find_child("RogueLobbyHome", true, false) as Button
+	_eq("残卷大厅右上角有返回大厅按钮", rl_home != null and rl_home.tooltip_text == "返回大厅", true)
+	var stash_entry := menu.find_child("RogueMenu_stash", true, false) as Button
+	if stash_entry != null:
+		stash_entry.pressed.emit()
+	await process_frame
+	_eq("进入残卷仓库子页", String(menu.get("_page_kind")), "rl_stash")
+	home = menu.find_child("PageHome", true, false) as Button
+	_eq("残卷仓库子页右上角有返回大厅按钮", home != null, true)
+	if home != null:
+		home.pressed.emit()
+	await process_frame
+	_eq("残卷子页点主页按钮直接回大厅", String(menu.get("_page_kind")) == ""
+			and String(menu.get("_grand_mode")) == "paper"
+			and (menu.get("_home") as Control).visible, true)
+
+	menu.call("_open_roguelike_lobby_page")
+	await process_frame
+	rl_home = menu.find_child("RogueLobbyHome", true, false) as Button
+	if rl_home != null:
+		rl_home.pressed.emit()
+	await process_frame
+	_eq("残卷大厅点主页按钮直接回大厅", String(menu.get("_page_kind")) == ""
+			and String(menu.get("_grand_mode")) == "paper"
+			and (menu.get("_home") as Control).visible, true)
+
+	# 联机大厅是独立场景：从单机/联机选择页点联机大卡，等翻牌落定后点联机大厅的主页按钮。
+	menu.call("_open_platform_page")
+	await process_frame
+	menu.call("_on_open_online")
+	await create_timer(1.1).timeout
+	await process_frame
+	await process_frame
+	var online_lobby = menu.get("_lobby")
+	_eq("联机大厅已打开", online_lobby != null and is_instance_valid(online_lobby), true)
+	var online_home: Button = null
+	if online_lobby != null and is_instance_valid(online_lobby):
+		online_home = online_lobby.find_child("OnlineHome", true, false) as Button
+	_eq("联机大厅右上角有返回大厅按钮", online_home != null and online_home.tooltip_text == "返回大厅", true)
+	if online_home != null:
+		online_home.pressed.emit()
+	await process_frame
+	await process_frame
+	await process_frame
+	_eq("联机大厅点主页按钮直接回大厅且不再走卷轴转场",
+			String(menu.get("_page_kind")) == ""
+			and String(menu.get("_grand_mode")) == "paper"
+			and (menu.get("_home") as Control).visible
+			and (menu as Control).visible
+			and menu.find_child("PaperScrollTransition", true, false) == null
+			and menu.get_tree().root.find_child("CardFlipTransition", true, false) == null, true)
+	_eq("联机大厅点主页按钮后大厅实例已释放", menu.get("_lobby") == null, true)
 
 
 ## 模式改了，数量框该锁的锁、该回默认值的回、该抬的下限抬，提示行跟着换。

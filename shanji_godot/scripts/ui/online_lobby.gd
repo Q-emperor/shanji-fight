@@ -5,6 +5,10 @@ extends Control
 ## 本节点只做展示与发包，游戏逻辑全部在桌面 + NetEngine 里。
 
 const TABLE_SCENE := "res://scenes/ui/game_table.tscn"
+const HOME_BUTTON := preload("res://scripts/ui/home_button.gd")
+
+## 页头右上角的房子按钮：由主菜单接住并回主大厅（断开联机后触发）。
+signal home_requested
 
 ## 选将面板的标题：第一次弹出和重抽后换牌面都用同一句，重抽不改口径。
 const DRAFT_TITLE := "选将 · 三张里挑一张"
@@ -462,7 +466,21 @@ func _build_header() -> HBoxContainer:
 	crumb.add_theme_color_override("font_color", Color(0.62, 0.70, 0.78, 0.75))
 	crumb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(crumb)
+	var home: Button = HOME_BUTTON.new()
+	home.name = "OnlineHome"
+	home.custom_minimum_size = Vector2(36, 36)
+	home.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	home.pressed.connect(func():
+		Sfx.play("keypress")
+		_on_home_pressed())
+	row.add_child(home)
 	return row
+
+
+## 离开联机大厅回主大厅：先断开联机连接，再交给主菜单收尾。
+func _on_home_pressed() -> void:
+	Net.disconnect_from_server()
+	home_requested.emit()
 
 
 ## 顶部一条：左边标题与状态，右边地址/端口/昵称/连接。
