@@ -86,7 +86,7 @@ const TEAM_NAMES := ["红队", "蓝队"]
 ## 装备栏位（与 PlayerState.equipment 的键一致）
 const EQUIP_SLOTS: Array[String] = ["weapon", "armor", "horse_plus", "horse_minus"]
 
-## 玩家人数 -> 各身份数量（4~12 人局；超出时使用兜底公式）
+## 正式身份局为 5 或 8 人。保留其他人数的独立大乱斗与测试入口。
 const MAX_PLAYERS := 12
 
 ## 身份局最低人数，低于此人数自动转大乱斗
@@ -174,6 +174,10 @@ var _bingwang: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 
 
+var _competition = preload("res://scripts/core/rules/competition.gd").new(self)
+var _events = preload("res://scripts/core/rules/role_events.gd").new(self)
+
+
 func _init() -> void:
 	_rng.randomize()
 	_lobby = LobbyRules.new(self)
@@ -211,6 +215,8 @@ static func card_tag(card: Dictionary) -> String:
 		if k == CardData.BasicKind.YOXI:
 			return "yoxi"
 	elif t == CardData.CardType.STRATAGEM:
+		if k in [CardData.StratagemKind.PHYSICS, CardData.StratagemKind.MATH, CardData.StratagemKind.CHEMISTRY]:
+			return "competition"
 		if k == CardData.StratagemKind.DUEL:
 			return "duel"
 		if k == CardData.StratagemKind.BARBARIAN:
@@ -275,6 +281,8 @@ func _heal_player(target, amount: int, healer = null) -> int:
 	## 返回实际回复的点数：满血或已阵亡时不会超过上限。
 	if target == null or amount <= 0:
 		return 0
+	if target.pen_active and not target.no_skills:
+		amount = maxi(0,amount - 1)
 	var before: int = target.hp
 	target.hp = mini(target.hp + amount, target.max_hp)
 	var healed: int = target.hp - before
@@ -312,6 +320,101 @@ func _find_hand_card(player: PlayerState, card_id: int) -> Dictionary:
 		if int(card.get("card_id", -1)) == card_id:
 			return card
 	return {}
+
+
+# 空字符串仅代表没有学科的肘，锦囊伤害不得进入此表。
+const IMMUNE_ATTACKS := {
+	"张梓昊":["文"], "陈冠融":["理"], "余嘉星":["理"], "严晨昀":[""],
+	"王熠":["体"], "林韩戈":["文"], "林智轩":["理"], "刘晓珲":[""],
+	"叶飞扬":["理"], "余力钧":[""], "张启杰":["体"], "谢塨捷":["理","文"],
+	"神·薛祺畅":["理","文"], "星·张子烨":["理","体"], "郭伟宸":["理"], "林昊":["理"],
+	"陈日炫":["理","文"], "黄宇程":["文"],
+}
+
+
+func ignores_attack(target: PlayerState, card: Dictionary) -> bool:
+	return not target.no_skills and CardData.variant_of(card) in IMMUNE_ATTACKS.get(target.hero_name, [])
+
+
+func free_attack(player: PlayerState, card: Dictionary, target: PlayerState) -> bool:
+	var subject := CardData.variant_of(card)
+	if not player.no_skills:
+		if subject == "理" and player.hero_name == "叶宸哲":
+			return true
+		if subject == "文" and player.hero_name in ["张梓昊","林韩戈"]:
+			return true
+	if target == null:
+		return false
+	if subject == "文" and not target.no_skills and target.hero_name in ["林智轩","张启杰"]:
+		return true
+	return player.hero_name == "余嘉星" and not player.no_skills and player.distance_to(target.player_id,seat_order,players) == 1
+
+
+func attack_allowed(player: PlayerState, card: Dictionary, target: PlayerState) -> bool:
+	return not _attack_limit_reached(player) or free_attack(player,card,target)
+
+
+func no_dodge(source: PlayerState, target: PlayerState, card: Dictionary) -> bool:
+	var subject := CardData.variant_of(card)
+	if not target.no_skills:
+		if target.hero_name == "林韩戈" and subject == "理" or target.hero_name in ["郭伟宸","林昊"] and subject == "文":
+			return true
+	if source == null or source.no_skills:
+		return false
+	if source.hero_name == "余嘉星":
+		return source.distance_to(target.player_id,seat_order,players) <= 2 and source.hand_cards.size() - int(source.hand_cards.has(card)) >= target.hand_cards.size()
+	return false
+
+
+func equipment_color(player: PlayerState) -> String:
+	var color := ""
+	for eq in player.equipment_cards():
+		if color != "" and color != card_color(eq):
+			return ""
+		color = card_color(eq)
+	return color
+
+
+func gain_mark(player: PlayerState, key: String, count: int) -> void:
+	if player == null or player.no_skills or count <= 0:
+		return
+	player.marks[key] = int(player.marks.get(key,0)) + count
+	if key == "米" and player.hero_name == "叶宸哲":
+		var milestones := {3:"绿尸",6:"OUT",9:"皮梭",12:"皮梭王"}
+		for mark in milestones:
+			if player.marks[key] >= mark and not player.granted_skills.has(milestones[mark]):
+				player.granted_skills.append(milestones[mark])
+	_log("%s 获得 %d 个「%s」（共 %d 个）" % [player.name, count, key, player.marks[key]])
+
+
+var gain_chain := {}
+
+func on_hand_gain(player: PlayerState, count: int) -> void:
+	if count <= 0 or player == null or dealing:
+		return
+	for seat in seat_order:
+		var owner: PlayerState = players[seat]
+		if owner.is_alive and owner.hero_name == "陈冠融" and player.favor.get(seat,0)==9 and not owner.no_skills and not gain_chain.has(seat):
+			gain_chain[seat] = true
+			draw_cards(seat,1)
+			gain_chain.erase(seat)
+	if player.no_skills:
+		return
+	match player.hero_name:
+		"叶宸哲":
+			gain_mark(player,"米",1)
+		"林智轩":
+			gain_mark(player,"智",1)
+
+
+func change_favor(owner: PlayerState, other: PlayerState, delta: int) -> void:
+	if owner == null or owner.hero_name != "陈冠融" or owner == other or owner.no_skills:
+		return
+	var previous := int(other.favor.get(owner.player_id,0))
+	if previous < 9:
+		other.favor[owner.player_id] = clampi(previous + delta,0,9)
+		other.marks["好感度"] = other.favor[owner.player_id]
+		_log("%s 对 %s 的好感度为 %d" % [other.name,owner.name,other.marks["好感度"]])
 
 
 func _blocking_pending() -> bool:
@@ -704,15 +807,8 @@ func _effective_attack_range(player: PlayerState, target_pid: String) -> int:
 	if player == null:
 		return 0
 	var reach := player.attack_range()
-	if player.hero_name == "王熠" and player.hp == 1:
+	if not player.no_skills and player.hero_name == "王熠" and player.hp == 1:
 		return 99
-	if player.hero_name == "王熠" and current_player_id == player.player_id \
-			and turn_phase == TurnPhase.PLAY:
-		reach += 1
-	if target_pid != "":
-		var t := get_player(target_pid)
-		if t != null and t.hero_name == "王熠" and current_player_id != t.player_id:
-			reach -= 1
 	return maxi(1, reach)
 
 
@@ -960,7 +1056,17 @@ func _holds_peach(pid: String) -> bool:
 
 ## 神模式开关：全能的神（四色转换）只在玩家手动开启后生效。
 ## 引擎自己不弹按钮——开着才算，是为了让「关模式」真的能退回普通出牌。
+var _jiuzu_parent: Dictionary = {}
+var test_layout := false  # 固定座次的历史测试场景专用
+var dealing := false
+var round_number := 1
+var round_seats: Array[String] = []
 var shen_mode := false
+var shen_by_seat := {}
+
+
+func shen_enabled(player: PlayerState) -> bool:
+	return not player.no_skills and shen_by_seat.get(player.player_id,shen_mode)
 
 
 func set_shen_mode(on: bool) -> void:
@@ -993,7 +1099,7 @@ func _number_life(player: PlayerState, tag: String) -> void:
 func _can_use_as_nullification(player: PlayerState, card: Dictionary) -> bool:
 	if card_tag(card) == "nullification":
 		return true
-	if player == null or player.hero_name != "神·薛祺畅" or not shen_mode:
+	if player == null or player.no_skills or player.hero_name != "神·薛祺畅" or not shen_enabled(player):
 		return false
 	return int(card.get("suit", -1)) == CardData.Suit.SPADES
 
@@ -1001,9 +1107,11 @@ func _can_use_as_nullification(player: PlayerState, card: Dictionary) -> bool:
 func _is_peach_card(player: PlayerState, card: Dictionary) -> bool:
 	## 手里这张牌能不能当【大台北】用：真大台北，或神·薛祺畅的红桃。
 	## 求桃队列和 respond_peach 都走这一处，别让两边的判定互相对不上。
+	if player != null and player.hero_name == "黄宇程" and player.player_id != current_player_id and not player.no_skills and card_color(card) == "red":
+		return true
 	if card_tag(card) == "peach":
 		return true
-	return player != null and player.hero_name == "神·薛祺畅" and shen_mode \
+	return player != null and not player.no_skills and player.hero_name == "神·薛祺畅" and shen_enabled(player) \
 			and int(card.get("suit", -1)) == CardData.Suit.HEARTS
 
 
@@ -1033,7 +1141,7 @@ func _check_win() -> void:
 ## 桌面按这张表决定技能排摆不摆按钮：表外的技要么根本没做（张辽【突袭】、
 ## 大乔【国色】），要么是自动触发的（奸雄/刚烈/反馈/连营）或走打牌那条路
 ## （甘宁【奇袭】）。给它们摆一颗点下去只换来一句驳回的哑按钮，比不摆更糟。
-const CAST_SKILLS: Array[String] = ["制衡", "苦肉", "仁德", "反间", "肘击", "诛九族"]
+const CAST_SKILLS: Array[String] = ["制衡","苦肉","仁德","反间","肘击","诛九族","天籁之音","可靠","er","gal高手","会玩"]
 
 
 ## 规则实现见 rules/skills.gd
@@ -1073,11 +1181,11 @@ func _play_yoxi(player: PlayerState) -> Dictionary:
 func _big_dan_blocks(source: PlayerState, target: PlayerState, tag: String) -> bool:
 	if source == null or target == null or source.player_id == target.player_id:
 		return false
-	if target.hero_name != "陈子谦":
+	if target.no_skills or target.hero_name != "陈子谦":
 		return false
 	if tag != "attack" and tag != "duel" and tag != "indulgence":
 		return false
-	var dist := source.distance_to(target.player_id, seat_order, players)
+	var dist := target.distance_to(source.player_id, seat_order, players)
 	return dist <= target.attack_range()
 
 
@@ -1092,14 +1200,14 @@ var _ban_yi_busy := false
 
 
 func _maybe_ban_yi() -> void:
-	if _ban_yi_busy or phase != GamePhase.PLAYING:
+	if _ban_yi_busy or dealing or phase != GamePhase.PLAYING:
 		return
 	if current_player_id == "":
 		return
 	_ban_yi_busy = true
 	for pid in seat_order:
 		var p: PlayerState = players.get(pid)
-		if p == null or not p.is_alive or p.hero_name != "神·薛祺畅":
+		if p == null or not p.is_alive or p.no_skills or p.hero_name != "神·薛祺畅":
 			continue
 		if str(pid) == current_player_id:
 			continue

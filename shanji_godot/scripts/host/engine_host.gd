@@ -45,8 +45,8 @@ const CARD_TYPE_WIRE := {0: "基本", 1: "锦囊", 2: "装备"}
 const SUIT_WIRE := ["黑桃", "红桃", "梅花", "方块"]
 const BASIC_KIND_WIRE := ["肘", "闪", "大台北"]
 const STRAT_KIND_WIRE := ["垫脚", "跑操", "月考", "底盘", "小测", "融侨楼废墟",
-		"桃园结义", "借刀杀人", "烦死了", "家委会", "音游", "直升机",
-		"无", "延时锦囊", "骰子"]
+		"放假", "借刀杀人", "烦死了", "家委会", "音游", "直升机",
+		"无", "延时锦囊", "骰子", "物竞", "数竞", "化竞"]
 const EQUIP_KIND_WIRE := ["武器", "防具", "+1马", "-1马"]
 
 ## 服务器会调的动作名 -> 引擎方法。fn 是协议里的字段，改这里就等于改协议。
@@ -450,6 +450,8 @@ func _pump(delta: float) -> void:
 			r["next_bot_ms"] = now + int(r["cadence_ms"])
 		## 时限可以按座位另给（掉线的真人催得紧），所以先问出这一步在等谁
 		var responder := _responder(eng)
+		if eng._pending_type() == "await_competition":
+			responder = _contest_due(r,now)
 		var allowance := _prompt_ms(r, responder)
 		var timed_out := false
 		if responder != "" and allowance > 0 and now >= int(r["retry_ms"]) \
@@ -460,8 +462,7 @@ func _pump(delta: float) -> void:
 		var after := _sig(eng)
 		if after == before:
 			continue
-		r["sig"] = after
-		r["since_ms"] = now
+		_touch(r)
 		if timed_out:
 			_out({"ev": "timeout", "room": String(name), "pid": String(r["last_timeout_pid"])})
 		_out({"ev": "changed", "room": String(name)})
@@ -492,15 +493,27 @@ func _touch(r: Dictionary) -> void:
 	var sig := _sig(r["eng"])
 	if sig != String(r["sig"]):
 		r["sig"] = sig
-		r["since_ms"] = Time.get_ticks_msec()
+		# 双方共用开始时间，先锁定的一方不重置对方倒计时。
+		var contest: bool = r["eng"]._pending_type() == "await_competition"
+		if not contest or not r.get("contest_running",false):
+			r["since_ms"] = Time.get_ticks_msec()
+		r["contest_running"] = contest
+
+
+func _contest_due(r: Dictionary, now: int) -> String:
+	for pid in r["eng"].pending_action.waiting:
+		var ms := _prompt_ms(r,pid)
+		if ms > 0 and now - int(r["since_ms"]) >= ms - TICK_EPS_MS:
+			return pid
+	return ""
 
 func _try_timeout(r: Dictionary, now: int) -> bool:
 	var eng = r["eng"]
 	r["retry_ms"] = now + 500
-	var pid := _responder(eng)
+	var pid := _contest_due(r,now) if eng._pending_type()=="await_competition" else _responder(eng)
 	if pid == "":
 		return false
-	var moved := _auto_step(r, pid)
+	var moved: bool = eng._competition.auto_pick(pid).success if eng._pending_type()=="await_competition" else _auto_step(r, pid)
 	if moved:
 		r["last_timeout_pid"] = pid
 	return moved
@@ -535,6 +548,8 @@ func _responder(eng) -> String:
 			return String(pa.get("player", ""))
 		"await_dodge":
 			return String(pa.get("target", ""))
+		"await_competition":
+			return String(pa.waiting[0]) if not pa.waiting.is_empty() else ""
 		"await_duel":
 			return String(pa.get("current", ""))
 		"await_aoe":
@@ -549,7 +564,7 @@ func _responder(eng) -> String:
 			return String(pa.get("player", ""))
 		"await_harvest":
 			return String(pa.get("picker", ""))
-		"await_weapon_choice", "await_axe_discard":
+		"await_weapon_choice", "await_axe_discard", "await_qin", "await_skill":
 			return String(pa.get("player", ""))
 		"await_fanjian":
 			return String(pa.get("target", ""))
@@ -566,6 +581,9 @@ func _wire_state(eng, viewer: String) -> Dictionary:
 	var out_players: Array = []
 	for info in _array(raw.get("players", [])):
 		var one: Dictionary = (info as Dictionary).duplicate(true)
+		if viewer == "":
+			one.erase("hand_cards")
+			one.erase("lin_origin_ids")
 		one["equipment"] = _wire_equipment(_dict(info.get("equipment")))
 		one["judge_area"] = _wire_cards(_array(info.get("judge_area")))
 		if one.has("hand_cards"):
@@ -638,6 +656,8 @@ func _wire_card(card: Dictionary) -> Dictionary:
 		"card_type": String(CARD_TYPE_WIRE.get(ctype, "牌")),
 		"kind": kind_wire,
 		"name": String(card.get("name", "")),
+		"subject": String(card.get("subject", "")),
+		"variant": String(card.get("variant", "")),
 		"attack_range": int(card.get("attack_range", 0)),
 	}
 

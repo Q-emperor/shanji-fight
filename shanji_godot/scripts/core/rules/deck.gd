@@ -27,10 +27,9 @@ func _reshuffle() -> void:
 	## 牌堆耗尽时将弃牌堆洗回牌堆。
 	if e.discard_pile.is_empty():
 		return
-	for card in e.discard_pile:
-		e.deck.append(card)
+	e._shuffle(e.discard_pile)
+	e.deck.append_array(e.discard_pile)
 	e.discard_pile = []
-	e._shuffle(e.deck)
 	e._log("牌堆已重新洗牌")
 
 
@@ -49,13 +48,23 @@ func draw_cards(pid: String, count: int) -> Array[Dictionary]:
 	var drawn: Array[Dictionary] = []
 	if player == null or not player.is_alive:
 		return drawn
+	if e.deck.size() < count:
+		e._reshuffle()
 	for _i in count:
-		var card = e._take_deck_card()
+		var card: Dictionary
+		if not e.dealing and player.hero_name == "谢士桀" and not player.no_skills:
+			if e.deck.is_empty():
+				e._reshuffle()
+			card = {} if e.deck.is_empty() else e.deck.pop_back()
+		else:
+			card = e._take_deck_card()
 		if card.is_empty():
 			break
 		player.hand_cards.append(card)
 		drawn.append(card)
 	if not drawn.is_empty():
+		e.on_hand_gain(player,drawn.size())
+		e._events.balance(drawn.size())
 		e._log("%s 摸 %d 张牌" % [player.name, drawn.size()])
 	return drawn
 
@@ -66,6 +75,8 @@ func _to_discard(card: Dictionary) -> void:
 
 func _after_armor_lost(player: PlayerState, card: Dictionary) -> void:
 	## 【白银狮子】：防具离开装备区时回复 1 点体力。
+	if player != null and player.hero_name == "余力钧" and player.is_alive and not player.no_skills:
+		e.draw_cards(player.player_id,2)
 	if str(card.get("name", "")) != "白银狮子":
 		return
 	if player == null or not player.is_alive or player.hp >= player.max_hp:
@@ -82,6 +93,7 @@ func _discard_hand_card(player: PlayerState, card: Dictionary) -> void:
 	player.hand_cards.erase(card)
 	e._to_discard(card)
 	e._check_lianying(player)
+	e._events.balance(-1)
 
 
 func _consume_hand_card(player: PlayerState, card: Dictionary) -> void:
@@ -115,6 +127,8 @@ func _discard_target_cards(target: PlayerState, n: int) -> void:
 
 func _check_lianying(player: PlayerState) -> void:
 	## 【连营】陆逊：当你失去最后的手牌后，你可以摸一张牌。
+	if player.hero_name == "神·薛祺畅" and not player.no_skills:
+		e._maybe_ban_yi()
 	if player.hero_name == "陆逊" and player.is_alive and not player.is_dying \
 			and e.phase == e.GamePhase.PLAYING and player.hand_cards.is_empty():
 		e.draw_cards(player.player_id, 1)

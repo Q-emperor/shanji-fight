@@ -62,7 +62,7 @@ func _test_deck_has_cards() -> void:
 	_check(names.count("延时锦囊") == 0, "牌堆里不再有【延时锦囊】")
 	_check(names.count("骰子") == 0, "牌堆里不再有【骰子】")
 	_check(names.count("哟西") == 1, "牌堆里有 1 张【哟西】")
-	_check(deck.size() == 116, "牌堆总数 116（实际 %d）" % deck.size())
+	_check(deck.size() == 122, "牌堆总数 122（实际 %d）" % deck.size())
 	var attacks: Array = []
 	var variants := {"": 0, "文": 0, "理": 0, "体": 0}
 	for c in deck:
@@ -206,6 +206,7 @@ func _test_qin() -> void:
 	var eng = ENGINE.new()
 	for i in 4:
 		eng.add_player("p%d" % i, "玩家%d" % i)
+	eng.test_layout = true
 	eng.start_game({"p0": "刘备", "p2": "陈子谦"}, false, {}, false, false)
 	eng.phase = ENGINE.GamePhase.PLAYING
 	eng.current_player_id = "p0"
@@ -224,7 +225,7 @@ func _test_qin() -> void:
 	liu.hand_cards[1]["kind"] = CARD.BasicKind.ATTACK
 	var ok := bool(eng._play_attack(liu, liu.hand_cards[0], ["p2"] as Array[String]).get("success", false))
 	_check(ok, "射程外可以肘到陈子谦（Big胆 只挡射程内的）")
-	_check(chen.hp == chen.max_hp - 1, "第一刀命中（%d/%d）" % [chen.hp, chen.max_hp])
+	_check(chen.hp == chen.max_hp - 4, "第一刀命中（%d/%d）" % [chen.hp, chen.max_hp])
 	_check(chen.qin_marks == 1, "受伤攒到 1 个「秦」")
 	eng.pending_action = {}
 	eng.turn_phase = ENGINE.TurnPhase.PLAY
@@ -313,8 +314,10 @@ func _test_qin_none() -> void:
 ## 神·林慕远：卷死各位 / 真的在卖弱 / 古一中当底盘。
 func _test_lin_muyuan() -> void:
 	var eng = _make(["神·林慕远", "刘备", "周瑜"])
+	_check(eng.pending_action.get("skill") == "卷死各位" and eng.players["p0"].max_hp == 4,"开局先询问，不自动扣体力上限")
+	eng.use_skill("p0","响应技能",{"skill":"卷死各位","accept":true})
 	var lin = eng.players["p0"]
-	_check(lin.max_hp == 2 and lin.hp == 2, "卷死各位：体力上限 -1（实际 %d）" % lin.max_hp)
+	_check(lin.max_hp == 3 and lin.hp == 3, "卷死各位：体力上限 -1（实际 %d）" % lin.max_hp)
 	_check(eng.players["p1"].disabled_slots.size() == 1, "卷死各位：其他角色各废 1 个装备栏")
 	## 真的在卖弱：挨打的人是谁不重要，来源吃一个「弱」。
 	var liu = eng.players["p1"]
@@ -344,6 +347,8 @@ func _test_lin_muyuan() -> void:
 	var before: int = lin.hand_cards.size()
 	r = eng.play_card("p0", 910, [] as Array[String], "dizhi")
 	_check(bool(r.get("success", false)), "古一中：原有手牌当底盘（%s）" % r.get("message", ""))
+	while eng._pending_type() == "await_nullify":
+		eng.respond_nullify(eng.pending_action.ask_queue.front(),false)
 	_check(lin.hand_cards.size() == before + 1, "底盘摸 2：手牌净 +1（%d→%d）" % [before, lin.hand_cards.size()])
 
 
@@ -405,16 +410,16 @@ func _test_big_dan_engine_paths() -> void:
 	_check(int(chen.hp) == before_hp, "丈八蛇矛被拒后陈子谦不掉血")
 	_check(str(eng.pending_action.get("type", "")) == "await_play", "丈八蛇矛被拒后仍停在出牌窗口")
 
-	## 2）借刀杀人：射程内的持刀者不能选陈子谦出肘，但可以交武器。
+	## 2）G011 要求先验证禁选。首次拒绝不消费，换成合法目标才可交武器。
 	eng = _borrow_qin_setup(true)
-	var ok: bool = bool(eng.play_card("p2", 702, ["p1", "p0"] as Array[String]).get("success", false))
-	_check(ok, "借刀杀人正常进入持刀者响应")
-	_check(str(eng.pending_action.get("type", "")) == "await_borrow_sword", "借刀询问挂在持刀者身上")
-	r = eng.respond_borrow_sword("p1", 701)
-	_check(not bool(r.get("success", false)), "借刀出肘被陈子谦的 Big胆 拒绝")
-	_check(str(r.get("message", "")).find("Big胆") != -1, "借刀被拒时说明 Big胆")
-	_check(str(eng.pending_action.get("type", "")) == "await_borrow_sword", "被拒后还能改选交武器")
-	_check(eng.players["p1"].hand_cards.size() == 1, "被拒后持刀者的肘没有打出去")
+	r = eng.play_card("p2",702,["p1","p0"] as Array[String])
+	var ok: bool = bool(r.get("success",false))
+	_check(not ok and str(r.get("message","")).contains("Big胆"),"借刀被禁选时在命令前拒绝")
+	_check(eng.players["p2"].hand_cards.size()==1 and eng.players["p2"].hand_cards[0].card_id==702,"预检失败保留借刀")
+	_check(eng.players["p1"].hand_cards.size()==1 and not eng.players["p1"].equipment.weapon.is_empty(),"未扣肘或武器")
+	_check(eng._pending_type()=="await_play","仍可选择合法目标")
+	r = eng.play_card("p2",702,["p1","p3"] as Array[String])
+	_check(r.success and eng._pending_type()=="await_borrow_sword","重选后正常询问持刀者")
 	r = eng.respond_borrow_sword("p1", -1)
 	_check(bool(r.get("success", false)), "借刀改选交武器成功")
 	_check(eng.players["p2"].hand_cards.size() == 1, "借刀者拿到武器")

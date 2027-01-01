@@ -1,20 +1,4 @@
-"""
-山鸡杀 - 联机身份可见性测试（headless，不开 socket）
-
-规矩：桌上多一个真人，就等于多一个人知道旁边那位是忠臣，所以身份局两个真人以上
-才把别人的身份藏起来；纯人机房照旧明牌，那是给新人认路的。
-人机（bot_ 开头）那几把椅子的身份照旧亮着：它读的是引擎本体，看得见全桌的牌，
-按住只是让玩家多一条永远推不出来的死信息。掉线后交给 AI 代打的椅子不算人机——
-那还是真人的椅子，等他回来不该发现身份已经写在桌上。
-2V2 按队分：队友之间没什么好瞒的，对面的身份无论桌上几个真人都按住——
-「对面谁是主公」本来就是这一局里最值钱的一条信息，人机坐对面也一样。
-藏的时候两份状态包一起藏：逐人的 your_state 留住自己那一格，
-共享的 game_state 连自己那一格也一起盖住——反正每人都会收到自己的那一份。
-
-身份是宿主算的，这一份测的是服务器转发时按没按住：桌子摆成什么样由 host_stub 说了算。
-
-运行：python -X utf8 test_roles_visibility.py
-"""
+"""身份局统一暗身份。仅本人、主公、阵亡及终局身份可见。2V2 保留明牌与谜底两档。"""
 
 import asyncio
 import copy
@@ -122,17 +106,17 @@ def seat_of(pkg: dict, pid: str) -> dict:
 
 # ---------------------------------------------------------------- 用例
 
-async def test_single_human_room_stays_open():
-    """只有房主一个真人：没有可泄密的对象，别人的身份照旧明牌。"""
+async def test_single_human_room_secret():
+    """只有一位真人时，其他存活角色也隐藏身份。"""
     srv, room = mk_room(1)
-    check(not room._roles_secret(), "一个人 + 三个机器人的身份局不保密")
+    check(room._roles_secret(), "单人房也须保密")
     await room.announce_roles_secret(srv)
     await room.broadcast_game_state(srv)
     roles = roles_of(your_state("me", room))
     check("me" in roles and roles["me"] in ("主公", "忠臣", "反贼", "内奸"),
           "自己的身份看得见：%s" % roles)
-    check(all(v for v in roles.values()), "全桌都没有被打上 ??：%s" % roles)
-    check(not logged(srv), "不保密就不写提醒日志")
+    check(all(v=="??" for k,v in roles.items() if k!="me"),"隐藏人机身份")
+    check(bool(logged(srv)), "已提醒身份保密")
 
 
 async def test_two_humans_hide_others():
@@ -147,12 +131,11 @@ async def test_two_humans_hide_others():
 
     check(mine["me"] == real["me"], "自己那份不受影响：%s" % mine["me"])
     check(mine["me1"] == "??", "另一个真人的身份藏起来了")
-    check(mine["bot_0"] == real["bot_0"] and mine["bot_0"] != "??",
-          "人机椅子的身份当场亮着：%s" % mine["bot_0"])
+    check(mine["bot_0"]=="??","非主公机器人也保密")
     ## me 这一格是主公：主公永远亮着，所以对面看过来只有「别的真人」被按住。
     check(theirs["me1"] == real["me1"], "对面看自己那格照样亮")
     check(theirs["me"] == "主公", "对面看主公那一格还是亮的")
-    check(theirs["bot_0"] == real["bot_0"], "换一个人看，人机照样是明牌")
+    check(theirs["bot_0"]=="??","其他座位不能看到机器人身份")
     check(your_state("me", room).get("roles_secret") is True, "状态包带着保密标记")
 
     ## 例外只给主公：另开一房坐三个真人，不是主公的那两位照样得被按住，
@@ -229,8 +212,7 @@ async def test_shared_broadcast_is_masked_too():
           "共享包里除了主公，真人一张身份都没有：%s" % shared)
     check(shared.get(lord_id_of(pkg_of(srv, room))) == "主公",
           "主公那一格在共享包里也亮着：%s" % shared)
-    check(all(shared[pid] == real[pid] for pid in bots),
-          "共享包里人机照旧亮着，反正它自己也看得见：%s" % shared)
+    check(all(shared[pid]=="??" for pid in bots),"共享状态隐藏机器人身份")
     check(shared_state("me", room).get("roles_secret") is True, "共享包也带着保密标记")
     mine = roles_of(your_state("me", room))
     check(mine["me"] == real["me"], "我自己的身份照旧从 your_state 拿")
@@ -264,8 +246,7 @@ async def test_shared_broadcast_is_masked_too():
     srv2, room2 = mk_room(1)
     await room2.broadcast_game_state(srv2)
     open_roles = roles_of(shared_state("me", room2))
-    check(all(v and v != "??" for v in open_roles.values()),
-          "纯人机房共享包照样明牌：%s" % open_roles)
+    check(all(v=="??" for k,v in open_roles.items() if k!="me"),"单人房公共包也隐藏身份")
 
 
 async def test_other_modes_not_affected():
@@ -327,12 +308,12 @@ async def test_reminder_written_once():
     check(len(logged(srv)) == 1, "广播状态不会再补一条提醒：%s" % logged(srv))
 
     srv2, room2 = mk_room(1)
-    check(not await room2.announce_roles_secret(srv2), "纯人机房不判定为保密")
-    check(not logged(srv2), "没保密就没有公屏提醒：%s" % logged(srv2))
+    check(await room2.announce_roles_secret(srv2), "单人房保密")
+    check(len(logged(srv2))==1, "单人房只提醒一次")
 
 
 async def main():
-    tests = [test_single_human_room_stays_open, test_two_humans_hide_others,
+    tests = [test_single_human_room_secret, test_two_humans_hide_others,
              test_shared_broadcast_is_masked_too, test_lord_never_hidden,
              test_dead_and_finished_reveal, test_other_modes_not_affected,
              test_team_mode_hides_enemy_only,

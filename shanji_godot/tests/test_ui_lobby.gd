@@ -504,20 +504,21 @@ func _check_mode_gate(lobby: Node, net: Node) -> void:
 	lobby.call("_on_net_message", {"type": "player_joined", "player_id": "b1", "name": "乙"})
 
 	lobby.call("_on_net_message", {"type": "room_mode_changed", "mode": "identity",
-			"mode_text": "身份局", "mode_seats": null, "mode_min_seats": 4})
-	_eq("身份局的下限读成 4", int(lobby.get("_room_mode_min")), 4)
+			"mode_text": "身份局", "mode_seats": null, "mode_min_seats": 5})
+	_eq("身份局下限为 5", int(lobby.get("_room_mode_min")), 5)
 	_eq("两座的身份局按不动开始", bool(start.disabled), true)
-	_eq("小字写着还差两个", caption.text.contains("还差 2 个"), true)
+	_eq("显示两档人数", caption.text.contains("5 或 8"), true)
 	lobby.call("_on_net_message", {"type": "player_joined", "player_id": "bot_0",
 			"name": "机器人1", "is_bot": true})
 	lobby.call("_on_net_message", {"type": "player_joined", "player_id": "bot_1",
 			"name": "机器人2", "is_bot": true})
-	_eq("坐够四个座位就能开始", bool(start.disabled), false)
-	_eq("坐够之后小字照实报座位数", caption.text.contains("身份局 · 4 个座位"), true)
+	_eq("四个座位不能开身份局", bool(start.disabled), true)
+	_eq("提示改用2V2",caption.text.contains("2V2"),true)
 
 	## 2V2 是钉死的：多摆一个座位也开不了，那句话得说成「多了」。
 	lobby.call("_on_net_message", {"type": "player_joined", "player_id": "bot_2",
 			"name": "机器人3", "is_bot": true})
+	_eq("五个座位可开身份局",bool(start.disabled),false)
 	lobby.call("_on_net_message", {"type": "room_mode_changed", "mode": "team_open",
 			"mode_text": "2V2 明牌", "mode_seats": 4, "mode_min_seats": 4})
 	_eq("五个座位的 2V2 按不动", bool(start.disabled), true)

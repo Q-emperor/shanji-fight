@@ -18,18 +18,18 @@ const BOT := preload("res://scripts/core/bot_ai.gd")
 ## 覆盖四种开局：身份局、大乱斗、2V2 明牌、2V2 谜底。
 ## 每个种子固定人数，保证可比。
 const CASES := [
-	{"seed": 1001, "mode": "identity", "seats": 4},
+	{"seed": 1001, "mode": "identity", "seats": 5},
 	{"seed": 1002, "mode": "identity", "seats": 5},
 	{"seed": 1013, "mode": "identity", "seats": 8},
-	{"seed": 1004, "mode": "identity", "seats": 6},
+	{"seed": 1004, "mode": "identity", "seats": 5},
 	{"seed": 1005, "mode": "brawl", "seats": 5},
 	{"seed": 1006, "mode": "brawl", "seats": 7},
 	{"seed": 1007, "mode": "team_open", "seats": 4},
 	{"seed": 1008, "mode": "team_hidden", "seats": 4},
-	{"seed": 1009, "mode": "identity", "seats": 7},
-	{"seed": 1010, "mode": "identity", "seats": 9},
+	{"seed": 1009, "mode": "identity", "seats": 8},
+	{"seed": 1010, "mode": "identity", "seats": 8},
 	{"seed": 1011, "mode": "brawl", "seats": 4},
-	{"seed": 1012, "mode": "identity", "seats": 10},
+	{"seed": 1012, "mode": "identity", "seats": 8},
 ]
 
 const STEP_CAP := 6000

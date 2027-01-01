@@ -192,6 +192,29 @@ func _respond_one() -> bool:
 			if not _is_bot(pidj):
 				return false
 			_bot_respond_fanjian(pidj)
+		"await_skill":
+			var asker := str(pa.player)
+			if not _is_bot(asker):
+				return false
+			var skill := str(pa.skill)
+			var ids: Array = []
+			var actor := engine.get_player(asker)
+			var take := true
+			if skill == "还是音游达人哟～♡":
+				take = int(pa.judged.suit) != CardData.Suit.HEARTS
+			if skill == "兵王":
+				take = _bot_is_ally(asker, str(pa.target))
+			if skill == "可靠":
+				take = not _bot_is_ally(asker,str(pa.target)) and pa.target != asker
+			for item in actor.hand_cards:
+				if pa.get("event",false) and not engine._events.valid_cost(pa,item):
+					continue
+				if ids.size() >= int(pa.get("need", 0)):
+					break
+				ids.append(item.card_id)
+			if ids.size() < int(pa.get("need",0)):
+				take = false
+			engine.use_skill(asker,"响应技能",{"skill":skill,"accept":take,"ids":ids})
 		"await_qin":
 			var pidq := str(pa.get("player", ""))
 			if not _is_bot(pidq):
@@ -209,6 +232,11 @@ func _respond_one() -> bool:
 			if not _is_bot(pid4):
 				return false
 			_bot_respond_aoe(pid4)
+		"await_competition":
+			for pid in pa.waiting:
+				if _is_bot(pid):
+					return engine._competition.auto_pick(pid).success
+			return false
 		"await_duel":
 			var pid5 := str(pa.get("current", ""))
 			if not _is_bot(pid5):
@@ -344,6 +372,11 @@ func _bot_respond_nullify(bot_id: String) -> void:
 	var pa: Dictionary = engine.pending_action
 	var player := engine.get_player(bot_id)
 	var card := _find_tag(player, "nullification")
+	if card.is_empty():
+		for held in player.hand_cards:
+			if engine._can_use_as_nullification(player, held):
+				card = held
+				break
 	## 无懈的掷骰随难度走：easy 手里攥着也懒得用，hard 该拆就拆、自己贴的也要护住。
 	var hurt_odds := 0.6
 	var own_odds := 0.5
@@ -356,10 +389,13 @@ func _bot_respond_nullify(bot_id: String) -> void:
 			own_odds = 0.9
 	var play := false
 	if not card.is_empty():
+		var target := str(pa.get("target", ""))
+		var protect := target == bot_id or (target != "" and _bot_is_ally(bot_id, target))
+		var benefit: bool = pa.get("trick_tag") in ["draw2","peach_garden","harvest"]
 		if bool(pa.get("effective", true)):
 			play = _trick_hurts(bot_id, pa) and _rng.randf() < hurt_odds
 		else:
-			play = str(pa.get("user", "")) == bot_id and _rng.randf() < own_odds
+			play = (protect if benefit else str(pa.get("user", "")) == bot_id) and _rng.randf() < own_odds
 	var cid := int(card.get("card_id", -1)) if play else -1
 	engine.respond_nullify(bot_id, play, cid)
 
@@ -367,8 +403,12 @@ func _bot_respond_nullify(bot_id: String) -> void:
 ## 这张正在被询问的锦囊是否会伤到 / 不利于 bot（决定是否值得无懈）。
 func _trick_hurts(bot_id: String, pa: Dictionary) -> bool:
 	var stage := str(pa.get("stage", ""))
-	## hard 档多护一层队友：砸在队友身上的锦囊也值得拆。
-	## 只在 hard 里生效——normal 的金标准行为不动（自对弈逐字节比对跑的就是 normal）。
+	if stage in ["group", "draw2", "judge_effect"]:
+		var tid := str(pa.get("target", ""))
+		var protect := tid == bot_id or _bot_is_ally(bot_id, tid)
+		if pa.get("trick_tag") in ["peach_garden","draw2","harvest"]:
+			return not protect and str(pa.get("user","")) != bot_id and is_hard()
+		return protect
 	if is_hard() and stage != "aoe":
 		for key in ["target", "victim", "weapon_holder"]:
 			var pid := str(pa.get(key, ""))
@@ -376,7 +416,7 @@ func _trick_hurts(bot_id: String, pa: Dictionary) -> bool:
 				return true
 	if stage == "aoe":
 		return true
-	if stage == "duel" or stage == "pick":
+	if stage in ["duel","pick","competition"]:
 		return str(pa.get("target", "")) == bot_id
 	if stage == "borrow":
 		return str(pa.get("weapon_holder", "")) == bot_id or str(pa.get("victim", "")) == bot_id
@@ -492,7 +532,7 @@ func _bot_respond_harvest(bot_id: String) -> void:
 		return
 	var value := {"大台北": 5, "肘": 4, "闪": 3, "烦死了": 4, "底盘": 4, "垫脚": 3,
 			"跑操": 3, "月考": 3, "小测": 3, "融侨楼废墟": 3, "借刀杀人": 2,
-			"桃园结义": 2, "家委会": 2, "音游": 3, "直升机": 1}
+			"放假": 2, "家委会": 2, "音游": 3, "直升机": 1}
 	var best: Dictionary = pool[0]
 	var best_score := -1
 	for card in pool:
@@ -671,7 +711,7 @@ func _bot_stratagem_play(bot_id: String, player: GameEngine.PlayerState) -> Dict
 	if not card.is_empty() and player.hand_cards.size() <= others.size():
 		return {"card": card, "targets": [] as Array[String]}
 
-	# 桃园结义：我方受伤多于敌方才用
+	# 放假：我方受伤多于敌方才用
 	card = _find_tag(player, "peach_garden")
 	if not card.is_empty():
 		var hurt: Array[String] = []
@@ -726,6 +766,9 @@ func _bot_stratagem_play(bot_id: String, player: GameEngine.PlayerState) -> Dict
 		return {}
 
 	# 垫脚：目标有手牌才拼；陈子谦的【Big胆】挡着就换一个能拼的敌人。
+	card = _find_tag(player, "competition")
+	if not card.is_empty() and not engine._competition.immune(target,card) and not engine._competition.ineffective(player,target,card):
+		return {"card":card,"targets":[victim]}
 	card = _find_tag(player, "duel")
 	if not card.is_empty():
 		if not target.hand_cards.is_empty() and not engine._big_dan_blocks(player, target, "duel"):
@@ -838,7 +881,7 @@ func _bot_attack_targets(bot_id: String, player: GameEngine.PlayerState,
 		# 防具抵消（除非持青釭剑无视）
 		if engine._armor_blocks_attack(t, atk_card, ignore_armor, is_fire) != "":
 			continue
-		if player.distance_to(str(pid), engine.seat_order, engine.players) > player.attack_range():
+		if not engine.attack_allowed(player,atk_card,t) or player.distance_to(str(pid),engine.seat_order,engine.players) > engine._effective_attack_range(player,str(pid)):
 			continue
 		candidates.append(str(pid))
 	if candidates.is_empty():
@@ -861,10 +904,30 @@ func _bot_attack_targets(bot_id: String, player: GameEngine.PlayerState,
 ## 上装备 → 吃大台北 → 锦囊（≤4）→ 出肘（≤5）→ 结束回合。
 ## 每次只落一张牌，剩下的交给下一个节拍，牌桌才能把动作摊在时间轴上。
 func _step_play(bot_id: String, player: GameEngine.PlayerState) -> bool:
+	if player.mission_complete and not player.no_skills and not engine._attack_limit_reached(player):
+		for held in player.hand_cards:
+			if engine.card_tag(held) == "attack":
+				for victim in _bot_foes(bot_id):
+					if engine.use_skill(bot_id,"会玩",{"target":victim,"cards":[held.card_id]}).success:
+						return true
 	## easy 档：血线还厚时三成概率直接收手，把出牌机会让出去。
 	if difficulty == "easy" and player.hp >= 3 and _rng.randf() < 0.35:
 		engine.end_turn(bot_id)
 		return true
+	if player.hero_name == "星·张子烨" and player.awakened and not player.used_er and player.marks.get("P",0) >= 1 and not player.no_skills:
+		engine.use_skill(bot_id,"er",{})
+		return true
+	if player.hero_name == "黄宇程" and not player.no_skills and player.hp < player.max_hp:
+		for held in player.hand_cards:
+			if engine.card_color(held) == "black":
+				engine.use_skill(bot_id,"天籁之音",{"target":bot_id,"cards":[held.card_id]})
+				return true
+	if player.hero_name == "张梓昊" and not player.no_skills and _step_stratagems < 2:
+		for held in player.hand_cards:
+			if engine.card_color(held) == "red" and engine.card_tag(held) != "peach":
+				_step_stratagems += 1
+				engine.use_skill(bot_id,"可靠",{"cards":[held.card_id]})
+				return true
 	var equip := _next_equipment(player)
 	if not equip.is_empty():
 		_play_step(bot_id, equip, [] as Array[String])
@@ -894,8 +957,14 @@ func _step_play(bot_id: String, player: GameEngine.PlayerState) -> bool:
 			return true
 
 	## 出肘：张飞【咆哮】/诸葛连弩不限次数，其余打出一把就到头。
-	if _step_attacks < 5 and not engine._attack_limit_reached(player):
-		var atk := _find_tag(player, "attack")
+	if _step_attacks < 5:
+		var atk := _find_tag(player,"attack")
+		if engine._attack_limit_reached(player):
+			atk = {}
+			for held in player.hand_cards:
+				if engine.card_tag(held) == "attack" and not _bot_attack_targets(bot_id,player,held).is_empty():
+					atk = held
+					break
 		if not atk.is_empty():
 			var victims := _bot_attack_targets(bot_id, player, atk)
 			if not victims.is_empty():
@@ -1058,7 +1127,7 @@ func suggest_for(pid: String) -> Dictionary:
 	var pa: Dictionary = engine.pending_action
 	## await_play 只是「轮到你出牌」的标记，不是要你应答的请求，按出牌给建议。
 	if not pa.is_empty() and str(pa.get("type", "")) != "await_play":
-		var asked := _asked_player(pa)
+		var asked := pid if pa.get("type")=="await_competition" and pid in pa.waiting else _asked_player(pa)
 		if asked == pid:
 			return _suggest_response(pid, pa)
 	if str(engine.current_player_id) != pid or engine.turn_phase != GameEngine.TurnPhase.PLAY:
@@ -1107,7 +1176,7 @@ func _asked_player(pa: Dictionary) -> String:
 			return str(pa.get("player", ""))
 		"await_fanjian", "await_duel":
 			return str(pa.get("target", "")) if str(pa.get("type", "")) == "await_fanjian" else str(pa.get("current", ""))
-		"await_qin":
+		"await_qin", "await_skill":
 			return str(pa.get("player", ""))
 		"await_nullify", "await_peach":
 			var q: Array = pa.get("ask_queue", [])
@@ -1146,6 +1215,8 @@ func _suggest_response(pid: String, pa: Dictionary) -> Dictionary:
 				if tag == "archery" and engine._can_use_as_dodge(player, card):
 					return _suggest_play(card, [], "打出【%s】挡下【月考】" % _card_name(card))
 			return {"text": "没有能挡的牌，只能掉血", "card_id": -1, "targets": []}
+		"await_competition":
+			return {"text":"暗选【肘】或【闪】，双方锁定后同时公开","card_id":-1,"targets":[]}
 		"await_duel":
 			for card in player.hand_cards:
 				if engine._can_use_as_attack(player, card):
@@ -1189,7 +1260,7 @@ func _suggest_response(pid: String, pa: Dictionary) -> Dictionary:
 			var pool: Array = pa.get("pool", [])
 			var value := {"大台北": 5, "肘": 4, "闪": 3, "烦死了": 4, "底盘": 4, "垫脚": 3,
 				"跑操": 3, "月考": 3, "小测": 3, "融侨楼废墟": 3, "借刀杀人": 2,
-				"桃园结义": 2, "家委会": 2, "音游": 3, "直升机": 1}
+				"放假": 2, "家委会": 2, "音游": 3, "直升机": 1}
 			var top: Dictionary = {}
 			var top_score := -1
 			for c in pool:

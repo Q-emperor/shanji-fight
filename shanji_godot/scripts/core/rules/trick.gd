@@ -66,6 +66,12 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 			e.draw_cards(player.player_id, 1)
 		return e._ok("骰子结算")
 
+	if tag == "competition":
+		if targets.size() != 1 or targets[0] not in e._alive_ids_without(player.player_id):
+			return e._fail("请指定自己以外的一名存活角色")
+		e._log("%s 对 %s 使用【%s】" % [player.name,e.players[targets[0]].name,card.name])
+		e._competition.on_use(player,card,targets[0])
+		return e._ok("竞赛已发起")
 	if tag == "duel":
 		# 垫脚：拼【肘】，先不出者受 1 点伤害
 		if targets.is_empty():
@@ -76,20 +82,20 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 		if e._big_dan_blocks(player, target, "duel"):
 			return e._fail("%s 的【Big胆】让他无法成为你【垫脚】的目标" % target.name)
 		e._log("%s 对 %s 使用【垫脚】" % [player.name, target.name])
-		e._open_nullify(player, card, {"stage": "duel", "initiator": player.player_id, "target": target.player_id})
+		e._open_nullify(player, card, {"stage":"duel","initiator":player.player_id,"target":target.player_id,"recover":player.player_id if convert_skill=="想玩" else ""})
 		return e._ok("等待【烦死了】响应")
 
 	if tag == "barbarian" or tag == "archery":
 		# 群体锦囊：其余存活者逐人响应（跑操出肘 / 月考出闪）
 		e._log("%s 使用【%s】" % [player.name, str(card.get("name", ""))])
-		e._open_nullify(player, card, {"stage": "aoe", "source": player.player_id})
-		return e._ok("等待【烦死了】响应")
+		start_group(player, card, tag)
+		return e._ok("依次结算")
 
 	if tag == "draw2":
-		# 底盘：立即摸 2（无响应窗口，简化处理）
-		e.draw_cards(player.player_id, 2)
-		e._log("%s 使用【底盘】，摸 2 张牌" % player.name)
-		return e._ok("摸 2 张牌")
+		var trick := card.duplicate()
+		trick["name"] = "底盘"
+		_open_nullify(player, trick, {"stage":"draw2", "target":player.player_id, "trick_tag":"draw2"})
+		return e._ok("使用底盘")
 
 	if tag == "discard" or tag == "steal":
 		# 小测 / 融侨楼废墟（牵要求距离 1 以内）
@@ -101,10 +107,12 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 		if target.hand_cards.is_empty() and target.equipment_cards().is_empty():
 			return e._fail("%s 没有可以被拆/牵的牌" % target.name)
 		if tag == "steal":
+			if target.hero_name == "陈裕宸" and not target.no_skills:
+				return e._fail("【大洋の彼岸】不能成为目标")
 			if target.hero_name == "陆逊":
 				return e._fail("%s 的【谦逊】使其不能成为【融侨楼废墟】的目标" % target.name)
 			var dist = player.distance_to(target.player_id, e.seat_order, e.players)
-			if dist > 1:
+			if dist > 1 and (player.hero_name != "陈日炫" or player.no_skills):
 				return e._fail("目标距离太远（距离 %d）" % dist)
 		if convert_skill != "":
 			e._log("%s 发动【%s】，以【%s】当【%s】对 %s 使用" % [
@@ -121,8 +129,8 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 	if tag == "harvest":
 		# 家委会（五谷丰登）：亮出等同存活人数的牌，从使用者起按座位各选一张
 		e._log("%s 使用【家委会】" % player.name)
-		e._open_nullify(player, card, {"stage": "harvest", "user": player.player_id})
-		return e._ok("等待【烦死了】响应")
+		_open_harvest(player.player_id)
+		return e._ok("依次选牌")
 
 	if tag == "indulgence":
 		# 音游（乐不思蜀）：无距离限制，进目标判定区，按判定花色生效
@@ -131,30 +139,26 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 		var target: PlayerState = e.players.get(targets[0])
 		if target == null or not target.is_alive or target.player_id == player.player_id:
 			return e._fail("无效的目标")
+		if target.hero_name == "陈裕宸" and not target.no_skills:
+			return e._fail("【大洋の彼岸】不能成为目标")
 		if e._judge_area_has(target, "indulgence"):
 			return e._fail("%s 的判定区已有【音游】" % target.name)
 		if e._big_dan_blocks(player, target, "indulgence"):
 			return e._fail("%s 的【Big胆】让他无法成为你【音游】的目标" % target.name)
 		e._log("%s 对 %s 使用【音游】" % [player.name, target.name])
-		e._open_nullify(player, card, {"stage": "judge", "target": target.player_id})
-		return e._ok("等待【烦死了】响应")
+		return place_delay(player,target,card)
 
 	if tag == "lightning":
 		# 直升机（闪电）：放进自己的判定区，判定为黑桃 2~9 受 3 点雷电伤害
 		if e._judge_area_has(player, "lightning"):
 			return e._fail("你的判定区已有【直升机】")
 		e._log("%s 使用【直升机】，放入自己的判定区" % player.name)
-		e._open_nullify(player, card, {"stage": "judge", "target": player.player_id})
-		return e._ok("等待【烦死了】响应")
+		return place_delay(player,player,card)
 
 	if tag == "peach_garden":
-		# 桃园结义：所有存活者各回 1 点体力（无响应窗口，简化处理）
-		for pid in e.seat_order:
-			var p: PlayerState = e.players[pid]
-			if p.is_alive and p.hp < p.max_hp:
-				e._heal_player(p, 1, player)
-		e._log("%s 使用【桃园结义】，所有角色回复 1 点体力" % player.name)
-		return e._ok("所有角色回复 1 点体力")
+		e._log("%s 使用【放假】" % player.name)
+		start_group(player, card, tag)
+		return e._ok("依次回复体力")
 
 	if tag == "borrow_sword":
 		# 借刀杀人：targets[0]=武器持有者，targets[1]=被攻击者
@@ -172,6 +176,10 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 		var legal = e.foes_of(player.player_id)
 		if not legal.has(targets[0]) or not legal.has(targets[1]):
 			return e._fail("队友不能成为【借刀杀人】的目标")
+		if e._big_dan_blocks(holder,victim,"attack"):
+			return e._fail("【Big胆】禁止持武器者攻击该目标")
+		if not e.foes_of(holder.player_id).has(victim.player_id):
+			return e._fail("被攻击者不能成为持武器者的目标")
 		var dist = holder.distance_to(victim.player_id, e.seat_order, e.players)
 		if dist > holder.attack_range():
 			return e._fail("武器持有者攻击范围不足（距离 %d，范围 %d）" % [dist, holder.attack_range()])
@@ -187,23 +195,35 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 
 
 func _open_nullify(user: PlayerState, card: Dictionary, stage: Dictionary) -> void:
-	## 启动锦囊结算前的【烦死了】询问：轮询手里有无懈的存活者，
-	## 任意时刻可出无懈翻转生效状态（奇数次生效/偶数次抵消）。
+	# 首轮包括使用者。反制只改变当前目标的有效性。
 	var pa = stage.duplicate(true)
 	pa["type"] = "await_nullify"
 	pa["user"] = user.player_id
 	pa["trick_name"] = str(card.get("name", ""))
-	pa["trick_tag"] = e.card_tag(card)
+	pa["trick_tag"] = stage.get("trick_tag", e.card_tag(card))
 	pa["effective"] = true
 	pa["card"] = card
-	pa["ask_queue"] = e._nullify_ask_order(user.player_id)
+	if stage.get("stage") in ["competition","duel","pick"] and stage.get("target","") != user.player_id:
+		var other: PlayerState = e.players.get(stage.target)
+		if other != null and other.hero_name == "刘晓珲" and not other.no_skills and e._nullify_ask_order("").is_empty():
+			# 同时有烦死了时优先权未定，暂不插入爱玩。
+			e.pending_action = {"type":"await_skill","skill":"爱玩","player":other.player_id,
+					"target":user.player_id,"before":pa}
+			return
+	if pa.stage in ["competition","duel","pick"] and e._events.green(pa):
+		return
+	begin_counter(pa)
+
+
+func begin_counter(pa: Dictionary) -> void:
+	pa["ask_queue"] = counter_order(pa)
 	e.pending_action = pa
 	if pa["ask_queue"].is_empty():
 		e._close_nullify()
 
 
-## 判定生效前的无懈窗口：音游/直升机翻开判定牌后，任何人（含本人）可出一张【烦死了】。
-func open_judge_nullify(player: PlayerState, card: Dictionary, judged: Dictionary, tag: String) -> void:
+## 先询问抵消。所有人放弃后才从牌堆取出判定牌。
+func open_judge_nullify(player: PlayerState, card: Dictionary, _judged: Dictionary, tag: String) -> void:
 	var pa := {
 		"type": "await_nullify",
 		"user": "",
@@ -213,9 +233,8 @@ func open_judge_nullify(player: PlayerState, card: Dictionary, judged: Dictionar
 		"card": card,
 		"stage": "judge_effect",
 		"target": player.player_id,
-		"judged": judged,
 		"judge_tag": tag,
-		"ask_queue": e._nullify_ask_order(""),
+		"ask_queue": counter_order({"target":player.player_id}),
 	}
 	e.pending_action = pa
 	if pa["ask_queue"].is_empty():
@@ -235,7 +254,7 @@ func _holds_nullification(pid: String) -> bool:
 	if p == null:
 		return false
 	for card in p.hand_cards:
-		if e._can_use_as_nullification(p, card):
+		if int(card.get("card_id",-1)) != int(e._casting_card.get("card_id",-2)) and e._can_use_as_nullification(p, card):
 			return true
 	return false
 
@@ -256,21 +275,27 @@ func _close_nullify() -> void:
 	e.pending_action = {}
 	if not bool(pa.get("effective", true)):
 		var stage0 := str(pa.get("stage", ""))
-		## 判定生效前被抵消：这张延时锦囊进弃牌堆，然后**接着判下一个/进摸牌阶段**。
-		## 不能走 _back_to_play()：那时牌已经不在手里、回合停在判定里，整局会卡死。
+		if stage0 == "group":
+			resume_group(pa, false)
+			return
 		if stage0 == "judge_effect":
 			e._log("【%s】的判定被【烦死了】抵消" % str(pa.get("trick_name", "")))
-			e._to_discard(pa.get("card", {}))
 			var who0: PlayerState = e.players.get(str(pa.get("target", "")))
+			if who0 != null and not who0.judge_area.is_empty():
+				e._to_discard(who0.judge_area.pop_front())
 			e._judge_next(who0)
 			return
 		e._log("【%s】被【烦死了】抵消" % str(pa.get("trick_name", "")))
 		# 延时锦囊从手牌直接进判定区，被抵消时要自己收进弃牌堆
-		if stage0 == "judge":
-			e._to_discard(pa.get("card", {}))
 		e._back_to_play()
 		return
+	if pa.get("stage") in ["competition","duel","pick","judge"] and pa.get("target","") != pa.user:
+		var actor: PlayerState = e.players.get(pa.user)
+		if actor != null and actor.hero_name == "刘晓珲" and not actor.no_skills:
+			actor.aiwan_target = pa.target
 	match str(pa.get("stage", "")):
+		"competition":
+			e._competition.start(pa)
 		"duel":
 			var initiator = str(pa.get("initiator", ""))
 			var target = str(pa.get("target", ""))
@@ -280,19 +305,17 @@ func _close_nullify() -> void:
 				e._back_to_play()
 				return
 			# 被垫脚者先出肘
+			if b.hero_name == "陈冠融" and not b.no_skills and a.favor.get(b.player_id,0) == 9:
+				e._back_to_play()
+				return
 			e._open_duel({"type": "await_duel", "initiator": initiator,
-					"current": target, "other": initiator},
+					"current": target, "other": initiator,"card":pa.card,"recover":pa.get("recover",""),"material_id":int(pa.card.get("card_id",-1))},
 					"轮到 %s 响应【垫脚】" % b.name)
-		"aoe":
-			var new_pa = {
-				"type": "await_aoe",
-				"source": str(pa.get("source", "")),
-				"trick_name": str(pa.get("trick_name", "")),
-				"trick_tag": str(pa.get("trick_tag", "")),
-				"queue": e._alive_ids_without(str(pa.get("source", ""))),
-			}
-			e.pending_action = new_pa
-			e._aoe_advance(new_pa)
+		"group":
+			resume_group(pa, true)
+		"draw2":
+			e.draw_cards(str(pa.user), 2)
+			e._back_to_play()
 		"pick":
 			e._open_pick_card(str(pa.get("user", "")), str(pa.get("target", "")), str(pa.get("mode", "discard")))
 		"borrow":
@@ -323,15 +346,7 @@ func _close_nullify() -> void:
 			if who == null or not who.is_alive:
 				e._back_to_play()
 				return
-			if bool(pa.get("effective", true)):
-				e._apply_judge_effect(who, pa.get("card", {}), pa.get("judged", {}),
-						str(pa.get("judge_tag", "")))
-			else:
-				e._log("【%s】的判定被【烦死了】抵消" % str(pa.get("trick_name", "")))
-				e._to_discard(pa.get("card", {}))
-				e._judge_next(who)
-		"harvest":
-			e._open_harvest(str(pa.get("user", "")))
+			e._turn.reveal_next(who)
 		_:
 			e._back_to_play()
 
@@ -379,12 +394,18 @@ func _judge_area_has(player: PlayerState, tag: String) -> bool:
 
 
 func _open_harvest(user_id: String) -> void:
+	e._events.exclude_harvest({"user":user_id,"order":e._alive_ids().duplicate(),"excluded":[]})
+
+
+func deal_harvest(user_id: String, excluded: Array) -> void:
 	## 家委会（五谷丰登）：亮出等同存活人数的牌，从使用者起按座位各选一张。
 	var user: PlayerState = e.players.get(user_id)
 	if user == null or not user.is_alive or e.phase != e.GamePhase.PLAYING:
 		e._back_to_play()
 		return
 	var pool: Array[Dictionary] = []
+	if e.deck.size() < e._alive_ids().size():
+		e._reshuffle()
 	for _i in e._alive_ids().size():
 		var card = e._take_deck_card()
 		if card.is_empty():
@@ -399,7 +420,7 @@ func _open_harvest(user_id: String) -> void:
 	var idx = maxi(0, e.seat_order.find(user_id))
 	for step in n:
 		var pid = str(e.seat_order[(idx + step) % n])
-		if (e.players[pid] as PlayerState).is_alive:
+		if (e.players[pid] as PlayerState).is_alive and not excluded.has(pid):
 			queue.append(pid)
 	e.pending_action = {"type": "await_harvest", "user": user_id, "pool": pool, "queue": queue}
 	e._log("【家委会】亮出 %d 张牌，从 %s 开始每人选一张" % [pool.size(), user.name])
@@ -411,6 +432,8 @@ func _grant_harvest(pid: String, card: Dictionary) -> void:
 	if player == null or card.is_empty():
 		return
 	player.hand_cards.append(card)
+	e.on_hand_gain(player,1)
+	e._events.balance(1)
 	e._log("%s 获得【%s】" % [player.name, str(card.get("name", ""))])
 
 
@@ -429,6 +452,10 @@ func _open_harvest_pick() -> void:
 	if queue.is_empty() or pool.is_empty():
 		e._finish_harvest()
 		return
+	if not pa.get("checked", false):
+		ask_group(pa)
+		return
+	pa.erase("checked")
 	if pool.size() == 1:
 		## 只剩一张牌、又只剩一位还没拿：没什么可选的，直接把这张给他并收尾，
 		## 别再让桌面弹一次只有一张牌、只能点「确定」的问句。
@@ -535,7 +562,7 @@ func respond_nullify(pid: String, play: bool, card_id: int = -1) -> Dictionary:
 		pa["effective"] = not bool(pa.get("effective", true))
 		e._log("%s 打出【烦死了】" % player.name)
 		# 出牌者之外，手里还有无懈的人重新轮询一遍
-		pa["ask_queue"] = e._nullify_ask_order(pid)
+		pa["ask_queue"] = counter_order(pa,pid)
 		if pa["ask_queue"].is_empty():
 			e._close_nullify()
 		return e._ok("无懈状态已翻转")
@@ -544,6 +571,44 @@ func respond_nullify(pid: String, play: bool, card_id: int = -1) -> Dictionary:
 	if queue.is_empty():
 		e._close_nullify()
 	return e._ok("放弃无懈")
+
+
+func start_group(player: PlayerState, card: Dictionary, tag: String, after: Dictionary = {}) -> void:
+	var order: Array[String] = []
+	var start: int = e.seat_order.find(player.player_id)
+	for i in e.seat_order.size():
+		var pid: String = e.seat_order[(start + i) % e.seat_order.size()]
+		if (i != 0 or tag == "peach_garden") and e.players[pid].is_alive:
+			order.append(pid)
+	e.pending_action = {"type":"await_aoe", "source":player.player_id, "queue":order,
+			"trick_name":str(card.name), "trick_tag":tag, "card":card}
+	if not after.is_empty():
+		e.pending_action.after_qin = after
+	_aoe_advance(e.pending_action)
+
+
+# 保存的是本次群体牌的剩余队列，不能把上一个人的抵消状态带到下一人。
+func ask_group(state: Dictionary) -> void:
+	var harvest: bool = state.type == "await_harvest"
+	var tag: String = "harvest" if harvest else state.trick_tag
+	var title: String = "家委会" if harvest else state.trick_name
+	var user: PlayerState = e.players[state.user if harvest else state.source]
+	_open_nullify(user, {"name":title}, {"stage":"group", "target":state.queue[0],
+			"trick_tag":tag, "continuation":state})
+
+
+func resume_group(pa: Dictionary, effective: bool) -> void:
+	var state: Dictionary = pa.continuation
+	e.pending_action = state
+	if effective:
+		state.checked = true
+	else:
+		var pid: String = state.queue.pop_front()
+		e._log("【烦死了】只抵消【%s】对 %s 的效果" % [pa.trick_name, e.players[pid].name])
+	if state.type == "await_harvest":
+		_open_harvest_pick()
+	else:
+		_aoe_advance(state)
 
 
 func _aoe_advance(pa: Dictionary) -> void:
@@ -558,10 +623,28 @@ func _aoe_advance(pa: Dictionary) -> void:
 		if p == null or not p.is_alive or p.is_dying:
 			queue.pop_front()
 			continue
-		if p.has_armor("藤甲") and str(pa.get("trick_tag", "")) in ["barbarian", "archery"]:
+		if not pa.get("assisted",false) and p.hero_name == "陈冠融" and not p.no_skills and pa.trick_tag in ["archery","barbarian"] and e.players[pa.source].favor.get(pid,0) == 9:
+			queue.pop_front()
+			continue
+		if not pa.get("assisted",false) and p.has_armor("藤甲") and str(pa.get("trick_tag", "")) in ["barbarian", "archery"]:
 			queue.pop_front()
 			e._log("%s 的【藤甲】生效，免疫【%s】" % [p.name, str(pa.get("trick_name", ""))])
 			continue
+		if pa.trick_tag == "peach_garden" and p.hp >= p.max_hp:
+			queue.pop_front()
+			continue
+		if not pa.get("checked", false):
+			ask_group(pa)
+			return
+		pa.erase("checked")
+		if pa.trick_tag == "peach_garden":
+			queue.pop_front()
+			e._heal_player(p, 1, e.players.get(pa.source))
+			continue
+		if not pa.has("assisted") and e._events.assist(pa,pid):
+			return
+		pa.erase("helpers")
+		pa.erase("assisted")
 		if not e._has_aoe_answer(p, str(pa.get("trick_tag", ""))):
 			## 手里一张能顶的都没有，这一问只剩「挨一下」一个答案，当场替他答完。
 			## respond_aoe 结尾自己会把队列推到下一位，这里不能再往下走。
@@ -569,6 +652,10 @@ func _aoe_advance(pa: Dictionary) -> void:
 			e.respond_aoe(pid, -1)
 			return
 		e._log("轮到 %s 响应【%s】" % [p.name, str(pa.get("trick_name", ""))])
+		return
+	if pa.has("after_qin"):
+		e.pending_action = {}
+		e._damage._resume_after_qin(pa.after_qin, "月考结算完毕")
 		return
 	e._chain_finished()
 
@@ -610,15 +697,14 @@ func respond_aoe(pid: String, card_id: int = -1) -> Dictionary:
 				player.name, real_name, as_name, str(pa.get("trick_name", ""))])
 	else:
 		e._log("%s 未响应【%s】" % [player.name, str(pa.get("trick_name", ""))])
-		if source != null and source.is_alive and player.is_alive:
+		if source != null and player.is_alive:
 			e._deal_damage(source, player, 1, {})
+	e._events.assist_done(pa,player,0)
 	# 伤害可能插入 await_peach；若如此，求大台北流程结束后再继续队列
 	if e._pending_type() == "await_peach":
 		return e._ok("进入濒死求大台北")
-	if e._pending_type() == "await_aoe":
+	if e._pending_type() == "await_aoe" and is_same(e.pending_action,pa):
 		e._aoe_advance(pa)
-	else:
-		e._chain_finished()
 	return e._ok("响应完成")
 
 
@@ -641,6 +727,7 @@ func respond_duel(pid: String, card_id: int = -1) -> Dictionary:
 		if card.is_empty() or not e._can_use_as_attack(player, card):
 			return e._fail("这张牌不能作为【肘】打出")
 		e.play_response(player, card)
+		e._events.assist_done(pa,player,0)
 		e._log("%s 在【垫脚】中打出【肘】" % player.name)
 		if other == null or not other.is_alive:
 			e.pending_action = {}
@@ -653,7 +740,10 @@ func respond_duel(pid: String, card_id: int = -1) -> Dictionary:
 	# 不出肘：垫脚失败，受到伤害
 	e._log("%s 在【垫脚】中失败" % player.name)
 	if other != null and other.is_alive:
-		e._deal_damage(other, player, 1, pa.get("card", {}))
+		e._deal_damage(other, player, 1, pa.get("card", {}),false,false,{"type":"duel_end"})
+		e._events.assist_done(pa,player,0)
+		if not player.is_alive or not is_same(e.pending_action,pa):
+			return e._ok("垫脚伤害已结算")
 	# 伤害若引发濒死，_handle_dying 已把 await_peach 挂上（垫脚链存于 resume），不能覆盖
 	if e._pending_type() == "await_peach":
 		return e._ok("进入濒死求大台北")
@@ -697,14 +787,18 @@ func respond_pick_card(pid: String, card_id: int = -1) -> Dictionary:
 
 	var mode = str(pa.get("mode", "discard"))
 	# 先从目标身上摘下（手牌用 erase，装备清栏位），不直接进弃牌堆
+	var was_hand := target.hand_cards.has(chosen)
 	if not e._detach_card(target, chosen):
 		return e._fail("该牌已不在目标区域")
 	e.pending_action = {}
 	if mode == "steal":
 		user.hand_cards.append(chosen)
-		e._log("%s 【融侨楼废墟】获得 %s 的【%s】" % [user.name, target.name, str(chosen.get("name", "牌"))])
+		e.on_hand_gain(user,1)
+		e._log("%s 【融侨楼废墟】获得 %s 的一张牌" % [user.name, target.name])
 	else:
 		e._to_discard(chosen)
+		if was_hand:
+			e._events.balance(-1)
 		e._log("%s 【小测】弃置 %s 的【%s】" % [user.name, target.name, str(chosen.get("name", "牌"))])
 	e._chain_finished()
 	return e._ok("选择完成")
@@ -738,7 +832,7 @@ func respond_borrow_sword(pid: String, card_id: int = -1) -> Dictionary:
 		return e._open_dodge({
 			"type": "await_dodge",
 			"target": victim.player_id,
-			"attacker": holder.player_id,
+			"attacker": holder.player_id,"single":true,
 			"card": card,
 			"remaining_targets": [],
 			"is_fire": holder.has_weapon(e.FIRE_FAN),
@@ -754,8 +848,10 @@ func respond_borrow_sword(pid: String, card_id: int = -1) -> Dictionary:
 		return e._ok("武器已变更，放弃获得")
 	if not weapon.is_empty():
 		holder.equipment["weapon"] = {}
+		e._after_armor_lost(holder,weapon)
 		if borrower != null and borrower.is_alive:
 			borrower.hand_cards.append(weapon)
+			e.on_hand_gain(borrower,1)
 			e._log("%s 未出【肘】，武器【%s】被 %s 获得" % [
 				holder.name, str(weapon.get("name", "")), borrower.name])
 		else:
@@ -767,3 +863,27 @@ func respond_borrow_sword(pid: String, card_id: int = -1) -> Dictionary:
 	e.pending_action = {}
 	e._chain_finished()
 	return e._ok("交出武器")
+
+
+func place_delay(user: PlayerState, target: PlayerState, card: Dictionary) -> Dictionary:
+	# Placement is a target event, never a nullification window.
+	var move := {"stage":"judge","target":target.player_id,"user":user.player_id,"card":card}
+	if user != target and e._events.green(move):
+		return e._ok("等待绿尸")
+	if user != target and target.hero_name == "刘晓珲" and not target.no_skills:
+		e.pending_action = {"type":"await_skill","skill":"爱玩","player":target.player_id,"target":user.player_id,"before":move}
+	else:
+		e.pending_action = move
+		_close_nullify()
+	return e._ok("使用延时锦囊")
+
+
+func counter_order(pa: Dictionary, exclude: String = "") -> Array[String]:
+	var result: Array[String] = []
+	var anchor: String = pa.get("target",pa.get("weapon_holder",pa.get("user","")))
+	var start := maxi(0,e.seat_order.find(anchor))
+	for step in e.seat_order.size():
+		var seat: String = e.seat_order[(start + step) % e.seat_order.size()]
+		if seat != exclude and e.players[seat].is_alive and _holds_nullification(seat):
+			result.append(seat)
+	return result

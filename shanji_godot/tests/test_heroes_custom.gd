@@ -96,7 +96,8 @@ func _test_wang_yi() -> void:
 	wy.hp = 4
 	eng.current_player_id = "p0"
 	eng.turn_phase = ENGINE.TurnPhase.PLAY
-	_check(eng._effective_attack_range(wy, "p1") >= 2, "出牌阶段王熠范围 +1")
+	eng._enter_play()
+	_check(wy.wang_active and wy.distance_to("p1", eng.seat_order, eng.players) == 1, "王熠出牌阶段距离修正")
 
 
 func _test_bingwang() -> void:
@@ -110,15 +111,21 @@ func _test_bingwang() -> void:
 		_card(2, 1, 2, 0, 1, "闪"),
 		_card(3, 2, 3, 0, 2, "大台北"),
 	]
-	eng._attack._bingwang_tuck(wy, "p1")
-	_check(wy.hand_cards.size() == 2, "兵王扣了 1 张（目标 1 血）")
+	eng.current_player_id = "p0"
+	eng._enter_play()
+	liu.hand_cards.clear()
+	liu.hand_cards.append(_card(4, 1, 2, 0, 1, "闪"))
+	_check(eng.play_card("p0",1,["p1"] as Array[String]).success, "王熠出肘")
+	_check(eng.pending_action.get("skill") == "兵王","选择扣牌")
+	_check(eng.use_skill("p0","响应技能",{"skill":"兵王","ids":[2],"accept":true}).success,"选一张手牌")
+	_check(wy.hand_cards.size() == 1, "使用肘并扣了一张")
+	eng.respond_dodge("p1",4)
 	_check(eng._bingwang.has("p1"), "扣置记录挂在目标身上")
 	## 【兵王】的归还在「出牌阶段结束」——也就是 end_turn 里，而不是 _finish_turn 之后。
 	eng.current_player_id = "p0"
 	eng.turn_phase = ENGINE.TurnPhase.PLAY
-	eng.pending_action = {}
 	eng.end_turn("p0")
-	_check(wy.hand_cards.size() == 3, "出牌阶段结束退回扣置牌（实际 %d）" % wy.hand_cards.size())
+	_check(wy.hand_cards.size() == 1 and not eng._find_hand_card(liu,2).is_empty(),"出牌阶段结束扣牌归武器持有者")
 
 
 func _test_conversion() -> void:

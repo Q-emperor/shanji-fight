@@ -85,6 +85,7 @@ func engine_with(n: int, heroes: Array = [], brawl: bool = false) -> GameEngine:
 				want = _quiet_hero(used)
 			used.append(want)
 			choices["p%d" % i] = want
+	eng.test_layout = true
 	var ok := eng.start_game(choices, brawl)
 	check(ok, "start_game n=%d heroes=%s" % [n, str(heroes)])
 	_normalize_seating(eng, n)
@@ -384,13 +385,13 @@ func test_hero_pinning() -> void:
 							run, seats, String(eng.get_player("p0").hero_name)]
 	check(bad == 0, "240 局里点名的武将没被抢走、一桌也不重名（%s）" % detail)
 
-	## 两个人点同一个将：只能有一个如愿，另一个退回随机，绝不能同桌同名。
+	## 两个人点同一个将：保留两个选择。
 	var dup := raw_engine(4)
 	dup.start_game({"p0": "大乔", "p1": "大乔"})
 	var dup_names: Array[String] = []
 	for pid in dup.seat_order:
 		dup_names.append(String(dup.get_player(pid).hero_name))
-	check(dup_names.count("大乔") == 1, "撞车的后选者拿到别的将：%s" % str(dup_names))
+	check(dup_names.count("大乔") == 2, "两位玩家都可以点名大乔：%s" % str(dup_names))
 	## 名字不在将池里（手改存档、旧版本将名）也不许开空将。
 	var ghost := raw_engine(3)
 	ghost.start_game({"p0": "不存在的人"})
@@ -564,6 +565,7 @@ func test_barbarian_and_rattan() -> void:
 		if pid == "p2":
 			p2_was_asked = true
 		check(bool(eng.respond_aoe(pid, -1)["success"]), "aoe 响应 %s" % pid)
+		clear_nullify(eng)
 		clear_peach(eng)
 	check(not p2_was_asked, "藤甲未被询问（免疫）")
 	check(eng.players["p2"].hp == int(hp_map["p2"]), "藤甲免疫跑操")
@@ -1295,6 +1297,7 @@ func test_archery_draw2_peach_garden() -> void:
 			check(bool(eng.respond_aoe(pid, 1301)["success"]), "月考：p1 出闪")
 		else:
 			check(bool(eng.respond_aoe(pid, -1)["success"]), "月考：响应 %s" % pid)
+		clear_nullify(eng)
 		clear_peach(eng)
 	check(int(eng.players["p1"].hp) == int(hp_map["p1"]), "出闪者不受月考伤害")
 	for pid in eng.seat_order:
@@ -1306,15 +1309,17 @@ func test_archery_draw2_peach_garden() -> void:
 	var hn: int = eng.players[cur].hand_cards.size()
 	give_card(eng, cur, mk_card(1302, 1, 3, "底盘", 1, 5))
 	check(bool(eng.play_card(cur, 1302, [])["success"]), "使用底盘")
+	clear_nullify(eng)
 	check(eng.players[cur].hand_cards.size() == hn + 2, "底盘：-1 用牌 +2 摸牌 = 净 +1")
 	# 桃园结义
 	var hurt := "p2"
 	(eng.players[hurt]).hp = maxi(1, int(eng.players[hurt].hp) - 1)
 	var hurt_hp0: int = eng.players[hurt].hp
 	set_turn(eng, cur)
-	give_card(eng, cur, mk_card(1303, 1, 6, "桃园结义", 1, 7))
-	check(bool(eng.play_card(cur, 1303, [])["success"]), "使用桃园结义")
-	check(int(eng.players[hurt].hp) == hurt_hp0 + 1, "桃园结义回复受伤角色")
+	give_card(eng, cur, mk_card(1303, 1, 6, "放假", 1, 7))
+	check(bool(eng.play_card(cur, 1303, [])["success"]), "使用放假")
+	clear_nullify(eng)
+	check(int(eng.players[hurt].hp) == hurt_hp0 + 1, "放假回复受伤角色")
 
 
 func test_armor_weapon_effects() -> void:
@@ -1381,7 +1386,7 @@ func test_armor_weapon_effects() -> void:
 
 
 ## 选将发牌：每个座位三张牌面、同座位内不重样；
-## 撞车的自选由 start_game 随机补位，一桌不会出现两个同名武将。
+## 同一角色可以跨座位重复出现。
 func test_hero_draft() -> void:
 	var offers: Array = HeroData.deal_offers(8)
 	check(offers.size() == 8, "发牌：8 个座位各一份")
@@ -1402,8 +1407,8 @@ func test_hero_draft() -> void:
 	var names: Array = []
 	for pid in collide.seat_order:
 		names.append(str(collide.players[pid].hero_name))
-	check(_distinct(names).size() == 5, "自选撞车：一桌武将不重样")
-	check(names.count("关羽") == 1, "自选撞车：关羽只发出去一张")
+	check(_distinct(names).size() == 1, "全桌可同选关羽")
+	check(names.count("关羽") == 5, "五名角色均选中关羽")
 
 	var bad: GameEngine = ENGINE.new()
 	bad.add_player("p0", "玩家0")
@@ -1508,7 +1513,10 @@ func test_zhangba_range() -> void:
 	var eng: GameEngine = ENGINE.new()
 	for i in 8:
 		eng.add_player("w%d" % i, "玩家%d" % i)
-	check(eng.start_game({}, false), "蛇矛：8 人局开局")
+	var choices := {}
+	for i in 8:
+		choices["w%d" % i] = ["刘备","甘宁","黄盖","大乔","孙权","关羽","赵云","张辽"][i]
+	check(eng.start_game(choices,false),"蛇矛：8 人局开局")
 	var cur := eng.current_player_id
 	set_turn(eng, cur)
 	var me: GameEngine.PlayerState = eng.players[cur]

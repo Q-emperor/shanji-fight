@@ -1,7 +1,7 @@
 class_name CardData
 
 ## 卡牌静态数据表，由 Python 版 game.py 的 create_deck() 逐张移植。
-## 一副牌共 116 张：基本牌 63 + 锦囊牌 33 + 装备牌 20。
+## 一副牌共 122 张：基本牌 63 + 锦囊牌 39 + 装备牌 20。
 ## create_deck() 返回固定顺序的牌堆，洗牌由引擎自行负责。
 ##
 ## 字典字段：card_id / suit / number / card_type / kind / name / attack_range。
@@ -38,7 +38,7 @@ enum StratagemKind {
 	DRAW2 = 3, ## 底盘
 	DISCARD = 4, ## 小测
 	STEAL = 5, ## 融侨楼废墟
-	PEACH_GARDEN = 6, ## 桃园结义
+	PEACH_GARDEN = 6, ## 放假
 	BORROW_SWORD = 7, ## 借刀杀人
 	NULLIFICATION = 8, ## 烦死了
 	HARVEST = 9, ## 家委会（五谷丰登）
@@ -47,6 +47,9 @@ enum StratagemKind {
 	VOID = 12, ## 无（弃延时锦囊 / 受伤时变摸牌）
 	DELAY = 13, ## 延时锦囊（3 回合后摸 3 张）
 	DICE = 14, ## 骰子（猜 6 点，中了 1 伤害，没中摸 1）
+	PHYSICS = 15,
+	MATH = 16,
+	CHEMISTRY = 17,
 }
 
 enum EquipKind {
@@ -56,7 +59,7 @@ enum EquipKind {
 	HORSE_MINUS = 3, ## -1 马
 }
 
-const DECK_SIZE := 116
+const DECK_SIZE := 122
 const ELBOW_VARIANTS := ["文", "理", "体"]
 
 const SUIT_CN := ["黑桃", "红桃", "梅花", "方块"] ## 下标与 Suit 枚举一致
@@ -80,7 +83,7 @@ static func rank_label(number: int) -> String:
 	return String({11: "J", 12: "Q", 13: "K"}.get(number, str(number)))
 
 
-## 构造完整牌堆（116 张），card_id 按加入顺序从 0 递增。
+## 构造完整牌堆（122 张），card_id 按加入顺序从 0 递增。
 static func create_deck() -> Array[Dictionary]:
 	var deck: Array[Dictionary] = []
 
@@ -89,6 +92,13 @@ static func create_deck() -> Array[Dictionary]:
 	_append_peaches(deck)
 	_append_stratagems(deck)
 	_append_equipment(deck)
+	# 旧卡编号保持不变。学科独立于肘的 variant。
+	for spec in [[StratagemKind.PHYSICS, "物竞", 7, Suit.HEARTS, Suit.SPADES],
+			[StratagemKind.MATH, "数竞", 8, Suit.DIAMONDS, Suit.CLUBS],
+			[StratagemKind.CHEMISTRY, "化竞", 9, Suit.HEARTS, Suit.CLUBS]]:
+		for suit in spec.slice(3):
+			_add_card(deck, suit, spec[2], CardType.STRATAGEM, spec[0], spec[1], 0)
+			deck.back()["subject"] = spec[1].left(1)
 
 	assert(deck.size() == DECK_SIZE, "牌堆数量应为 %d，实际为 %d" % [DECK_SIZE, deck.size()])
 	return deck
@@ -164,8 +174,8 @@ static func _append_stratagems(deck: Array[Dictionary]) -> void:
 	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.STEAL, "融侨楼废墟", [
 		[Suit.SPADES, 5], [Suit.CLUBS, 6], [Suit.DIAMONDS, 7], [Suit.SPADES, 8]
 	])
-	# 桃园结义 x1
-	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.PEACH_GARDEN, "桃园结义", [
+	# 放假 x1
+	_add_pairs(deck, CardType.STRATAGEM, StratagemKind.PEACH_GARDEN, "放假", [
 		[Suit.HEARTS, 7]
 	])
 	# 借刀杀人 x2
@@ -281,7 +291,11 @@ static func _add_card(
 
 ## 牌名 -> 规则说明。悬停提示、右键查牌和「牌义」图鉴都读这张表。
 ## 移植自 Python 版 game.py 的 CARD_DESC / EQUIP_DESC。
+const COMPETITION_DESC := "单目标普通锦囊。指定自己以外的一名存活角色，可选队友，无距离限制。先结算【烦死了】，双方再各自暗选虚拟【肘】或【闪】，锁定后同时公开。空手也可选择，不消耗牌，无花色、点数，不算使用或打出。选择相同，使用者对目标造成 1 点伤害。不同则无伤害。超时或由电脑操作时随机选择。"
 const CARD_DESC := {
+	"物竞": "物理竞赛。" + COMPETITION_DESC,
+	"数竞": "数学竞赛。" + COMPETITION_DESC,
+	"化竞": "化学竞赛。" + COMPETITION_DESC,
 	"肘": "出牌阶段，对攻击范围内的一名角色使用。目标需打出【闪】，否则受到 1 点伤害。",
 	"文肘": "出牌阶段，对攻击范围内的一名角色使用。目标需打出【闪】，否则受到 1 点伤害。无对应学科技能时与普通【肘】完全相同。",
 	"理肘": "出牌阶段，对攻击范围内的一名角色使用。目标需打出【闪】，否则受到 1 点伤害。无对应学科技能时与普通【肘】完全相同。",
@@ -292,15 +306,15 @@ const CARD_DESC := {
 	"垫脚": "出牌阶段，对一名其他角色使用。双方轮流打出【肘】，先不出者受到 1 点伤害。",
 	"跑操": "出牌阶段，对所有其他角色使用。每人需打出一张【肘】，否则受到 1 点伤害。",
 	"月考": "出牌阶段，对所有其他角色使用。每人需打出一张【闪】，否则受到 1 点伤害。",
-	"底盘": "出牌阶段，对自己使用。摸两张牌。",
+	"底盘": "出牌阶段，对自己使用。摸两张牌。原牌均为红色。黑牌转化时点数不变，本次随机视为红桃或方块，各占一半。",
 	"小测": "出牌阶段，对距离 1 以内的一名其他角色使用。弃置其区域里的一张牌。",
 	"融侨楼废墟": "出牌阶段，对距离 1 以内的一名其他角色使用。获得其区域里的一张牌。",
-	"桃园结义": "出牌阶段使用。所有角色各回复 1 点体力（已满者无效）。",
+	"放假": "所有受伤角色依次回复 1 点体力。每人回复前可分别抵消。",
 	"借刀杀人": "出牌阶段，对装备区里有武器的一名其他角色使用。令其对指定目标出【肘】，否则将武器交给你。",
-	"烦死了": "当一张锦囊牌对一名角色生效前，任何人可打出，抵消该锦囊的效果。",
+	"烦死了": "任何人可在锦囊生效前打出。群体锦囊仅抵消对当前角色的效果。可连续反制，奇数抵消、偶数恢复。延时锦囊仅在判定牌公布前的判定窗口可抵消，放置时不能抵消。从当前目标起按座次询问，不可连续反制自己的牌。",
 	"家委会": "出牌阶段，对所有角色使用。亮出等同存活人数的牌，按行动顺序各选一张。",
 	"音游": "出牌阶段，对一名其他角色使用，放入其判定区。判定红桃：完美，本回合不受影响；方块：本回合不能摸牌；黑桃：本回合不能使用技能；梅花：跳过回合并失去 1 点体力。",
-	"直升机": "出牌阶段，对自己使用，放入判定区。判定为黑桃 2~9 时受 3 点雷电伤害，否则传给下家判定区。",
+	"直升机": "出牌阶段，对自己使用，放入判定区。判定为黑桃 2~9 时受 3 点雷电伤害，否则顺座传给首名没有直升机的其他存活角色，无人可接则弃置。",
 	"青龙偃月刀": "攻击范围 3。当你使用的【肘】被【闪】抵消时，你可以立即对该目标再使用一张【肘】。",
 	"雌雄双股剑": "（本版还没做这条特效）攻击范围 2。你使用【肘】指定异性角色为目标后，可令其弃一张牌或让你摸一张牌。",
 	"寒冰剑": "攻击范围 2。当你造成伤害时，可改为弃置目标的两张牌。",
@@ -340,6 +354,7 @@ const CARD_ORIGIN := {
 	"月考": "万箭齐发",
 	"家委会": "五谷丰登",
 	"音游": "乐不思蜀",
+	"放假": "桃园结义",
 	"直升机": "闪电",
 }
 
@@ -373,6 +388,8 @@ static func variant_of(card: Dictionary) -> String:
 
 ## 这张牌的规则说明，查不到返回占位文案。
 static func desc_of(card_name: String) -> String:
+	if card_name == "桃园结义":
+		card_name = "放假"
 	return String(CARD_DESC.get(card_name, "无额外说明"))
 
 

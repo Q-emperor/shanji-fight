@@ -1618,7 +1618,7 @@ func _check_mode_wiring(menu: Node) -> void:
 
 	## 身份局人机锁死在 4 个以上：引擎那边 4 个人就发得出身份，但单机这一档
 	## 给的是标准 5 人局，低于 4 个的选项根本不该摆在数量框里。
-	_eq("身份局数量框只给 4~8", bots.get_item_count(), 5)
+	_eq("身份局数量框只给 4 或 7", bots.get_item_count(), 2)
 	_eq("身份局数量框第一个是 4 个", int(bots.get_item_id(0)), 4)
 
 	## 值被压到下限以下（比如 --bots 2）时，sync 要把它抬回 4 并把选中项跟着挪过去。
@@ -1627,8 +1627,8 @@ func _check_mode_wiring(menu: Node) -> void:
 	_eq("低于下限抬回 4 个", int(menu.get("_bot_count")), 4)
 	_eq("抬回后选中第一项", bots.selected, 0)
 	## 玩家真去点最低那一档，读的也是项目 id 而不是 index（重建列表后两者已经不对应了）。
-	bots.item_selected.emit(2)
-	_eq("点第三项读到 6 个", int(menu.get("_bot_count")), 6)
+	bots.item_selected.emit(1)
+	_eq("点第二项读到 7 个", int(menu.get("_bot_count")), 7)
 
 	## 玩家自己调过数量后，切模式要按新模式重置（2V2 的 4 人是硬规则）。
 	menu.set("_bot_count", 7)

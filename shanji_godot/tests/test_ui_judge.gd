@@ -81,6 +81,9 @@ func _check_lightning_self_cast(table: Control) -> void:
 	var eng := _engine(table)
 	_set_my_play_turn(table, eng)
 	eng.get_player(HUMAN).judge_area = []
+	# 固定一张本人的反制牌，验证使用者也能回应，避免随机发牌影响结果。
+	eng.get_player(HUMAN).hand_cards.append(_mk_card(903, 0, 8, "烦死了",
+			CardData.CardType.STRATAGEM, CardData.StratagemKind.NULLIFICATION))
 	var card := _mk_card(902, 0, 1, "直升机", CardData.CardType.STRATAGEM,
 			CardData.StratagemKind.LIGHTNING)
 	eng.get_player(HUMAN).hand_cards.append(card)
@@ -95,11 +98,8 @@ func _check_lightning_self_cast(table: Control) -> void:
 	if int(table.get("selected_card_id")) != 902 or not eng.get_player(HUMAN).judge_area.is_empty():
 		_fails.append("点本人不应提交【直升机】")
 	(table.get("_play_zone") as Panel).gui_input.emit(_click_event())
-	## 打出【直升机】后引擎开了一段【烦死了】响应窗口，牌桌靠节拍器逐拍推进；
-	## 这里一口气让机器人答完，再断言牌最终落进判定区。
-	var bots = table.get("bots")
-	if bots != null:
-		bots.call("settle")
+	if eng._pending_type() == "await_nullify":
+		_fails.append("放置直升机不得出现反制窗口")
 	if eng.get_player(HUMAN).judge_area.is_empty():
 		_fails.append("点击出牌区后【直升机】没有进判定区")
 

@@ -21,9 +21,8 @@ from host_bridge import EngineHost, default_port as free_host_port
 ## 2V2 每队几人（凑不够就开不了桌）。宿主那边是同一套规则，这里只用来校验。
 TEAM_PLAYERS = 4
 
-## 身份局至少要几张座位：主公、忠臣、反贼、内奸各一个，少一个就发不出这套身份。
-## 单人档那个「人机从 3 个起」的下限算的是同一个数（连本人一起 4），两边不许各写一份。
-MIN_IDENTITY_SEATS = 4
+## 身份局仅支持 5 人和 8 人。
+MIN_IDENTITY_SEATS = 5
 
 ## 选将牌池：开机时从宿主问来（heroes op），所以这份名单永远就是引擎那份。
 ## 填进来之前它为空，建房/加入都会等到宿主报到处才有桌子可开，见 run()。
@@ -98,9 +97,8 @@ def start_flags(mode: str, total: int) -> dict:
         return {"ok": False,
                 "error": f"{spec['text']} 需要 {spec['seats']} 个座位，"
                          f"当前 {total} 个，请补人或换模式"}
-    ## 身份局不足 4 座以前是按大乱斗兜底开起来的，房主选的模式和实际打的模式
-    ## 于是两回事，界面上那句「自动转大乱斗」也是给这一条打的补丁。现在不转了：
-    ## 人是房主自己往里补的（加人机也算），坐够了才轮到他按开始。
+    if mode == "identity" and total not in (5, 8):
+        return {"ok": False, "error": "身份局限 5 或 8 人，4 人请选择 2V2"}
     lowest = spec["min_seats"]
     if total < lowest:
         return {"ok": False,
@@ -125,11 +123,12 @@ HERO_OFFER_COUNT = 3
 PENDING_SINGLE = {
     "await_play": "player", "await_dodge": "target", "await_duel": "current",
     "await_borrow_sword": "player", "await_pick_card": "player",
+    "await_skill": "player", "await_qin": "player",
     "await_weapon_choice": "player", "await_harvest": "picker",
     "await_axe_discard": "player",
     "await_fanjian": "target",
 }
-PENDING_QUEUE = {"await_aoe": "queue", "await_nullify": "ask_queue",
+PENDING_QUEUE = {"await_competition": "waiting", "await_aoe": "queue", "await_nullify": "ask_queue",
                  "await_peach": "ask_queue"}
 ## 没有悬挂询问时，这两个阶段是「该这个人出牌/弃牌」，同样要催。
 PENDING_PHASES = ("出牌阶段", "弃牌阶段")
@@ -435,24 +434,13 @@ class Room:
                                            "data": self.chat_log[-30:]}, server)
 
     def _roles_secret(self) -> bool:
-        """这一局别人的身份要不要对你藏起来。
-
-        身份局按「会不会泄给对手」定，而不是按有没有机器人：桌上多一个真人，
-        就等于多一个人知道你旁边那位是忠臣。纯人机房（只有一个真人）照旧明牌，
-        那是给新人认路的——没有可泄密的对象，亮着反而看得懂。
-        混合局里人机那几把椅子也照旧亮着（见 _role_hidden_for）：要藏的只有真人之间。
-        2V2 走的是另一条规矩，而且按档位分：明牌档四家本来全亮，什么都不用藏；
-        谜底档队籍开局就讲清楚，但对面谁是主公属于模式自己的隐藏信息，
-        摊开就等于第一个回合把对面点死，所以不分人机房一律按住。
-        大乱斗本来就没有身份，不在此列。
-        """
+        """身份局含机器人在内统一暗置，2V2 由房间模式决定。"""
         eng = self.hstate
         if eng.get("brawl_mode"):
             return False
         if eng.get("team_mode"):
             return not eng.get("team_open")
-        humans = [pid for pid in self.seats if not pid.startswith("bot_")]
-        return len(humans) >= 2
+        return True
 
     async def announce_roles_secret(self, server) -> bool:
         """开局把保密这件事写进公屏日志：提示只闪一下，走神的人整局都在猜。"""
@@ -462,13 +450,7 @@ class Room:
                 await self.log_line(
                         "对队友翻开身份牌；对面两位的身份不公开，谁是主公自己读", server)
             else:
-                line = "身份牌只对自己可见：主公那一格永远亮着，" \
-                       "其余真人的身份要等他阵亡才会翻开"
-                bots = [pid for pid in self.seats if pid.startswith("bot_")]
-                if bots:
-                    ## 一句话讲清两类椅子的差别，否则玩家会以为桌上全是问号，
-                    ## 结果人机那几位的身份一直写在牌位上。
-                    line += "；桌上 %d 把人机的身份当场亮着" % len(bots)
+                line = "主公身份牌公开，其他身份仅本人可见，阵亡或终局揭晓。"
                 await self.log_line(line, server)
         return secret
 
@@ -494,10 +476,7 @@ class Room:
         if not self.hstate.get("brawl_mode") \
                 and pid == self.hstate.get("lord_player_id", ""):
             return False
-        ## 人机椅子的身份亮出来不算泄密：它读的是引擎本体，本来就看得见全桌的牌，
-        ## 按住只会让玩家多一条永远推不出来的死信息。掉线后交给 AI 代打的椅子不在此列——
-        ## 那还是真人的椅子，等他回来不该发现自己的身份早写在桌上了。
-        return not pid.startswith("bot_")
+        return True
 
     def _mask_roles(self, state: dict, viewer: str = "") -> bool:
         """把不该露面的身份就地抹成 "??"，顺带记下这一局要不要保密。
@@ -612,7 +591,13 @@ class Room:
                 server._reset_scheduled.add(self.room_id)
                 asyncio.ensure_future(server._delayed_reset(self))
         hint = self.pending_timeout
-        if hint.get("player_id"):
+        pending = state.get("pending_action") or {}
+        if pending.get("type") == "await_competition" and not self.paused:
+            for pid in pending.get("waiting", []):
+                if pid in self.clients and not self._host_drives(pid):
+                    await self.send_to(pid, {"type": "prompt_timeout", "player_id": pid,
+                                            "seconds": self.prompt_seconds}, server)
+        elif hint.get("player_id"):
             await self.send_to(hint["player_id"], {
                 "type": "prompt_timeout",
                 "player_id": hint["player_id"],
@@ -1750,16 +1735,6 @@ class GameServer:
                         await self._send_to_ws(websocket, {
                             "type": "error",
                             "message": "只能从发到的三张牌面里选：" + "、".join(offer),
-                        })
-                        continue
-                    taken = [
-                        h for pid, h in room.player_heroes.items()
-                        if pid != player_id and pid in room.clients
-                    ]
-                    if hero_name in taken:
-                        await self._send_to_ws(websocket, {
-                            "type": "error",
-                            "message": f"武将 {hero_name} 已被其他玩家选择",
                         })
                         continue
                     room.player_heroes[player_id] = hero_name

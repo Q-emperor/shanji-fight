@@ -38,13 +38,13 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 	# （如甘宁【奇袭】把装备当小测），它仍然要正常消耗，否则会重复使用。
 	var placed_in_equipment = false
 	# 延时锦囊使用后先去判定区，无懈链结束才知道该弃还是该留，这里不能进弃牌堆。
-	var into_judge_area = tag == "indulgence" or tag == "lightning"
 	var convert = e.attack_convert_skill(player, card, tag)
 	var trick_convert = e.trick_convert_tag(player, card, tag)
 	## 代答的那一路会在 play_card 内部一路走到伤害结算，先记下这张牌，
 	## 结算链开跑前由 _settle_cause_card() 把它按正常路线落进弃牌堆。
 	# 群体牌可能当场造成阵亡，取出牌时的存活名单。技能转化以实际用途决定动画。
 	var effect: String = tag
+	var converted_draw: Dictionary = {}
 	var group: Array = []
 	if tag in ["barbarian", "archery", "peach_garden", "harvest"]:
 		group = e._alive_ids_without(pid)
@@ -52,7 +52,27 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 	e._casting_card = card
 	## 先挂到待结算展示里：如果这一次出牌当场就结算完了，内部收链会统一清掉它。
 	e._hold_resolving_card(player, card)
-	if convert != "":
+	if use_as == "想玩":
+		if player.hero_name!="刘晓珲" or player.no_skills or e.card_color(card)!="black":
+			e._unhold_resolving_card(card)
+			e._casting_card = {}
+			return e._fail("想玩需要一张黑色手牌")
+		effect = "duel"
+		var duel: Dictionary = card.duplicate()
+		duel.name = "垫脚"
+		duel.kind = CardData.StratagemKind.DUEL
+		duel.card_type = CardData.CardType.STRATAGEM
+		duel.variant = ""
+		result = e._play_stratagem(player,duel,"duel",targets,"想玩")
+	elif use_as == "会玩":
+		if not player.mission_complete or player.no_skills or player.hero_name != "刘晓珲" or tag != "attack":
+			e._unhold_resolving_card(card)
+			e._casting_card = {}
+			return e._fail("不能发动会玩")
+		var converted: Dictionary = card.duplicate()
+		converted["variant"] = ""
+		result = e._play_attack(player,converted,targets,"会玩")
+	elif convert != "":
 		# 武将技能转化：关羽【武圣】红色牌当肘 / 赵云【龙胆】闪当肘（需指定目标）
 		effect = "attack"
 		result = e._play_attack(player, card, targets, convert)
@@ -60,7 +80,12 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 		# 甘宁【奇袭】：黑色牌当【小测】使用（需指定目标）
 		effect = "discard"
 		result = e._play_stratagem(player, card, trick_convert, targets, "奇袭")
-	elif use_as == "attack" and e._can_use_as_attack(player, card):
+	elif use_as == "attack" and not player.no_skills and player.hero_name == "神·薛祺畅" and e.shen_enabled(player) and int(card.suit) == CardData.Suit.CLUBS:
+		effect = "attack"
+		var plain: Dictionary = card.duplicate()
+		plain["variant"] = ""
+		result = e._play_attack(player,plain,targets,"全能的神")
+	elif use_as == "attack" and not player.no_skills and player.hero_name == "神·薛祺畅" and e._can_use_as_attack(player, card):
 		## 神·薛祺畅【全能的神】：梅花牌当【肘】。神模式开着一路自动就走到这。
 		effect = "attack"
 		result = e._play_attack(player, card, targets, "全能的神")
@@ -70,10 +95,18 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 		effect = "peach"
 		result = e._play_basic(player, card, "peach", targets)
 	elif use_as == "dizhi" and player.hero_name == "神·林慕远" \
-			and player.lin_origin_ids.has(card_id):
+			and not player.no_skills and player.lin_origin_ids.has(card_id):
 		## 神·林慕远【古一中在恒一掌管底盘的神】：本回合原有手牌当【底盘】用
 		effect = "draw2"
-		result = e._play_stratagem(player, card, "draw2", targets)
+		converted_draw = card.duplicate()
+		converted_draw.merge({"name":"底盘","kind":CardData.StratagemKind.DRAW2,
+				"card_type":CardData.CardType.STRATAGEM,"attack_range":0},true)
+		converted_draw.erase("variant")
+		converted_draw.erase("subject")
+		if e.card_color(card) == "black":
+			converted_draw.suit = CardData.Suit.HEARTS if e._rng.randi_range(0,1)==0 else CardData.Suit.DIAMONDS
+		e._log("%s 将 %s 转化为【底盘】%s" % [player.name,e.card_label(card),e.card_label(converted_draw)])
+		result = e._play_stratagem(player, converted_draw, "draw2", targets)
 	elif tag == "yoxi":
 		result = e._play_yoxi(player)
 	elif tag == "attack" or tag == "dodge" or tag == "peach":
@@ -84,6 +117,11 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 	else:
 		result = e._play_stratagem(player, card, tag, targets)
 	e._casting_card = {}
+	if result.get("success",false) and not player.no_skills and player.hero_name == "陈日炫" and effect in ["archery","barbarian","harvest","draw2","duel","competition","discard","steal","peach_garden","borrow_sword"]:
+		if e._blocking_pending():
+			player.gather_after = true
+		else:
+			e.pending_action = {"type":"await_skill","player":pid,"skill":"专注"}
 
 	if result.get("success", false):
 		var linked: Array = []
@@ -95,16 +133,18 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 				linked = group
 			"borrow_sword":
 				linked = targets.slice(0, 2)
-			"duel", "discard", "steal", "void", "dice", "indulgence":
+			"competition", "duel", "discard", "steal", "void", "dice", "indulgence":
 				linked = targets.slice(0, 1)
 		if placed_in_equipment:
 			destination = effect
 		elif effect in ["indulgence", "lightning"]:
 			destination = "judge"
 		e.record_active_play(pid, [card], linked, destination)
+		if not converted_draw.is_empty():
+			e.recent_plays.back()["converted"] = converted_draw
 		e._number_life(player, tag)
 	if result.get("success", false) and not placed_in_equipment:
-		if into_judge_area:
+		if effect in ["indulgence","lightning"]:
 			# 延时锦囊从手牌摘出但暂存于无懈链，等结算决定去留
 			e._consume_hand_card(player, card)
 			## 还没进弃牌堆：展示归展示，弃牌堆数字先不把它算进去；
@@ -112,7 +152,8 @@ func play_card(pid: String, card_id: int, targets: Array[String] = [],
 			e._mark_resolving_kept(card)
 		else:
 			# 基本/锦囊牌（含被技能转化的装备牌）结算后置入弃牌堆
-			e._discard_hand_card(player, card)
+			if effect != "competition":
+				e._discard_hand_card(player, card)
 		## 跳过响应链（直接回出牌阶段）的牌不留在桌面中央。
 		if not e._blocking_pending():
 			e._clear_resolving_cards()
@@ -156,7 +197,7 @@ func _can_use_as_attack(player: PlayerState, card: Dictionary) -> bool:
 	if player.hero_name == "关羽" and e.card_color(card) == "red":
 		return true
 	## 神·薛祺畅【全能的神】：梅花牌均能当【肘】。
-	if player.hero_name == "神·薛祺畅" and e.shen_mode \
+	if not player.no_skills and player.hero_name == "神·薛祺畅" and e.shen_enabled(player) \
 			and int(card.get("suit", -1)) == CardData.Suit.CLUBS:
 		return true
 	return false
@@ -180,7 +221,7 @@ func _peach_convert_tag(player: PlayerState, card: Dictionary, tag: String) -> S
 	## 本身就是大台北、或者场上有真大台北时按原牌结算，不抢牌面。
 	if tag == "peach" or tag == "attack" or tag == "dodge":
 		return ""
-	if player.hero_name != "神·薛祺畅" or not e.shen_mode:
+	if player.no_skills or player.hero_name != "神·薛祺畅" or not e.shen_enabled(player):
 		return ""
 	if player.hp >= player.max_hp:
 		return ""
@@ -197,7 +238,7 @@ func _can_use_as_dodge(player: PlayerState, card: Dictionary) -> bool:
 	if tag == "attack" and player.hero_name == "赵云":
 		return true
 	## 神·薛祺畅【全能的神】：方片牌均能当【闪】。
-	if player.hero_name == "神·薛祺畅" and e.shen_mode \
+	if not player.no_skills and player.hero_name == "神·薛祺畅" and e.shen_enabled(player) \
 			and int(card.get("suit", -1)) == CardData.Suit.DIAMONDS:
 		return true
 	return false
@@ -259,6 +300,22 @@ func _open_dodge(pa: Dictionary, wait_msg: String) -> Dictionary:
 	## 当场替他答完——走的还是那个 respond_dodge，防具、伤害、阵亡一样都不绕。
 	e.pending_action = pa
 	var target: PlayerState = e.players.get(str(pa.get("target", "")))
+	var attacker: PlayerState = e.players.get(str(pa.get("attacker","")))
+	if target != null and target.is_alive and attacker != null:
+		if e._events.before_dodge(attacker,target,pa):
+			return e._ok("处理指定目标技能")
+		if target.hero_name == "陈子谦" and target.qin_marks > 0 and not target.no_skills and not pa.get("qin_checked",false):
+			e.pending_action = {"type":"await_qin","stage":"pre_dodge","player":target.player_id,
+					"source":attacker.player_id,"card":pa.card,"amount":1+int(pa.get("bonus",0)),"pre_dodge_pa":pa}
+			return e._ok("等待 %s 决定【冰冰冰】" % target.name)
+		if not pa.has("flashes") and attacker.hero_name == "余力钧" and attacker.awakened and not attacker.no_skills and e.equipment_color(attacker) == "red":
+			pa.flashes = 2
+		var locked: Dictionary = pa.get("godfather",{}).get(target.player_id,{})
+		var blocked: bool = locked.get("block",e.no_dodge(attacker,target,pa.get("card",{})))
+		if pa.get("unanswerable",false) or blocked:
+			e._settle_cause_card()
+			e._log("%s 不能响应此肘" % target.name)
+			return e._resolve_attack_hit(attacker,target,pa)
 	if target == null or not target.is_alive or e._has_dodge_answer(target):
 		return e._ok(wait_msg)
 	e._settle_cause_card()
@@ -269,6 +326,9 @@ func _open_duel(pa: Dictionary, wait_msg: String) -> Dictionary:
 	## 挂出 await_duel；轮值的那位一张肘都拿不出来就直接判他失败。
 	e.pending_action = pa
 	var cur: PlayerState = e.players.get(str(pa.get("current", "")))
+	if cur != null and not pa.get("asked",false) and e._events.assist(pa,cur.player_id):
+		return e._ok("等待代答")
+	pa.asked = true
 	if cur == null or not cur.is_alive or e._has_attack_answer(cur):
 		e._log(wait_msg)
 		return e._ok(wait_msg)
@@ -348,6 +408,8 @@ func attack_convert_skill(player: PlayerState, card: Dictionary, tag: String) ->
 func _attack_max_targets(player: PlayerState) -> int:
 	## 【方天画戟】：手里只剩这一张【肘】时能一次点三名对手，
 	## 多一个目标就是多挨一刀，所以画戟的那张肘要留到最后再打。
+	if player.hero_name == "余力钧" and player.awakened and not player.no_skills:
+		return e.seat_order.size() - 1
 	if player.has_weapon(e.HALBERD) and player.hand_cards.size() == 1:
 		return 3
 	return 1
@@ -361,11 +423,16 @@ func _play_equipment(player: PlayerState, card: Dictionary) -> Dictionary:
 	if player.hand_cards.find(card) == -1:
 		return e._fail("手牌中没有该装备")
 	player.hand_cards.erase(card)
+	e._events.balance(-1)
 	var old: Dictionary = player.equipment.get(tag, {})
 	if not old.is_empty():
 		e._to_discard(old)
 		e._after_armor_lost(player, old)
 	player.equipment[tag] = card
+	if player.hero_name == "余力钧" and not player.no_skills:
+		e.gain_mark(player,"练",1)
+		if not player.awakened and player.marks["练"] >= 3 and player.max_hp > 1:
+			e.pending_action = {"type":"await_skill","skill":"超进化","player":player.player_id}
 	match tag:
 		"weapon":
 			e._log("%s 装备【%s】（攻击范围 %d）" % [player.name, str(card.get("name", "")), int(card.get("attack_range", 1))])

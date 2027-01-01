@@ -341,7 +341,7 @@ func _on_net_message(msg: Dictionary) -> void:
 		"player_timeout_act":
 			if String(msg.get("player_id", "")) == player_id:
 				_show_toast("响应超时，服务器已自动代为操作")
-			_net_prompt_seconds = 0
+				_net_prompt_seconds = 0
 			_refresh()
 		"prompt_timeout":
 			## 服务器的托管时长：联机牌桌只拿它做显示，到点由服务器替玩家收尾。
@@ -918,13 +918,36 @@ func _update_lin_button() -> void:
 
 
 ## 「秦」计数跟着每一帧状态走：陈子谦以外或没有秦时整颗隐藏。
+var _last_inspection := 0
+
+
 func _update_qin_chip() -> void:
 	if _qin_chip == null or engine == null:
 		return
 	var me_qin: GameEngine.PlayerState = engine.players.get(player_id)
+	if me_qin != null and not spectating and me_qin.inspection_id > _last_inspection:
+		_last_inspection = me_qin.inspection_id
+		_show_toast("【爱玩】查看手牌：" + me_qin.inspection,true)
 	var qin_n: int = int(me_qin.qin_marks) if me_qin != null else 0
-	_qin_chip.visible = qin_n > 0
-	_qin_chip.text = "秦 ×%d" % qin_n
+	var parts := PackedStringArray()
+	if qin_n > 0:
+		parts.append("秦 ×%d" % qin_n)
+	if me_qin != null:
+		for key in me_qin.marks:
+			if key != "已询问":
+				parts.append("%s ×%d" % [key,me_qin.marks[key]])
+		if me_qin.weak_marks > 0:
+			parts.append("弱 ×%d" % me_qin.weak_marks)
+		if me_qin.mission_complete:
+			parts.append("会玩已达成")
+		if not me_qin.granted_skills.is_empty():
+			parts.append("广交友 ×%d" % me_qin.granted_skills.size())
+		if me_qin.awakened:
+			parts.append("已觉醒")
+	_qin_chip.visible = not parts.is_empty()
+	_qin_chip.text = "  ".join(parts)
+	if me_qin != null and me_qin.hero_name != "陈子谦":
+		_qin_chip.tooltip_text = "、".join(me_qin.granted_skills) if not me_qin.granted_skills.is_empty() else _qin_chip.text
 
 
 ## 观战 / 上桌两套界面之间切换：坐着的走操作按钮，观战的走观战条。
@@ -953,6 +976,9 @@ func _apply_mode_ui() -> void:
 		var b := _skill_buttons[s] as Button
 		if b != null:
 			b.visible = actions
+			if s in engine._competition.KINDS:
+				b.visible = actions and s in engine.get_player(player_id).recorded_names
+				b.text = "移除记录·" + s
 	if _spectate_bar != null:
 		_spectate_bar.visible = spectating
 	if _back_btn != null:
@@ -1634,7 +1660,7 @@ func _update_top_bar(state: Dictionary) -> void:
 		sk_btn.disabled = not play_turn or _has_blocking_pending(state) or skill_blocked
 		sk_btn.tooltip_text = "本回合不能使用技能（音游判定：黑桃）" if skill_blocked else ""
 	if _shen_btn != null:
-		_shen_btn.disabled = skill_blocked
+		_shen_btn.disabled = skill_blocked or engine._pending_type() == "await_competition"
 	if _lin_btn != null:
 		_lin_btn.disabled = skill_blocked
 
@@ -1721,6 +1747,8 @@ func _update_status_line(state: Dictionary) -> void:
 					picked, "点击目标出【肘】" if picked >= 2 else "继续点击手牌"]
 		elif _skill_aim == "反间":
 			_status_label.text = "【反间】交出的牌随机抽 · 点击一名其他角色"
+		elif _skill_aim in engine._competition.KINDS:
+			_status_label.text = "移除【%s】记录，点击一名其他角色使用" % _skill_aim
 		elif _skill_aim == "肘击":
 			_status_label.text = "【肘击】点击一名攻击范围内的其他角色"
 		else:
@@ -2417,6 +2445,8 @@ func _row_line(text: String, color: Color) -> Label:
 func _summary_text(info: Dictionary) -> String:
 	var out := "手牌 %d / 上限 %d" % [int(info.get("hand_count", 0)), int(info.get("hand_limit", 1))]
 	var judge: Array = info.get("judge_area", []) as Array
+	if info.get("awakening_eligible",false):
+		out += " · 已满足觉醒条件"
 	if not judge.is_empty():
 		var delayed := ""
 		for c in judge:
@@ -2951,6 +2981,8 @@ func _can_feed_skill(my: GameEngine.PlayerState) -> bool:
 	var acts := _active_skills()
 	if acts.has("制衡") and not my.zhiheng_used:
 		return true
+	if acts.has("会玩") or acts.has("天籁之音") or acts.has("可靠") or acts.has("gal高手"):
+		return true
 	return acts.has("仁德") and not my.rende_used
 
 
@@ -2983,15 +3015,15 @@ func _play_block_reason(card: Dictionary, my: GameEngine.PlayerState, opponents:
 		return ""
 	match tag_now:
 		"attack":
-			if engine._attack_limit_reached(my):
-				return "本回合已经用过【肘】"
 			if _legal_attack_targets(card, my).is_empty():
 				return "没有够得着的【肘】目标"
 			return ""
 		"dodge", "nullification":
-			return "只能在别人的牌结算时打出"
+			return "仅在对应的响应窗口打出"
 		"peach", "yoxi":
 			return "" if my.hp < my.max_hp else "体力已满，用不上【%s】" % str(card.get("name", ""))
+		"competition":
+			return "" if not engine._alive_ids_without(player_id).is_empty() else "没有其他存活角色"
 		"duel", "dice", "void":
 			return "" if not opponents.is_empty() else "没有能当【%s】目标的角色" % str(card.get("name", ""))
 		"discard":
@@ -3026,9 +3058,11 @@ func _legal_attack_targets(card: Dictionary, my: GameEngine.PlayerState) -> Arra
 		var t := engine.get_player(str(pid))
 		if t == null or not t.is_alive or not foes.has(str(pid)):
 			continue
+		if not engine.attack_allowed(my,card,t) or engine._big_dan_blocks(my,t,"attack"):
+			continue
 		if engine._armor_blocks_attack(t, card, ignore_armor, is_fire) != "":
 			continue
-		if my.distance_to(str(pid), engine.seat_order, engine.players) > my.attack_range():
+		if my.distance_to(str(pid), engine.seat_order, engine.players) > engine._effective_attack_range(my, str(pid)):
 			continue
 		out.append(str(pid))
 	return out
@@ -3049,7 +3083,7 @@ func _indulgence_targets(opponents: Array[String]) -> Array[String]:
 	var out: Array[String] = []
 	for pid in opponents:
 		var t := engine.get_player(pid)
-		if t != null and not engine._judge_area_has(t, "indulgence"):
+		if t != null and (t.hero_name != "陈裕宸" or t.no_skills) and not engine._judge_area_has(t, "indulgence"):
 			out.append(pid)
 	return out
 
@@ -3059,11 +3093,11 @@ func _steal_targets(my: GameEngine.PlayerState, opponents: Array[String]) -> Arr
 	var out: Array[String] = []
 	for pid in opponents:
 		var t := engine.get_player(pid)
-		if t == null or t.hero_name == "陆逊":
+		if t == null or t.hero_name == "陆逊" or (t.hero_name == "陈裕宸" and not t.no_skills):
 			continue
 		if t.hand_cards.is_empty() and t.equipment_cards().is_empty():
 			continue
-		if my.distance_to(pid, engine.seat_order, engine.players) <= 1:
+		if (my.hero_name == "陈日炫" and not my.no_skills) or my.distance_to(pid, engine.seat_order, engine.players) <= 1:
 			out.append(pid)
 	return out
 
@@ -3139,6 +3173,8 @@ func _legal_targets(card: Dictionary) -> Array[String]:
 	match tag:
 		"attack":
 			return _legal_attack_targets(card, my)
+		"competition":
+			return engine._alive_ids_without(player_id)
 		"duel", "dice", "void":
 			return opponents
 		"discard":
@@ -3251,7 +3287,7 @@ func _marked_pids(state: Dictionary) -> Array[String]:
 		return []
 	var out: Array[String] = []
 	for pid in _legal_targets(card):
-		if _clickable(pid):
+		if GameEngine.card_tag(card) == "competition" or _clickable(pid):
 			out.append(pid)
 	return out
 
@@ -3352,10 +3388,12 @@ func _pending_waits_for_me(pa: Dictionary) -> bool:
 		return false
 	var t := String(pa.get("type", ""))
 	match t:
-		"await_play":
+		"await_play", "await_qin", "await_skill":
 			return String(pa.get("player", "")) == player_id
 		"await_dodge":
 			return String(pa.get("target", "")) == player_id
+		"await_competition":
+			return player_id in pa.waiting
 		"await_duel":
 			return String(pa.get("current", "")) == player_id
 		"await_aoe":
@@ -3725,11 +3763,11 @@ func _on_player_row_clicked(event: InputEvent, pid: String) -> void:
 		_play_selected([pid])
 		return
 	## 2V2：队友不能成为牌的目标。
-	if engine.team_mode and pid != player_id and not engine.foes_of(player_id).has(pid):
+	if tag != "competition" and engine.team_mode and pid != player_id and not engine.foes_of(player_id).has(pid):
 		_show_toast("%s 是你的队友，不能成为目标" % _display_name(pid))
 		return
 	if tag == "nullification":
-		_show_toast("【烦死了】只能在他人使用锦囊时响应")
+		_show_toast("【烦死了】仅能在锦囊生效前响应")
 		return
 	if tag == "borrow_sword":
 		_pick_borrow_target(pid)
@@ -3810,6 +3848,10 @@ func _pick_borrow_target(pid: String) -> void:
 ## 技能瞄准模式下点击玩家：把已选手牌交出去。
 func _fire_skill_aim(pid: String) -> void:
 	var skill := _skill_aim
+	if skill in engine._competition.KINDS:
+		_clear_aim()
+		_do_respond(engine.use_skill(player_id,"还要学数学呢",{"name":skill,"target":pid}))
+		return
 	if skill == "反间":
 		## 【反间】不吃手牌选择：那张牌由引擎随机抽，这里只把目标送过去。
 		_clear_aim()
@@ -3839,7 +3881,7 @@ func _fire_skill_aim(pid: String) -> void:
 		_after_action()
 		return
 	_clear_aim()
-	if pid == player_id:
+	if pid == player_id and skill != "天籁之音":
 		_show_toast("【%s】的目标必须是其他角色" % skill)
 		_refresh()
 		return
@@ -3873,7 +3915,7 @@ func _toggle_shen_mode() -> void:
 	## 规则侧也认这个开关：关掉之后红桃/梅花/方片/黑桃都不再被当成对应牌，
 	## 响应链（求桃、无懈、闪）也跟着退回原牌面。
 	if engine != null:
-		engine.set_shen_mode(_shen_mode)
+		engine.use_skill(player_id,"神模式",{"on":_shen_mode})
 	_shen_as = ""
 	if _shen_btn != null:
 		_shen_btn.text = "神模式 ON" if _shen_mode else "神模式"
@@ -4073,7 +4115,7 @@ func _needs_target(card: Dictionary) -> bool:
 	if card.is_empty():
 		return false
 	match GameEngine.card_tag(card):
-		"attack", "duel", "discard", "steal", "borrow_sword", "indulgence", "void", "dice":
+		"attack", "competition", "duel", "discard", "steal", "borrow_sword", "indulgence", "void", "dice":
 			return true
 	return false
 
@@ -4193,8 +4235,11 @@ func _update_response_panel(state: Dictionary) -> void:
 		_nullify_skip_key = ""
 	## 选牌模式只服务两个问句，别的状态一进来就收掉：
 	## 留着它的话，下一次点手牌会被当成还在挑弃牌。
-	if String(pa.get("type", "")) != "await_axe_discard" and not _in_my_discard(state):
+	if String(pa.get("type", "")) not in ["await_axe_discard","await_skill"] and not _in_my_discard(state):
 		_close_hand_pick()
+	if pa.get("type") == "await_competition" and player_id not in pa.waiting:
+		var tip := "已锁定，等待对方选择" if player_id in [pa.source,pa.target] else "等待双方暗选"
+		_build_response("【%s】%s" % [pa.card.name,tip],[])
 	if pa.is_empty() or not _pending_waits_for_me(pa):
 		if String(state.get("turn_phase_name", "")) == "DISCARD" \
 				and String(state.get("current_player_id", "")) == player_id:
@@ -4209,6 +4254,13 @@ func _update_response_panel(state: Dictionary) -> void:
 					["出【闪】", func(): _respond_with("dodge", func(cid): return engine.respond_dodge(player_id, cid))],
 					["放弃", func(): _do_respond(engine.respond_dodge(player_id, -1))],
 			])
+		"await_competition":
+			_build_response("【%s】暗选，不消耗手牌" % pa.card.name, [
+				["锁定【肘】", _choose_competition.bind("肘")],
+				["锁定【闪】", _choose_competition.bind("闪")],
+			])
+			_prompt_note = "随机选择"
+			_prompt_auto = func(): _choose_competition("肘" if randi_range(0,1)==0 else "闪")
 		"await_duel":
 			_build_response("【垫脚】轮到你出【肘】" + _pick_hint("attack"), [
 					["出【肘】", func(): _respond_with("attack", func(cid): return engine.respond_duel(player_id, cid))],
@@ -4230,12 +4282,33 @@ func _update_response_panel(state: Dictionary) -> void:
 				## 摆个灰按钮让全桌等玩家点一下「不出」纯属排队，直接替他跳过。
 				_auto_skip_nullify(state)
 				return
-			var label := "是否对【%s】使用【烦死了】%s" % [trick2, _pick_hint("nullification")]
-			if not bool(pa.get("effective", true)):
-				label = "【%s】已被抵消，是否再无懈？" % trick2
+			var who := String(pa.get("target", pa.get("weapon_holder", "")))
+			var scope := "对 " + _name_of(state, who) if who != "" else ""
+			if pa.get("stage") == "judge_effect":
+				scope += "（判定前）"
+			var verb := "抵消" if pa.get("effective", true) else "恢复"
+			var label := "用【烦死了】%s【%s】%s的效果？%s" % [verb, trick2, scope, _pick_hint("nullification")]
 			_build_response(label, [
 					["出【烦死了】", func(): _respond_with("nullification", func(cid): return engine.respond_nullify(player_id, true, cid))],
 					["不出", func(): _do_respond(engine.respond_nullify(player_id, false, -1))],
+			])
+		"await_skill":
+			var skill := String(pa.skill)
+			var need := int(pa.get("need", 0))
+			if need > 0:
+				_open_hand_pick(state, need, skill)
+			else:
+				_close_hand_pick()
+			var info := "是否发动【%s】？" % skill
+			if pa.has("prompt"):
+				info = str(pa.prompt)
+			if skill == "周P":
+				info = "发动【周P】少摸一张牌，追加一次出牌阶段？"
+			if need > 0:
+				info += " 选 %d 张手牌 %s" % [need, _hand_pick_note()]
+			_build_response(info, [
+				["发动", func(): _answer_skill(skill, true), need > 0 and _hand_pick_ids.size() != need],
+				["放弃", func(): _answer_skill(skill, false)],
 			])
 		"await_qin":
 			var src2 := _name_of(state, String(pa.get("source", "")))
@@ -4254,7 +4327,7 @@ func _update_response_panel(state: Dictionary) -> void:
 			var dying_pid := String(pa.get("dying", ""))
 			var dying_name := "你" if dying_pid == player_id else _name_of(state, dying_pid)
 			var pid2 := _response_id("peach")
-			_build_response("%s 濒死，是否使用【大台北】？%s" % [dying_name, _pick_hint("peach")], [
+			_build_response("%s 濒死，使用【大台北】预计回复 %d 点。是否救援？%s" % [dying_name,int(pa.get("expected_heal",1)), _pick_hint("peach")], [
 					["出【大台北】", func(): _respond_with("peach", func(cid): return engine.respond_peach(player_id, true, cid)), pid2 < 0],
 					["不出", func(): _do_respond(engine.respond_peach(player_id, false, -1))],
 			])
@@ -4293,6 +4366,17 @@ func _update_response_panel(state: Dictionary) -> void:
 		_:
 			pass
 	_sync_prompt_countdown(state)
+
+
+func _choose_competition(choice: String) -> void:
+	_do_respond(engine.use_skill(player_id,"竞赛选择",{"choice":choice}))
+
+
+func _answer_skill(skill: String, accept: bool) -> void:
+	var ids := _hand_pick_ids.duplicate()
+	_close_hand_pick()
+	var response: Dictionary = engine.use_skill(player_id, "响应技能", {"skill":skill,"accept":accept,"ids":ids})
+	_do_respond(response)
 
 
 var _nullify_skip_key := ""
@@ -4669,14 +4753,16 @@ func _prompt_waits_me(state: Dictionary) -> bool:
 func _prompt_key_of(state: Dictionary) -> String:
 	var pa: Dictionary = state.get("pending_action", {})
 	var logs: Array = state.get("game_log", [])
-	return "%s|%s|%d|%d" % [String(pa.get("type", "discard")), _prompt_responder(pa),
-			int(state.get("turn_number", 0)), logs.size()]
+	return "%s|%s|%d|%d|%s|%s|%s" % [String(pa.get("type", "discard")), _prompt_responder(pa),
+			int(state.get("turn_number", 0)), logs.size(), pa.get("target",""),pa.get("effective",true),pa.get("skill","")]
 
 
 func _prompt_responder(pa: Dictionary) -> String:
 	match String(pa.get("type", "")):
 		"await_dodge":
 			return String(pa.get("target", ""))
+		"await_competition":
+			return player_id if player_id in pa.waiting else ""
 		"await_duel":
 			return String(pa.get("current", ""))
 		"await_aoe", "await_nullify", "await_peach":
@@ -4702,6 +4788,8 @@ func _prompt_responder(pa: Dictionary) -> String:
 ## 把它们也做成按钮，玩家点到的只是一句驳回，还不如不摆。
 func _active_skills() -> Array[String]:
 	var out: Array[String] = []
+	if _my_hero_name() == "郭伟宸":
+		out.append_array(["物竞","数竞","化竞"])
 	for s in HeroData.skills(_my_hero_name()):
 		var sd: Dictionary = s
 		var name := String(sd.get("name", ""))
@@ -4765,6 +4853,12 @@ func _my_hero_name() -> String:
 
 
 func _on_skill_pressed(skill: String) -> void:
+	if skill in engine._competition.KINDS:
+		_clear_aim()
+		_skill_aim = skill
+		targeting_mode = true
+		_refresh()
+		return
 	match skill:
 		"苦肉":
 			_do_respond(engine.use_skill(player_id, "苦肉", {}))
@@ -4775,12 +4869,18 @@ func _on_skill_pressed(skill: String) -> void:
 				return
 			_clear_aim()
 			_do_respond(engine.use_skill(player_id, "制衡", {"cards": ids}))
-		"仁德":
+		"er":
+			_do_respond(engine.use_skill(player_id,skill,{}))
+		"可靠":
+			var red := _aim_cards_or_selected()
+			_clear_aim()
+			_do_respond(engine.use_skill(player_id,skill,{"cards":red}))
+		"仁德", "天籁之音", "gal高手", "会玩":
 			var give := _aim_cards_or_selected()
 			if give.is_empty():
-				_show_toast("请先点击要送出的手牌（最多两张）")
+				_show_toast("请先选择技能需要的手牌")
 				return
-			_skill_aim = "仁德"
+			_skill_aim = skill
 			pending_target_card_ids = give
 			selected_card_id = -1
 			targeting_mode = true

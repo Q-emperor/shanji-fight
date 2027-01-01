@@ -149,10 +149,10 @@ func _check_delayed_trick() -> void:
 	_give(eng2, "p0", _mk(971, 1, 10, "音游", 0, 6))
 	_give(eng2, "p1", _mk(972, 1, 8, "烦死了", 0, 10))
 	var r2: Dictionary = eng2.play_card("p0", 971, ["p1"])
-	check(bool(r2.get("success", false)) and eng2._pending_type() == "await_nullify", "音游进入无懈窗口")
-	var recs: Array = eng2.resolving_cards
-	check(recs.size() == 1 and not bool((recs[0] as Dictionary).get("to_discard", true)),
-			"判定区窗口中的音游标记为不进弃牌堆")
+	check(r2.success and eng2._pending_type() != "await_nullify" and eng2.players.p1.judge_area.size()==1,"放置音游直接入判定区")
+	eng2.current_player_id = "p1"
+	eng2._start_turn()
+	check(eng2.pending_action.get("stage")=="judge_effect","判定前才可抵消")
 	var r3: Dictionary = eng2.respond_nullify("p1", true, 972)
 	check(bool(r3.get("success", false)), "烦死了抵消音游")
 	check(_has_discard(eng2, 971) and _has_discard(eng2, 972), "被抵消的音游和烦死了进弃牌堆")

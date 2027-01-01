@@ -25,13 +25,28 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 			"name": p.name,
 			"hero_name": p.hero_name,
 			"hero": HeroData.get_hero(p.hero_name),
-			"hp": p.hp,
+			"hp": p.hp, "shield":p.shield,"face_down":p.face_down,"play_index":p.play_index,"sealed":p.sealed,
 			"max_hp": p.max_hp,
 			"hand_count": p.hand_cards.size(),
 			"hand_limit": p.hand_limit(),
 			"equipment": p.equipment.duplicate(true),
 			"disabled_slots": p.disabled_slots.duplicate(),
+			"marks": p.marks.duplicate(), "favor":p.favor.duplicate(),
+			"awakened": p.awakened,
+			"awakening_eligible": not p.awakened and not p.no_skills and p.is_alive and (
+				(p.hero_name == "余力钧" and p.marks.get("练",0)>=3 and p.max_hp>1) or
+				(p.hero_name == "余嘉星" and e.is_last_of_side(pid)) or
+				(p.hero_name == "星·张子烨" and p.marks.get("P",0)>=3 and p.max_hp>1)) ,
+			"wang_active": p.wang_active,
+			"used_er": p.used_er,
+			"bonus_limit": p.bonus_limit,
+			"jun_count": p.jun.size(),
+			"mission_complete": p.mission_complete,
+			"shen_mode": p.hero_name == "神·薛祺畅" and e.shen_enabled(p),
+			"granted_skills": p.granted_skills.duplicate(),
 			"weak_marks": p.weak_marks,
+			"recorded_names": p.recorded_names.duplicate(),
+			"lin_origin_ids": p.lin_origin_ids.duplicate() if show_hand else [],
 			"judge_area": p.judge_area.duplicate(true),
 			"attack_range": p.attack_range(),
 			"is_alive": p.is_alive,
@@ -52,6 +67,9 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 				e.ROLE_NAMES.get(p.role, "") if e._role_visible(for_player_id, pid) else "??")
 		if show_hand:
 			info["hand_cards"] = p.hand_cards.duplicate(true)
+		if pid == for_player_id and p.inspection_id > 0:
+			info["inspection"] = p.inspection
+			info["inspection_id"] = p.inspection_id
 		out_players.append(info)
 
 	var result = {
@@ -59,7 +77,7 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 		"phase_name": e.GamePhase.keys()[e.phase],
 		"turn_phase": e.turn_phase,
 		"turn_phase_name": e.TurnPhase.keys()[e.turn_phase],
-		"turn_number": e.turn_number,
+		"turn_number": e.turn_number,"round_number":e.round_number,
 		"current_player_id": e.current_player_id,
 		"seat_order": e.seat_order.duplicate(),
 		"players": out_players,
@@ -80,6 +98,16 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 		"last_stand": e.last_stand_now(),
 		"music_cue": e.music_cue(for_player_id),
 	}
+	var action: Dictionary = result.pending_action
+	if action.get("type")=="await_pick_card" and action.mode=="discard" and action.player==for_player_id:
+		var target: PlayerState = e.players[action.target]
+		for option in action.options:
+			if option.get("hidden",false):
+				var item: Dictionary = e._find_hand_card(target,int(option.card_id))
+				if not item.is_empty():
+					option.name = e.card_label(item)
+					option.hidden = false
+					option.face = item.duplicate()
 	return result
 
 
@@ -89,8 +117,10 @@ func _role_visible(viewer: String, pid: String) -> bool:
 	## 谜底档按队号走：队内翻开，队外按住。2V2 每队一主一忠，认得出自己就知道队友，
 	## 真正要藏的只有「对面这两位里哪一位是主公」——明牌摆出来第一个回合就被点死。
 	## viewer 传空是给机器人/调试用的全量视图；阵亡要翻面公示，打完仗也不必再藏。
-	if not e.team_mode or e.phase == e.GamePhase.FINISHED:
+	if e.phase == e.GamePhase.FINISHED:
 		return true
+	if not e.team_mode:
+		return viewer == "" or viewer == pid or pid == e.lord_player_id or not e.players[pid].is_alive
 	if e.team_open:
 		return true
 	if viewer == "" or pid == viewer:
@@ -126,6 +156,8 @@ func _serialize_pending() -> Dictionary:
 	if e.pending_action.is_empty():
 		return {}
 	var pending: Dictionary = e.pending_action.duplicate(true)
+	for key in ["ctx","windows","chain","before","resume","outer","continuation","pre_dodge_pa","after_qin","billiard","helpers"]:
+		pending.erase(key)
 	if e.is_judging():
 		pending["elapsed"] = e.judge_elapsed
 	return pending

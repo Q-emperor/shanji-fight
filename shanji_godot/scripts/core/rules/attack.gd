@@ -13,31 +13,15 @@ func _init(engine) -> void:
 	e = engine
 
 
-func _bingwang_tuck(player: PlayerState, target_pid: String) -> void:
-	## 【兵王】MVP 版：使用【肘】指定目标后，自动扣置「最不值钱」的牌到目标武器上，
-	## 张数取目标当前体力值（不超过手牌数）。选哪几张的交互弹窗以后再做。
-	if player.hero_name != "王熠":
-		return
-	var target: PlayerState = e.players.get(target_pid)
-	if target == null:
-		return
-	var weapon: Dictionary = target.equipment.get("weapon", {})
-	if weapon.is_empty():
-		return
-	var want: int = mini(maxi(0, target.hp), player.hand_cards.size())
-	if want <= 0:
-		return
-	var pool: Array = player.hand_cards.duplicate()
-	pool.sort_custom(func(a, b): return _tuck_value(a) < _tuck_value(b))
-	var picked: Array = []
-	for i in want:
-		picked.append(pool[i])
-		player.hand_cards.erase(pool[i])
-	var rec: Dictionary = e._bingwang.get(target_pid, {"owner": player.player_id, "cards": []})
-	rec["cards"].append_array(picked)
+func tuck(player: PlayerState, target_pid: String, cards: Array) -> void:
+	var rec: Dictionary = e._bingwang.get(target_pid, {"owner":player.player_id, "cards":[]})
+	for card in cards:
+		e._consume_hand_card(player,card)
+		rec.cards.append(card)
+	e._events.balance(-cards.size())
 	e._bingwang[target_pid] = rec
-	e._log("%s 用【兵王】把 %d 张牌扣在 %s 的【%s】上" % [player.name, picked.size(), target.name,
-			str(weapon.get("name", "武器"))])
+	e._log("%s 发动【兵王】，在 %s 武器上扣置 %d 张牌" % [player.name,e.players[target_pid].name,cards.size()])
+
 
 
 func _tuck_value(card: Dictionary) -> int:
@@ -60,19 +44,24 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 	## 刀被挡下之后还能不能追加一手，是它被闪掉的那一刻才定的事。
 	if not e._can_use_as_attack(player, card):
 		return e._fail("这张牌不能当【肘】使用")
-	if e._attack_limit_reached(player):
-		return e._fail("本回合已使用过【肘】")
 	if targets.is_empty():
 		return e._fail("请选择目标")
 	var is_fire = player.has_weapon(e.FIRE_FAN)
 	var ignore_armor = player.has_weapon("青釭剑")
 	var chosen: Array[String] = []
+	var counted := false
 	for tid in targets:
 		if chosen.size() >= e._attack_max_targets(player):
 			break
 		var target: PlayerState = e.players.get(tid)
 		if target == null or not target.is_alive:
 			return e._fail("目标不存在或已阵亡")
+		if tid in chosen:
+			return e._fail("不能重复指定同一角色")
+		if not e.free_attack(player,card,target):
+			counted = true
+			if e._attack_limit_reached(player):
+				return e._fail("本回合已使用过【肘】")
 		if tid == player.player_id:
 			return e._fail("不能对自己使用【肘】")
 		if e._big_dan_blocks(player, target, "attack"):
@@ -82,7 +71,7 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 			return e._fail("%s 是队友，不能成为目标" % target.name)
 		var dist = player.distance_to(tid, e.seat_order, e.players)
 		var reach: int = e._effective_attack_range(player, tid)
-		if dist > reach:
+		if dist > reach and not (player.mission_complete and not player.no_skills and convert_skill == "会玩" and e.card_color(card) == "red"):
 			return e._fail("%s 距离太远（距离 %d，攻击范围 %d）" % [target.name, dist, reach])
 		var block = e._armor_blocks_attack(target, card, ignore_armor, is_fire)
 		if block != "":
@@ -91,13 +80,21 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 			e._log("%s 的【青釭剑】无视 %s 的防具" % [player.name, target.name])
 		chosen.append(tid)
 
-	if not e._bypass_attack_limit:
+	var seats: Array[String] = []
+	for id in e.seat_order:
+		if id in chosen:
+			seats.append(id)
+	chosen = seats
+	if player.hero_name == "陈日炫" and CardData.variant_of(card) != "":
+		e.gain_mark(player,"炫",1)
+	if not e._bypass_attack_limit and counted:
 		player.attack_used += 1
 	var names = ""
 	for tid in chosen:
 		names += ("、" if names != "" else "") + (e.players.get(tid) as PlayerState).name
 	if chosen.size() > 1:
-		e._log("%s 发动【%s】，对 %s 使用了【肘】" % [player.name, e.HALBERD, names])
+		var skill: String = "精准" if player.hero_name == "余力钧" and player.awakened else e.HALBERD
+		e._log("%s 发动【%s】，对 %s 使用了【肘】" % [player.name,skill,names])
 	elif convert_skill != "":
 		e._log("%s 发动【%s】，以【%s】当【肘】对 %s 使用" % [
 			player.name, convert_skill, str(card.get("name", "")), names])
@@ -108,6 +105,12 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 		## 出牌那一声上一行已经响过，同一刀不该响两遍。
 		e._log("【%s】生效，此【肘】视为火【肘】" % e.FIRE_FAN)
 	var first: PlayerState = e.players.get(chosen[0])
+	var frozen := {}
+	if player.hero_name == "余嘉星" and not player.no_skills:
+		for target_id in chosen:
+			var rival: PlayerState = e.players[target_id]
+			frozen[target_id] = {"block":e.no_dodge(player,rival,card),
+				"bonus":int(player.distance_to(target_id,e.seat_order,e.players)<=2 and player.hp<=rival.hp)}
 	var pa := {
 		"type": "await_dodge",
 		"target": chosen[0],
@@ -118,21 +121,16 @@ func _play_attack(player: PlayerState, card: Dictionary, targets: Array[String],
 		"is_fire": is_fire,
 		"ignore_armor": ignore_armor,
 		## 【肘击】把多张【肘】叠成一张：多出来的张数转成伤害加成。
-		"bonus": bonus,
+		"bonus": bonus,"godfather":frozen,"single":chosen.size()==1,
+		"unanswerable": convert_skill == "会玩" and e.card_color(card) == "black",
 	}
 	## 【冰冰冰】排在【闪】前面问：手里有「秦」时，先让陈子谦决定弃不弃，
 	## 选了「不使用秦」再回到正常的闪避流程。
-	if first.hero_name == "陈子谦" and first.qin_marks > 0:
-		e.pending_action = {
-			"type": "await_qin",
-			"stage": "pre_dodge",
-			"player": first.player_id,
-			"source": player.player_id,
-			"card": card,
-			"amount": 1 + bonus,
-			"pre_dodge_pa": pa,
-		}
-		return e._ok("等待 %s 决定【冰冰冰】" % first.name)
+	if player.hero_name == "王熠" and not player.no_skills and first.hp > 0 \
+			and not first.equipment.get("weapon",{}).is_empty() and player.hand_cards.size() - 1 >= first.hp:
+		e.pending_action = {"type":"await_skill","skill":"兵王","target":first.player_id,
+				"player":player.player_id,"chain":pa,"need":first.hp}
+		return e._ok("是否发动兵王")
 	return e._open_dodge(pa, "等待 %s 响应【闪】" % first.name)
 
 
@@ -219,7 +217,7 @@ func use_zhangba(pid: String, card_ids: Array, targets: Array[String] = []) -> D
 		"type": "await_dodge",
 		"target": target.player_id,
 		"attacker": player.player_id,
-		"card": cards[0],
+		"card": {"name":"肘","card_type":CardData.CardType.BASIC,"kind":CardData.BasicKind.ATTACK,"card_id":-1,"suit":-1,"number":0},
 		## 防具在这里已经按「两张同黑才算黑色肘」判过一遍了，挂进响应链时别再拿
 		## cards[0] 的颜色重判一次——一红一黑那两张会因先哪张而忽而被仁王盾挡住。
 		## 只跳过防具这一格，【八卦阵】的判定该翻还是要翻。
@@ -253,6 +251,9 @@ func respond_dodge(pid: String, card_id: int = -1) -> Dictionary:
 		if not e._can_use_as_dodge(player, card):
 			return e._fail("这张牌不能作为【闪】打出")
 		e.play_response(player, card)
+		if int(pa.get("flashes",1)) > 1:
+			pa.flashes = 1
+			return e._open_dodge(pa,"【淡定】还需一张闪")
 		e._log("%s 打出【闪】，抵消了【肘】" % player.name)
 		return e._attack_dodged(attacker, player, pa)
 
@@ -261,6 +262,9 @@ func respond_dodge(pid: String, card_id: int = -1) -> Dictionary:
 	## armor_checked 是蛇矛那条「两张牌的颜色已经判过」的记号，只免防具这一格。
 	var ignore_armor = bool(pa.get("ignore_armor", false))
 	if not ignore_armor and e._bagua_repels(player):
+		if int(pa.get("flashes",1)) > 1:
+			pa.flashes = 1
+			return e._open_dodge(pa,"【淡定】还需一张闪")
 		return e._attack_dodged(attacker, player, pa)
 	e._log("%s 未打出【闪】" % player.name)
 	return e._resolve_attack_hit(attacker, player, pa)
@@ -302,6 +306,9 @@ func _resolve_attack_hit(attacker: PlayerState, target: PlayerState, pa: Diction
 		if block != "":
 			e._log("%s 的%s" % [target.name, block])
 			return e._advance_attack(pa, "%s 的%s" % [target.name, block])
+	if e.ignores_attack(target,card):
+		e._log("%s 的【学习の殇】免疫本次肘伤害" % target.name)
+		return e._advance_attack(pa,"免疫伤害")
 	if attacker.has_weapon(e.ICE_SWORD) and e._discardable_count(target) >= 2:
 		e.pending_action = e._weapon_choice_pa(attacker, e.ICE_SWORD, "pre_damage", target.player_id, pa)
 		return e._ok("%s 可以发动【%s】" % [attacker.name, e.ICE_SWORD])
@@ -311,7 +318,7 @@ func _resolve_attack_hit(attacker: PlayerState, target: PlayerState, pa: Diction
 	if e._pending_type() == "await_qin":
 		## 伤害被【冰冰冰】挂起：这里停手，等陈子谦选完再继续，别把选择覆盖成下一手的询问。
 		return e._ok("%s 的【冰冰冰】等待选择" % target.name)
-	if e._pending_type() == "await_peach":
+	if not target.is_alive or e._pending_type() == "await_peach" or e._pending_type()=="await_skill":
 		return e._ok("%s 进入濒死" % target.name)
 	if e._qilin_ready(attacker, target):
 		e.pending_action = e._weapon_choice_pa(attacker, e.QILIN_BOW, "post_damage", target.player_id, pa)
@@ -321,6 +328,13 @@ func _resolve_attack_hit(attacker: PlayerState, target: PlayerState, pa: Diction
 
 func _advance_attack(pa: Dictionary, msg: String) -> Dictionary:
 	## 一位目标结算完：后面还点着名就接着问闪（【方天画戟】三连），没有就收链。
+	if pa.has("protected"):
+		e._events.assist_done(pa,e.players[pa.target],int(pa.get("taken",0)))
+	if pa.has("outer"):
+		var parent: Dictionary = pa.outer
+		if e.players[parent.target].is_alive:
+			return e._open_dodge(parent,"继续原肘")
+		return e._advance_attack(parent,msg)
 	var remaining: Array = pa.get("remaining_targets", [])
 	while not remaining.is_empty():
 		var tid = str(remaining[0])
@@ -333,7 +347,8 @@ func _advance_attack(pa: Dictionary, msg: String) -> Dictionary:
 			"target": tid,
 			"attacker": str(pa.get("attacker", "")),
 			"card": pa.get("card", {}),
-			"remaining_targets": remaining.duplicate(),
+			"remaining_targets": remaining.duplicate(),"single":false,"godfather":pa.get("godfather",{}),
+			"unanswerable": pa.get("unanswerable",false),
 			"is_fire": bool(pa.get("is_fire", false)),
 			"ignore_armor": bool(pa.get("ignore_armor", false)),
 			"armor_checked": bool(pa.get("armor_checked", false)),
@@ -450,7 +465,7 @@ func respond_axe_discard(pid: String, card_ids: Array) -> Dictionary:
 	if e._pending_type() == "await_qin":
 		## 伤害被【冰冰冰】挂起：这里停手，等陈子谦选完再继续，别把选择覆盖成下一手的询问。
 		return e._ok("%s 的【冰冰冰】等待选择" % target.name)
-	if e._pending_type() == "await_peach":
+	if not target.is_alive or e._pending_type() == "await_peach" or e._pending_type()=="await_skill":
 		return e._ok("%s 进入濒死" % target.name)
 	return e._weapon_continue(chain, "【贯石斧】命中")
 
@@ -525,7 +540,7 @@ func _decline_pre_damage(attacker: PlayerState, target: PlayerState, pa: Diction
 	if e._pending_type() == "await_qin":
 		## 伤害被【冰冰冰】挂起：这里停手，等陈子谦选完再继续，别把选择覆盖成下一手的询问。
 		return e._ok("%s 的【冰冰冰】等待选择" % target.name)
-	if e._pending_type() == "await_peach":
+	if not target.is_alive or e._pending_type() == "await_peach" or e._pending_type()=="await_skill":
 		return e._ok("%s 进入濒死" % target.name)
 	if e._qilin_ready(attacker, target):
 		e.pending_action = e._weapon_choice_pa(attacker, e.QILIN_BOW, "post_damage", target.player_id, pa)

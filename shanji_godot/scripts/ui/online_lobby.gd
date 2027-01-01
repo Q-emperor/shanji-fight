@@ -23,7 +23,7 @@ const LOBBY_BG_DIM := Color(0.018, 0.032, 0.050, 0.84)
 const MODE_CHOICES := [
 		{"key": "identity", "label": "身份局",
 				"hint": "主公 +1 体力上限，由主公先动手；身份在阵亡或终局时公开。"
-						+ "主公、忠臣、反贼、内奸各要一个座位，所以不足 4 人开不了桌。"},
+						+ "身份局限 5 或 8 人，4 人请选择 2V2。"},
 		{"key": "team_open", "label": "2V2 明牌",
 				"hint": "隔位同队，每队一名主公，四家身份全部翻开、主公 +1 体力上限。"
 						+ "出牌顺序固定：一方主公 → 另一方主公 → 一方忠臣 → 另一方忠臣。"
@@ -1298,6 +1298,8 @@ func _int_field(v: Variant) -> int:
 func _mode_seats_ok() -> bool:
 	if _room_mode_seats > 0:
 		return _members.size() == _room_mode_seats
+	if _room_mode == "identity":
+		return _members.size() in [5,8]
 	return _room_mode_min <= 0 or _members.size() >= _room_mode_min
 
 
@@ -1312,6 +1314,8 @@ func _room_mode_note() -> String:
 		if gap < 0:
 			return "%s 要 %d 个座位，多了 %d 个" % [_mode_label(_room_mode), _room_mode_seats, -gap]
 		return "%s · 座位齐了" % _mode_label(_room_mode)
+	if _room_mode == "identity" and here not in [5,8]:
+		return "身份局限 5 或 8 人，当前 %d 人。4 人请选 2V2。" % here
 	if here < _room_mode_min:
 		return "%s 要 %d 个座位，还差 %d 个" % [_mode_label(_room_mode), _room_mode_min,
 				_room_mode_min - here]

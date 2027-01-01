@@ -36,6 +36,7 @@ def _pass_message(ptype: str) -> dict:
     """按引擎的待响应类型回一个「不出」：只用在接管后测结束回合的辅助路径。"""
     mapping = {
         "await_dodge": {"type": "respond_dodge", "card_id": -1},
+        "await_competition": {"type":"use_skill", "skill_name":"竞赛选择", "params":{"choice":"闪"}},
         "await_duel": {"type": "respond_duel", "card_id": -1},
         "await_aoe": {"type": "respond_aoe", "card_id": -1},
         "await_nullify": {"type": "respond_nullify", "play": False, "card_id": -1},

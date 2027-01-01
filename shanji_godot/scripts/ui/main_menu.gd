@@ -41,7 +41,7 @@ const LEFT_FRAC := 0.30901699437494745
 ## 单人小模式表（规则与引擎一致；key 与服务器/桌面共用）。
 const MODES := [
 		{"key": "identity", "label": "身份局", "sub": "5 人身份局", "bots": 4, "min_bots": 4, "fixed": false,
-				"hint": "主公 +1 体力上限，并由主公先动手，身份选完即公开。身份局最少 4 个人才有身份可分，人机锁死在 4 个以上。"},
+				"hint": "主公 +1 体力上限，并由主公先动手，仅主公公开，其他身份阵亡或终局揭晓。可选 5 人或 8 人。"},
 		{"key": "team_open", "label": "2V2 明牌", "sub": "四人 · 身份全开", "bots": 3, "min_bots": 3, "fixed": true,
 				"hint": "四家身份全部翻开，每队一名主公、主公 +1 体力上限。出牌顺序固定：一方主公 → 另一方主公 → 一方忠臣 → 另一方忠臣。任一方主公阵亡，对局立刻结束。"},
 		{"key": "team_hidden", "label": "2V2 谜底", "sub": "四人 · 身份暗置", "bots": 3, "min_bots": 3, "fixed": true,
@@ -55,13 +55,13 @@ const BOT_COUNT_MAX := 8
 ## 单机备战页的卡片文案与局内说明（模式规则以 MODES 里的 hint 为准）。
 const MODE_PRESENTATION := {
 	"identity": {
-		"grid_sub": "5-9 人 · 身份推理", "grid_meta": "主公 / 忠臣 / 反贼 / 内奸",
+		"grid_sub": "5 或 8 人 · 身份推理", "grid_meta": "主公 / 忠臣 / 反贼 / 内奸",
 		"en": "IDENTITY MODE", "tag": "经典",
 		"desc": "主公与忠臣，找出藏在暗处的反贼。",
 		"bullets": [
 			"主公 +1 体力上限，并由主公先手",
-			"身份选完即公开：主公与忠臣对抗反贼与内奸",
-			"人机模式至少 4 个机器人，推荐 5 人标准局",
+			"仅主公公开，其他身份阵亡或终局揭晓",
+			"5 人局含 2 名反贼，8 人局含 4 名反贼",
 		],
 		"duration": "约 8-15 分钟",
 	},
@@ -6320,7 +6320,10 @@ func _sync_bot_option() -> void:
 	_bot_dropdown.clear()
 	for n in range(lo, BOT_COUNT_MAX + 1):
 		_bot_dropdown.add_item("%d 个" % n, n)
-	_bot_dropdown.select(_bot_count - lo)
+	if _mode == "identity":
+		_for_identity_seats()
+	else:
+		_bot_dropdown.select(_bot_count - lo)
 	_bot_dropdown.disabled = bool(MODES[_mode_index()].get("fixed", false))
 	_refresh_single_setting_summary()
 
@@ -6722,3 +6725,12 @@ func _maybe_shot() -> void:
 	img.save_png("user://menu_shot.png")
 	print("截图已存 ", OS.get_user_data_dir(), "/menu_shot.png")
 	get_tree().quit()
+
+
+func _for_identity_seats() -> void:
+	_bot_dropdown.clear()
+	for number in [4,7]:
+		_bot_dropdown.add_item("%d 个" % number,number)
+	if _bot_count != 7:
+		_bot_count = 4
+	_bot_dropdown.select(int(_bot_count == 7))

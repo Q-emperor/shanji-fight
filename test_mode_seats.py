@@ -1,18 +1,4 @@
-"""
-山鸡杀 - 房间人数闸门自检（纯逻辑，不起宿主）
-
-运行：python -X utf8 test_mode_seats.py
-
-规则本体在宿主那一侧，但「这几个人开不开得了桌」归服务器判，判错了玩家
-只会凭空吃一条报错。这一套钉住 start_flags 那道闸门：
-  1) 身份局不足 4 座开不了桌 —— 主公、忠臣、反贼、内奸各要一个座位，
-     以前这里按「3 人以下转大乱斗」兜底，房主选的和打起来的于是两回事，现在不转了；
-  2) 2V2 两档钉死 4 座，多一个少一个都驳回；
-  3) 大乱斗按房主选的打，2 座起；
-  4) 房间回执带着 mode_min_seats，大厅据此灰掉开始按钮、写清还差几个人。
-单人档那个「人机从 3 个起」（main_menu.MODES 的 min_bots）算的是同一个下限，
-只是那边连本人一起数，所以写的是 3。
-"""
+"""身份局限 5 或 8 人，分队固定 4 人，大乱斗独立。"""
 
 import sys
 
@@ -34,19 +20,13 @@ def check(cond: bool, label: str) -> bool:
 
 
 def test_identity_floor():
-    """身份局的人不够就驳回，话里不许提「换个模式」——补人是房主自己的决定。"""
-    for n in (1, 2, 3):
-        r = start_flags("identity", n)
-        check(not r["ok"], "身份局 %d 座开不了桌" % n)
-        check("至少要 4 个座位" in r.get("error", ""),
-              "身份局 %d 座说的是人数：%s" % (n, r.get("error")))
-        check("大乱斗" not in r.get("error", ""),
-              "驳回的话里不偷偷换个模式糊玩家：%s" % r.get("error"))
-    four = start_flags("identity", 4)
-    check(four["ok"] and four["brawl_mode"] is False and four["team_mode"] is False,
-          "4 座正好开身份局，不带大乱斗开关")
-    check(four["mode_text"] == "身份模式", "开局广播写的还是身份局：%s" % four["mode_text"])
-    check(start_flags("identity", MAX_SEATS)["ok"], "坐满 %d 个照样是身份局" % MAX_SEATS)
+    for n in range(1,13):
+        flags = start_flags("identity", n)
+        check(flags["ok"] == (n in (5,8)), f"身份局座位限制 {n}")
+        if flags["ok"]:
+            check(not flags["team_mode"] and not flags["brawl_mode"], "不切换模式")
+        else:
+            check("5 或 8" in flags["error"], "提示合法人数")
 
 
 def test_brawl_keeps_its_word():

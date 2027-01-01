@@ -27,14 +27,45 @@ var judge_area: Array = []
 ## 【音游】方块判定：本回合不能摸牌
 var no_draw: bool = false
 ## 【音游】黑桃判定：本回合不能使用技能
-var no_skills: bool = false
+var sealed := false
+var no_skills: bool = false:
+	get:
+		return sealed or no_skills
+var shield := 0:
+	set(value):
+		shield = clampi(value,0,3) if hero_name == "林韩戈" else maxi(0,value)
+var face_down := false
+var extra_play := 0
+var play_index := 0
+var gifted := false
+var demanded := false
+var removed_cards: Array = []
+var out_sources := {}
+var favor := {}
+var costs := {}
+var flipped_skips := false
 ## Role 数值（-1 表示无身份）
 var role: int = -1
 var is_alive: bool = true
 ## 已阵亡
 var is_dying: bool = false
 ## 濒死中
+var marks: Dictionary = {}
+var awakened := false
+var wang_active := false
+var bonus_limit := 0
+var used_er := false
+var pen_active := false
+var gather_after := false
+var jun: Array[Dictionary] = []
+var aiwan_target := ""
+var inspection := ""
+var inspection_id := 0
+var mission_complete := false
+var granted_skills: Array[String] = []
 var attack_used: int = 0
+var recorded_names: Array[String] = []
+var distant_damage := 0
 ## 孙权【制衡】每回合限一次的标记
 var zhiheng_used: bool = false
 ## 余鑫【肘击】每回合限一次
@@ -56,9 +87,15 @@ var delayed_draw: int = 0
 var damage_dealt: int = 0
 var healing_done: int = 0
 
+func flip() -> void:
+	face_down = not face_down
+
+
 func hand_limit() -> int:
 	## 手牌上限 = 当前体力（至少保留 1 张，濒死/阵亡后不再弃牌）
-	return maxi(1, hp)
+	if hero_name == "林俊熙" and not no_skills:
+		return jun.size()
+	return maxi(1, hp) + bonus_limit + int(hero_name == "张启杰" and not no_skills)
 
 func attack_range() -> int:
 	## 攻击范围：武器 attack_range，无武器时为 1
@@ -113,4 +150,14 @@ func distance_to(target_id: String, all_seat_order: Array, all_players: Dictiona
 		base += 1
 	if has_horse_minus():
 		base -= 1
+	if not no_skills:
+		if hero_name == "陈裕宸":
+			base += 1
+		if wang_active or used_er:
+			base -= 1
+	if target != null and not target.no_skills:
+		if target.hero_name == "陈裕宸":
+			base += 2
+		if target.hero_name == "王熠" and not target.wang_active:
+			base += 1
 	return maxi(1, base)

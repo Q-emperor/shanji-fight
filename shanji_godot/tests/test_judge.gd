@@ -171,7 +171,7 @@ func play_lightning(eng: GameEngine, card_id: int) -> void:
 
 func test_new_cards_in_deck() -> void:
 	var deck := CardData.create_deck()
-	check(deck.size() == 116, "牌堆共 116 张")
+	check(deck.size() == 122, "牌堆共 122 张")
 	var counts := {}
 	for card in deck:
 		var name := str(card.get("name", ""))
@@ -272,7 +272,9 @@ func test_indulgence_can_be_nullified() -> void:
 	give_card(eng, "p1", mk_card(503, 1, 8, "烦死了", 0, 10))
 	set_turn(eng, "p0")
 	var r := eng.play_card("p0", 502, ["p1"])
-	check(bool(r.get("success", false)), "使用【音乐】（可被无懈）")
+	check(r.success and eng._pending_type() != "await_nullify", "放置音游不询问")
+	eng.current_player_id = "p1"
+	eng._start_turn()
 	check(eng._pending_type() == "await_nullify", "开启【烦死了】询问")
 	var q: Array = eng.pending_action.get("ask_queue", [])
 	check(q.size() == 1 and str(q[0]) == "p1", "询问链里只有手里有无懈的 p1")
@@ -331,7 +333,8 @@ func test_lightning_kills_current_player() -> void:
 
 func test_harvest() -> void:
 	var eng := engine_with(4)
-	clear_hand(eng, "p0")
+	for id in eng.seat_order:
+		clear_hand(eng,id)
 	give_card(eng, "p0", mk_card(530, 1, 9, "家委会", 1, 3))
 	set_turn(eng, "p0")
 	var r := eng.play_card("p0", 530, [])
@@ -358,6 +361,7 @@ func test_harvest() -> void:
 		var cid := int(pool[0].get("card_id", -1))
 		var rr := eng.respond_harvest(picker, cid)
 		check(bool(rr.get("success", false)), "%s 选中第 %d 张" % [picker, i + 1])
+		clear_nullify(eng)
 		picked += 1
 	check(picked == 3, "前三名各选一张")
 	check(ps(eng, "p0").hand_cards.size() == hand_p0 + 1, "选到的牌进手牌")
@@ -384,7 +388,7 @@ func test_judge_area_dumped_on_death() -> void:
 
 
 func test_judge_nullify_window() -> void:
-	## 音游判定翻开后、生效前，任何人可以出一张【烦死了】把这次判定效果抵消。
+	## 音游判定翻开前，任何人可以出一张【烦死了】把这次判定效果抵消。
 	var eng := engine_with(4)
 	play_indulgence(eng)
 	var p2 := ps(eng, "p2")
@@ -397,7 +401,8 @@ func test_judge_nullify_window() -> void:
 	eng.current_player_id = "p2"
 	eng.animate_judges = true
 	eng._start_turn()
-	check(eng.is_judging() and eng.advance_judge(2.0), "先播放判定，再开启无懈窗口")
+	check(not eng.is_judging() and eng.deck.front().card_id == 631 and not eng.pending_action.has("judged"),
+			"判定前反制，未抽取或公布判定牌")
 	check(String(eng.pending_action.get("type", "")) == "await_nullify",
 			"判定生效前挂起【烦死了】询问")
 	var queue: Array = eng.pending_action.get("ask_queue", [])

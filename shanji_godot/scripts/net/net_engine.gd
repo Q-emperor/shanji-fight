@@ -19,12 +19,14 @@ const BASIC_BY_NAME := {"肘": CardData.BasicKind.ATTACK, "闪": CardData.BasicK
 const STRAT_BY_NAME := {"垫脚": CardData.StratagemKind.DUEL, "跑操": CardData.StratagemKind.BARBARIAN,
 		"月考": CardData.StratagemKind.ARCHERY, "底盘": CardData.StratagemKind.DRAW2,
 		"小测": CardData.StratagemKind.DISCARD, "融侨楼废墟": CardData.StratagemKind.STEAL,
-		"桃园结义": CardData.StratagemKind.PEACH_GARDEN, "借刀杀人": CardData.StratagemKind.BORROW_SWORD,
+		"桃园结义": CardData.StratagemKind.PEACH_GARDEN, "放假": CardData.StratagemKind.PEACH_GARDEN, "借刀杀人": CardData.StratagemKind.BORROW_SWORD,
 		"烦死了": CardData.StratagemKind.NULLIFICATION,
 		"家委会": CardData.StratagemKind.HARVEST, "音游": CardData.StratagemKind.INDULGENCE,
 		"直升机": CardData.StratagemKind.LIGHTNING,
 		"无": CardData.StratagemKind.VOID, "延时锦囊": CardData.StratagemKind.DELAY,
-		"骰子": CardData.StratagemKind.DICE}
+		"骰子": CardData.StratagemKind.DICE,
+		"物竞": CardData.StratagemKind.PHYSICS, "数竞": CardData.StratagemKind.MATH,
+		"化竞": CardData.StratagemKind.CHEMISTRY}
 const EQUIP_BY_NAME := {"武器": CardData.EquipKind.WEAPON, "防具": CardData.EquipKind.ARMOR,
 		"+1马": CardData.EquipKind.HORSE_PLUS, "-1马": CardData.EquipKind.HORSE_MINUS}
 
@@ -119,6 +121,8 @@ func apply_state(state: Dictionary) -> void:
 					"cards": cards, "targets": _array(play.get("targets")),
 					"destination": _s(play.get("destination", "discard")),
 					"response": bool(play.get("response", false))})
+			if play.has("converted"):
+				recent_plays.back()["converted"] = _card_of(play.converted)
 	game_log.clear()
 	for line in _array(state.get("game_log")):
 		game_log.append(String(line))
@@ -131,7 +135,30 @@ func apply_state(state: Dictionary) -> void:
 		var p := PlayerState.new()
 		p.player_id = _s(info.get("player_id"))
 		p.name = _s(info.get("name"))
-		p.hero_name = _hero_name_of(info)
+		p.hero_name = HeroData.canonical_name(_hero_name_of(info))
+		p.marks = info.get("marks",{})
+		p.sealed = bool(info.get("sealed",false))
+		p.shield = int(info.get("shield",0))
+		p.face_down = bool(info.get("face_down",false))
+		p.recorded_names.assign(info.get("recorded_names",[]))
+		p.favor = info.get("favor",{})
+		p.play_index = int(info.get("play_index",0))
+		p.awakened = bool(info.get("awakened",false))
+		p.mission_complete = bool(info.get("mission_complete",false))
+		if p.hero_name == "神·薛祺畅":
+			shen_mode = bool(info.get("shen_mode",false))
+		p.inspection_id = int(info.get("inspection_id",0))
+		p.inspection = str(info.get("inspection",""))
+		p.granted_skills.assign(info.get("granted_skills",[]))
+		p.wang_active = bool(info.get("wang_active",false))
+		p.used_er = bool(info.get("used_er",false))
+		p.bonus_limit = int(info.get("bonus_limit",0))
+		p.qin_marks = int(info.get("qin_marks",0))
+		p.weak_marks = int(info.get("weak_marks",0))
+		p.disabled_slots.assign(info.get("disabled_slots",[]))
+		p.no_skills = bool(info.get("no_skills",false))
+		for cid in info.get("lin_origin_ids",[]):
+			p.lin_origin_ids.append(int(cid))
 		p.hp = int(info.get("hp", 0))
 		p.max_hp = int(info.get("max_hp", 0))
 		p.is_alive = bool(info.get("is_alive", true))
@@ -204,7 +231,7 @@ func _snapshot_player(info: Dictionary, p: PlayerState, hand: Variant) -> Dictio
 	out["hp"] = p.hp
 	out["max_hp"] = p.max_hp
 	out["hand_count"] = p.hand_cards.size()
-	out["hand_limit"] = p.hand_limit()
+	out["hand_limit"] = int(info.get("hand_limit",p.hand_limit()))
 	out["equipment"] = p.equipment.duplicate(true)
 	out["judge_area"] = p.judge_area.duplicate(true)
 	out["attack_range"] = p.attack_range()
@@ -266,7 +293,9 @@ func _card_of(d: Dictionary) -> Dictionary:
 		"number": int(d.get("number", 0)),
 		"card_type": type_int,
 		"kind": _kind_of(d, type_int),
-		"name": _s(d.get("name")),
+		"name": "放假" if _s(d.get("name")) == "桃园结义" else _s(d.get("name")),
+		"subject": _s(d.get("subject")),
+		"variant": _s(d.get("variant")),
 		"attack_range": int(d.get("attack_range", 0)),
 	}
 
@@ -402,6 +431,15 @@ func use_zhangba(_pid: String, card_ids: Array, targets: Array[String] = []) -> 
 func respond_dodge(_pid: String, card_id: int = -1) -> Dictionary:
 	_send({"type": "respond_dodge", "card_id": _card_arg(card_id)})
 	return _sent()
+
+
+func set_shen_mode(on: bool) -> void:
+	super.set_shen_mode(on)
+	_send({"type":"use_skill","skill_name":"神模式","params":{"on":on}})
+
+
+func respond_qin(pid: String, choice: String) -> Dictionary:
+	return use_skill(pid, "秦响应", {"choice":choice})
 
 
 func respond_nullify(_pid: String, play: bool, card_id: int = -1) -> Dictionary:

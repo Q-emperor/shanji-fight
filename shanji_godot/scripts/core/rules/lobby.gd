@@ -31,7 +31,7 @@ func add_player(pid: String, pname: String) -> bool:
 func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 		forced_roles: Dictionary = {}, team: bool = false, team_open: bool = false) -> bool:
 	## 开始对局：分配武将与身份、洗牌、每人摸 4 张、开启首个回合。
-	## hero_choices: player_id -> 武将名；未选择的武将随机且不重复。
+	## 角色可同名。随机分配优先使用尚未选取的角色。
 	## team=true 时为 2V2（须 4 人，座位奇偶分队）；brawl=true 为大乱斗。
 	## team_open 只在 2V2 里有用：true = 明牌（四家身份全亮、主公 +1 体力），
 	## false = 谜底（对面身份不公开、主公没有加成）。
@@ -40,8 +40,10 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 	var n = e.seat_order.size()
 	if n < 1 or n > e.MAX_PLAYERS:
 		return false
-	## 2V2 只有 4 人局；人数不符则退回身份局/大乱斗，避免出现 3 人一队。
-	team = team and n == e.TEAM_PLAYERS
+	## 四人默认 2V2。固定身份仅用于测试和预览。
+	team = n == e.TEAM_PLAYERS and (team or (not brawl and forced_roles.is_empty() and not e.test_layout))
+	if not team and not brawl and n>3 and n not in [5,8] and not e.test_layout and forced_roles.is_empty():
+		return false
 	e.brawl_mode = brawl or n <= e.BRAWL_MAX_PLAYERS
 	e.team_mode = team
 	## 形参和成员重名，GDScript 里不加 self 改的就是形参：那份 team_open 只活在
@@ -62,6 +64,9 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 	e.recent_plays.clear()
 	e._judge_serial = 0
 	e._judge_draw = {}
+	e._jiuzu_parent = {}
+	e.shen_by_seat.clear()
+	e._bingwang.clear()
 	e.judge_elapsed = 0.0
 	e.role_distribution = {}
 	e.teams = {}
@@ -79,7 +84,7 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 	## 剩下那个人只能也拿一张随机的——玩家选了大乔却拿到赵云，界面一句说明都没有。
 	var picks: Array[String] = []
 	for want in hero_choices.values():
-		var want_name = String(want)
+		var want_name = HeroData.canonical_name(String(want))
 		if HeroData.is_implemented(want_name) and pool.has(want_name):
 			pool.erase(want_name)
 			picks.append(want_name)
@@ -91,24 +96,55 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 		p.equipment = {"weapon": {}, "armor": {}, "horse_plus": {}, "horse_minus": {}}
 		p.judge_area = []
 		p.no_draw = false
+		p.sealed = false
 		p.no_skills = false
+		p.extra_play = 0
+		p.play_index = 0
+		p.shield = 0
+		p.face_down = false
+		p.gifted = false
+		p.demanded = false
+		p.costs.clear()
+		p.out_sources.clear()
+		p.favor.clear()
+		p.removed_cards.clear()
 		p.is_alive = true
 		p.is_dying = false
+		p.marks.clear()
+		p.mission_complete = false
+		p.aiwan_target = ""
+		p.inspection_id = 0
+		p.inspection = ""
+		p.recorded_names.clear()
+		p.granted_skills.clear()
+		p.distant_damage = 0
+		p.awakened = false
+		p.jun.clear()
+		p.wang_active = false
+		p.pen_active = false
+		p.gather_after = false
+		p.bonus_limit = 0
+		p.used_er = false
+		p.weak_marks = 0
+		p.qin_marks = 0
+		p.jiuzu_ready = false
+		p.jiuzu_used = false
+		p.lin_origin_ids.clear()
+		p.disabled_slots.clear()
 		p.attack_used = 0
 		p.zhiheng_used = false
 		p.zhouji_used = false
 		p.rende_used = false
 		p.fanjian_used = false
 		p.role = e.Role.NONE
-		# 武将：优先玩家自选；没点、名字不存在、或和别人撞了同一个将的，
-		# 从池头随机补一张，保证一桌不会出现两个同名武将。
-		var hero_name = str(hero_choices.get(pid, ""))
-		if not picks.has(hero_name) or taken.has(hero_name):
+		# 点名允许重复，随机席位优先补不同的武将。
+		var hero_name = HeroData.canonical_name(str(hero_choices.get(pid, "")))
+		if not picks.has(hero_name):
 			hero_name = pool.pop_front() if not pool.is_empty() else ""
 		taken.append(hero_name)
 		p.hero_name = hero_name
 		var hero: Dictionary = HeroData.get_hero(hero_name)
-		p.hp = int(hero.get("max_hp", 4))
+		p.hp = int(hero.get("hp", hero.get("max_hp",4)))
 		p.max_hp = int(hero.get("max_hp", 4))
 
 	# --- 身份分配 ---
@@ -153,17 +189,44 @@ func start_game(hero_choices: Dictionary = {}, brawl: bool = false,
 		e._log("=== 游戏开始！身份局 共 %d 名玩家 ===" % n)
 		e._log("主公体力上限 +1，由主公先动手")
 
+	e.dealing = true
 	for pid in e.seat_order:
 		var p: PlayerState = e.players[pid]
 		e._log("%s (%s) 体力 %d/%d" % [p.name, p.hero_name, p.hp, p.max_hp])
 		e.draw_cards(pid, 4)
+	for pid in e.seat_order:
+		var p: PlayerState = e.players[pid]
+		if p.hero_name == "严晨昀":
+			e.gain_mark(p,"史",1)
+		if p.hero_name == "林俊熙":
+			for i in 5:
+				var token: Dictionary = e._take_deck_card()
+				if not token.is_empty():
+					p.jun.append(token)
+			p.marks["俊"] = p.jun.size()
+		if p.hero_name == "郭伟宸":
+			p.recorded_names.assign(["物竞","化竞"])
 
 	# --- 首个回合：身份局主公先手，2V2 明牌是排好序的那位主公，其余从洗过的座位头上开始 ---
-	e._lin_opening()
 	e.current_player_id = str(e.lord_player_id) if (not e.team_mode and e.lord_player_id != "") \
 			else e.seat_order[0]
-	e._start_turn()
+	for pid in e.seat_order:
+		if e.players[pid].hero_name == "神·张子烨":
+			e.players[pid].granted_skills.assign(HeroData.friend_matches(taken))
+	e.dealing = false
+	e.round_seats.assign(e.seat_order)
+	e.round_number = 1
+	opening_from(0)
 	return true
+
+
+func opening_from(index: int) -> void:
+	for i in range(index,e.seat_order.size()):
+		var id: String = e.seat_order[i]
+		if e.players[id].hero_name == "神·林慕远":
+			e.pending_action = {"type":"await_skill","skill":"卷死各位","player":id,"next":i+1}
+			return
+	e._start_turn()
 
 
 func _assign_teams(open_ids: bool) -> void:
@@ -332,7 +395,7 @@ func _build_role_list(n: int) -> Array[int]:
 		7:
 			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 2, e.Role.REBEL: 3, e.Role.RENEGADE: 1}
 		8:
-			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 2, e.Role.REBEL: 3, e.Role.RENEGADE: 2}
+			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 2, e.Role.REBEL: 4, e.Role.RENEGADE: 1}
 		9:
 			counts = {e.Role.LORD: 1, e.Role.LOYALIST: 2, e.Role.REBEL: 4, e.Role.RENEGADE: 2}
 		10:
@@ -350,10 +413,12 @@ func _build_role_list(n: int) -> Array[int]:
 	return roles
 
 ## 【卷死各位】开局：扣自己 1 点体力上限，随机废除其他每人 1 个装备栏。
-func _lin_opening() -> void:
+func _lin_opening(actor: String = "") -> void:
 	for pid in e.seat_order:
+		if actor != "" and pid != actor:
+			continue
 		var lin: PlayerState = e.players[pid]
-		if lin.hero_name != "神·林慕远":
+		if lin.hero_name != "神·林慕远" or lin.no_skills or lin.max_hp <= 1:
 			continue
 		lin.max_hp = maxi(1, lin.max_hp - 1)
 		lin.hp = mini(lin.hp, lin.max_hp)
@@ -369,6 +434,7 @@ func _lin_opening() -> void:
 			if open_slots.is_empty():
 				continue
 			var pick: String = open_slots[e._rng.randi_range(0, open_slots.size() - 1)]
+			e._unequip(p2,pick)
 			p2.disabled_slots.append(pick)
 			e._log("%s 废除了 %s 的%s栏" % [lin.name, p2.name, _slot_cn(pick)])
 

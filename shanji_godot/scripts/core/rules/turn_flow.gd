@@ -18,6 +18,16 @@ func _start_turn() -> void:
 	var player = e.current_player()
 	if player == null:
 		return
+	player.gifted = false
+	player.play_index = 0
+	player.extra_play = 0
+	player.flipped_skips = false
+	player.costs.erase("团结铜鞋")
+	if player.face_down:
+		player.face_down = false
+		e._log("%s 翻回正面并跳过本回合" % player.name)
+		_skip_rest_of_turn(player)
+		return
 	player.attack_used = 0
 	player.zhiheng_used = false
 	player.zhouji_used = false
@@ -25,6 +35,10 @@ func _start_turn() -> void:
 	player.fanjian_used = false
 	player.no_draw = false
 	player.no_skills = false
+	if not player.no_skills and player.hero_name == "星·张子烨" and player.awakened and player.marks.get("P",0) > 0:
+		player.marks["P"] -= 1
+		player.pen_active = true
+		e._log("%s 的【Pen】生效" % player.name)
 	e._lin_snapshot(player)
 	## 【延时锦囊】：挂上去后每回合开始 -1，归零那回合摸三张。
 	if player.delayed_draw > 0:
@@ -59,6 +73,15 @@ func _judge_next(player: PlayerState) -> void:
 		e._draw_phase()
 		return
 	var card: Dictionary = player.judge_area[0]
+	var tag: String = e.card_tag(card)
+	if tag in ["indulgence", "lightning"] and not e._nullify_ask_order("").is_empty():
+		e._open_judge_nullify(player, card, {}, tag)
+		return
+	reveal_next(player)
+
+
+func reveal_next(player: PlayerState) -> void:
+	var card: Dictionary = player.judge_area[0]
 	var judged = e._take_deck_card()
 	if judged.is_empty():
 		player.judge_area.pop_front()
@@ -80,16 +103,13 @@ func _judge_next(player: PlayerState) -> void:
 
 func reveal_judge(player: PlayerState, judged: Dictionary) -> void:
 	var card: Dictionary = player.judge_area.pop_front()
-	e._to_discard(judged)
 	var tag = e.card_tag(card)
 	e._log("%s 的【%s】判定：%s" % [player.name, str(card.get("name", "")), e.card_label(judged)])
-
-	## 音游/直升机在判定生效前给一次【烦死了】的机会：只要桌上有一个人攥着，
-	## 就把结果挂起来问一圈；问完再回到 _apply_judge_effect 收尾。
-	if (tag == "indulgence" or tag == "lightning") \
-			and not e._nullify_ask_order("").is_empty():
-		e._open_judge_nullify(player, card, judged, tag)
+	if tag == "indulgence" and player.hero_name == "林俊熙" and not player.no_skills and not player.jun.is_empty():
+		e.pending_action = {"type":"await_skill","skill":"还是音游达人哟～♡","player":player.player_id,
+				"card":card, "judged":judged}
 		return
+	e._to_discard(judged)
 	e._apply_judge_effect(player, card, judged, tag)
 
 
@@ -109,7 +129,7 @@ func _apply_judge_effect(player: PlayerState, card: Dictionary, judged: Dictiona
 				e._log("【音游】判定红桃：PERFECT！%s 本回合不受影响" % player.name)
 			CardData.Suit.DIAMONDS:
 				player.no_draw = true
-				e._log("【音游】判定方块：GREAT！%s 本回合不能摸牌" % player.name)
+				e._log("【音游】判定方块：GREAT！%s 跳过摸牌阶段" % player.name)
 			CardData.Suit.SPADES:
 				player.no_skills = true
 				e._log("【音游】判定黑桃：GOOD！%s 本回合不能使用技能" % player.name)
@@ -142,7 +162,12 @@ func _apply_judge_effect(player: PlayerState, card: Dictionary, judged: Dictiona
 			e._judge_next(player)
 			return
 		# 未命中：整张牌原封不动交给下家的判定区
-		var next_id = e._next_alive_after(player.player_id)
+		var next_id := ""
+		for step in range(1,e.seat_order.size()):
+			var seat: String = e.seat_order[(e.seat_order.find(player.player_id)+step)%e.seat_order.size()]
+			if e.players[seat].is_alive and not e._judge_area_has(e.players[seat],"lightning"):
+				next_id = seat
+				break
 		if next_id == "":
 			e._to_discard(card)
 			e._log("已无人可接手，【直升机】置入弃牌堆")
@@ -180,19 +205,49 @@ func _draw_phase() -> void:
 	if player == null:
 		return
 	if player.no_draw:
-		e._log("%s 受【音游】判定影响，本回合不能摸牌" % player.name)
+		e._log("%s 受【音游】判定影响，跳过摸牌阶段" % player.name)
 		e._enter_play()
 		return
-	var count = 2
-	if player.hero_name == "周瑜":
-		count = 3
-		e._log("%s 发动【英姿】，摸 3 张牌" % player.name)
+	if not player.no_skills and player.granted_skills.has("周P"):
+		e.pending_action = {"type":"await_skill","player":player.player_id,"skill":"周P"}
+		return
+	complete_draw(player,false)
+
+
+func complete_draw(player: PlayerState, less: bool) -> void:
+	var count := 2
+	if less:
+		count -= 1
+		player.extra_play = 1
+		e._log("%s 发动【周P】，少摸一张并追加出牌阶段" % player.name)
+	if player.hero_name == "周瑜" or (player.hero_name == "张启杰" and not player.no_skills) or (player.pen_active and not player.no_skills):
+		count += 1
 	e.draw_cards(player.player_id, count)
+	if player.hero_name == "神·张启杰" and not player.no_skills and player.max_hp < 9:
+		var suits := {}
+		var taken := 0
+		while true:
+			var card: Dictionary = e._take_deck_card()
+			if card.is_empty():
+				break
+			player.hand_cards.append(card)
+			taken += 1
+			e._log("【恶氚怼獐】翻开 %s" % e.card_label(card))
+			if suits.has(card.suit):
+				break
+			suits[card.suit] = true
+		e.on_hand_gain(player,taken)
+		player.max_hp += taken
 	e._enter_play()
 
 
 func _enter_play() -> void:
 	## 进入出牌阶段；被【音游】判中的玩家直接跳过出牌，走结束回合流程。
+	var player = e.current_player()
+	player.play_index += 1
+	player.demanded = false
+	player.used_er = false
+	player.wang_active = player.hero_name == "王熠" and not player.no_skills
 	e.turn_phase = e.TurnPhase.PLAY
 	e._back_to_play()
 
@@ -207,6 +262,20 @@ func _back_to_play() -> void:
 	if player == null or not player.is_alive or player.is_dying:
 		# 回合主人已阵亡/濒死：交由死亡/求大台北流程处理轮转
 		e.pending_action = {}
+		return
+	if player.aiwan_target != "":
+		var other: PlayerState = e.players.get(player.aiwan_target)
+		player.aiwan_target = ""
+		if other != null and other.is_alive:
+			e.pending_action = {"type":"await_skill","skill":"爱玩","player":player.player_id,"target":other.player_id}
+			return
+	if player.gather_after:
+		player.gather_after = false
+		e.pending_action = {"type":"await_skill","skill":"专注","player":player.player_id}
+		return
+	if player.hero_name == "星·张子烨" and not player.awakened and not player.no_skills and player.marks.get("P",0) >= 3 and player.max_hp > 1 and not player.marks.get("已询问",false):
+		player.marks["已询问"] = true
+		e.pending_action = {"type":"await_skill","skill":"PenBeater","player":player.player_id}
 		return
 	e.pending_action = {"type": "await_play", "player": e.current_player_id}
 
@@ -263,8 +332,12 @@ func end_turn(pid: String) -> Dictionary:
 	e._clear_resolving_cards()
 	## 【兵王】出牌阶段结束：扣在别人武器上的牌收回。
 	e._return_bingwang()
-	## 【真的在卖弱】回合结束：还回手牌、摘掉标记。
-	e._resolve_weak(player)
+	if player.extra_play > 0 and player.play_index == 1:
+		player.extra_play = 0
+		e._log("%s 进入第二个出牌阶段" % player.name)
+		_enter_play()
+		return e._ok("继续出牌")
+	player.wang_active = false
 	## 【古一中…】本回合结束，快照作废。
 	e._lin_clear(player)
 	# 【克己】吕蒙：本回合未使用【肘】则跳过弃牌阶段
@@ -274,8 +347,8 @@ func end_turn(pid: String) -> Dictionary:
 		e._finish_turn()
 		return e._ok("克己：已跳过弃牌阶段")
 
+	e.turn_phase = e.TurnPhase.DISCARD
 	if player.hand_cards.size() > player.hand_limit():
-		e.turn_phase = e.TurnPhase.DISCARD
 		var over = player.hand_cards.size() - player.hand_limit()
 		e._log("%s 进入弃牌阶段，需弃置 %d 张" % [player.name, over])
 		return e._ok("请弃置 %d 张牌" % over)
@@ -321,11 +394,11 @@ func discard_to_limit(pid: String, card_ids: Array) -> Dictionary:
 
 
 func _skip_rest_of_turn(player: PlayerState) -> void:
+	player.flipped_skips = true
 	## 跳过当前回合（音游梅花）：与正常结束回合保持同样的收尾清理，然后轮转。
 	e.pending_action = {}
 	e._clear_resolving_cards()
 	e._return_bingwang()
-	e._resolve_weak(player)
 	e._lin_clear(player)
 	e._finish_turn()
 
@@ -334,6 +407,26 @@ func _finish_turn() -> void:
 	## END 阶段：触发回合结束效果（当前无）并轮转。
 	var player = e.current_player()
 	if player != null:
+		player.bonus_limit = 0
+		player.used_er = false
+		player.pen_active = false
+		player.marks.erase("已询问")
+		player.marks.erase("智")
+		if not player.flipped_skips and player.hero_name == "林韩戈" and not player.no_skills and player.hand_cards.size() < player.hp:
+			e.draw_cards(player.player_id,1)
+		if not player.flipped_skips:
+			for seat in e.seat_order:
+				var owner: PlayerState = e.players[seat]
+				if owner.is_alive and owner.hero_name == "陈冠融":
+					e.change_favor(owner,player,1)
+		if player.hero_name == "余嘉星":
+			if not player.flipped_skips and not player.no_skills:
+				player.max_hp += player.distant_damage
+			player.distant_damage = 0
+		if not player.flipped_skips:
+			e._resolve_weak(player)
+		for seat in e.seat_order:
+			e.players[seat].out_sources.clear()
 		player.no_draw = false
 		player.no_skills = false
 	e.turn_phase = e.TurnPhase.END
@@ -341,18 +434,20 @@ func _finish_turn() -> void:
 	e._advance_turn()
 
 
-## 【兵王】出牌阶段结束：把扣在别人武器上的牌还给原主人。
+## 【兵王】出牌阶段结束，扣置牌交给武器持有者。
 func _return_bingwang() -> void:
 	for target_pid in e._bingwang.keys():
 		var rec: Dictionary = e._bingwang[target_pid]
-		var owner: PlayerState = e.players.get(str(rec.get("owner", "")))
-		if owner != null:
-			for card in rec.get("cards", []):
-				owner.hand_cards.append(card)
-			var tname := "？"
-			if e.players.has(str(target_pid)):
-				tname = (e.players.get(str(target_pid)) as PlayerState).name
-			e._log("%s 收回了扣在 %s 武器上的牌" % [owner.name, tname])
+		var recipient: PlayerState = e.players.get(str(target_pid))
+		for card in rec.get("cards", []):
+			if recipient != null and recipient.is_alive:
+				recipient.hand_cards.append(card)
+			else:
+				e._to_discard(card)
+		if recipient != null and recipient.is_alive:
+			e.on_hand_gain(recipient,rec.cards.size())
+			e._events.balance(rec.cards.size())
+			e._log("%s 收回【兵王】扣置的牌" % recipient.name)
 	e._bingwang.clear()
 
 
@@ -373,6 +468,8 @@ func _resolve_weak(player: PlayerState) -> void:
 	for card in moved:
 		player.hand_cards.erase(card)
 		lin.hand_cards.append(card)
+	e.on_hand_gain(lin,moved.size())
+	e._check_lianying(player)
 	player.weak_marks = 0
 	e._log("%s 的「弱」标记结算：%d 张手牌交给 %s" % [player.name, moved.size(), lin.name])
 
@@ -401,6 +498,13 @@ func _advance_turn() -> void:
 	if alive.is_empty():
 		e._check_win()
 		return
+	e.round_seats.erase(e.current_player_id)
+	for id in e.round_seats.duplicate():
+		if not alive.has(id):
+			e.round_seats.erase(id)
+	if e.round_seats.is_empty():
+		e.round_number += 1
+		e.round_seats.assign(alive)
 	var idx = e.seat_order.find(e.current_player_id)
 	if idx < 0:
 		idx = 0
@@ -418,7 +522,7 @@ func _advance_turn() -> void:
 		if str(pid) == e.current_player_id:
 			continue
 		var p: PlayerState = e.players[pid]
-		if p != null and p.hero_name == "神·薛祺畅" and p.hand_cards.size() < 3:
+		if p != null and not p.no_skills and p.hero_name == "神·薛祺畅" and p.hand_cards.size() < 3:
 			e.draw_cards(str(pid), 3 - p.hand_cards.size())
 	e._check_win()
 	if e.phase == e.GamePhase.PLAYING:

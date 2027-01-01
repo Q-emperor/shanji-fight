@@ -52,6 +52,7 @@ func _init() -> void:
 		for i in pc:
 			eng.add_player("p%d" % i, "P%d" % i)
 		var brawl := pc <= ENGINE.BRAWL_MAX_PLAYERS
+		eng.test_layout = true
 		if not eng.start_game({}, brawl):
 			_fails.append("game %d: start_game failed" % g)
 			continue
