@@ -375,7 +375,7 @@ func _open_pick_card(user_id: String, target_id: String, mode: String) -> void:
 	for _card in target.hand_cards:
 		options.append({"card_id": int(_card.get("card_id", -1)), "name": "手牌", "hidden": true})
 	for card in target.equipment_cards():
-		options.append({"card_id": int(card.get("card_id", -1)), "name": str(card.get("name", "")), "hidden": false, "face": card.duplicate()})
+		options.append({"card_id": int(card.get("card_id", -1)), "name": str(card.get("name", "")), "hidden": false})
 	if options.is_empty():
 		e._back_to_play()
 		return

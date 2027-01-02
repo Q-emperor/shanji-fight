@@ -260,7 +260,7 @@ func _name_w(f: Font, text: String, size_px: int) -> float:
 	return f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
 
 
-## 右上角类型角标：换肤之后也要一眼看出这张是基本、锦囊还是装备。
+## 弃牌堆只显示红色弃字。
 func _draw_discard_mark(rect: Rect2) -> void:
 	draw_string(GameTheme.ui_font(), rect.position + Vector2(57, 18), "弃",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ce2027"))

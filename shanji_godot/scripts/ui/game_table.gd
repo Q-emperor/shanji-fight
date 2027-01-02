@@ -4467,20 +4467,26 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 	var opts: Array = pa.get("options", [])
 	if mode == "discard":
 		var cards := _scroll_row(8)
+		var target := engine.get_player(String(pa.get("target", "")))
+		var equipment := {}
+		if target != null:
+			for item in target.equipment_cards():
+				equipment[int(item.card_id)] = item
 		for option in opts:
 			var cid := int(option.get("card_id", -1))
 			var button := Button.new()
 			button.flat = true
 			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			button.custom_minimum_size = Vector2(CardView.W, CardView.H) + Vector2(8, 8)
-			if option.get("hidden", true):
+			if not equipment.has(cid):
 				button.tooltip_text = "手牌"
 				var back := CardPile.new()
 				back.single_back = true
+				back.custom_minimum_size = Vector2(CardView.W, CardView.H)
 				button.add_child(back)
 			else:
 				var view := CardView.new()
-				view.setup(option.get("face", option))
+				view.setup(equipment[cid])
 				button.tooltip_text = view.tooltip_text
 				button.add_child(view)
 			var tile := button.get_child(0) as Control
