@@ -6293,6 +6293,8 @@ func _make_bot_interval() -> Control:
 	var edit := GameTheme.make_input("秒", "%.1f" % slider.value)
 	_bot_interval_edit = edit
 	edit.name = "BotIntervalInput"
+	edit.caret_blink = true
+	edit.caret_blink_interval = 0.5
 	edit.custom_minimum_size = Vector2(70, 30)
 	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
@@ -6310,6 +6312,9 @@ func _make_bot_interval() -> Control:
 	row.add_child(hint)
 	var error := preload("res://scripts/ui/nickname_error.gd").new()
 	_bot_interval_error = error
+	error.ready.connect(func():
+		error.add_theme_font_override("font", GameTheme.ui_font())
+		error.add_theme_font_size_override("font_size", 14))
 	hint.add_child(error)
 	error.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	error.visibility_changed.connect(func(): hint.text = "" if error.visible else "0.1～3.0 秒")
@@ -6324,12 +6329,23 @@ func _make_bot_interval() -> Control:
 	return panel
 
 
+func _input(event: InputEvent) -> void:
+	# 空白区域和无焦点按钮不会主动接收焦点，点击时也要触发失焦确认。
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if is_instance_valid(_bot_interval_edit) and _bot_interval_edit.has_focus():
+		var click := _bot_interval_edit.make_input_local(event) as InputEventMouseButton
+		if not Rect2(Vector2.ZERO, _bot_interval_edit.size).has_point(click.position):
+			_bot_interval_edit.release_focus()
+
+
 func _confirm_bot_interval() -> bool:
 	if not is_instance_valid(_bot_interval_edit):
 		return true
 	var raw := _bot_interval_edit.text.strip_edges()
 	if not raw.is_valid_float() or raw.to_lower().contains("e"):
-		_bot_interval_error.display("输入违规")
+		if not _bot_interval_error.visible:
+			_bot_interval_error.display("输入违规")
 		return false
 	_bot_interval_error.clear_error()
 	Settings.set_bot_step_seconds(raw.to_float())

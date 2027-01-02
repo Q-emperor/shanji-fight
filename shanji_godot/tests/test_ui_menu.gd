@@ -1021,6 +1021,19 @@ func _check_grand_modes(menu: Node) -> void:
 	var slider := single_page.find_child("BotIntervalSlider", true, false) as HSlider
 	var cfg := root.get_node("/root/Settings")
 	var previous := float(cfg.get("bot_step_seconds"))
+	_eq("操作间隔光标闪动", interval.caret_blink, true)
+	interval.grab_focus()
+	interval.text = "1.26"
+	var outside := InputEventMouseButton.new()
+	outside.button_index = MOUSE_BUTTON_LEFT
+	outside.position = Vector2(5, 5)
+	outside.pressed = true
+	interval.get_viewport().push_input(outside, true)
+	outside.pressed = false
+	interval.get_viewport().push_input(outside, true)
+	_eq("点击空白处释放焦点", interval.has_focus(), false)
+	_eq("点击空白处确认间隔", interval.text, "1.3")
+	_eq("失焦后保存间隔", is_equal_approx(float(cfg.get("bot_step_seconds")), 1.3), true)
 	for pair in [["4.1", "3.0"], ["-1", "0.1"], ["1.26", "1.3"], ["0.15", "0.2"]]:
 		interval.text = pair[0]
 		interval.text_submitted.emit(interval.text)
@@ -1030,6 +1043,9 @@ func _check_grand_modes(menu: Node) -> void:
 	menu.call("_on_start_single_player")
 	_eq("非法间隔不启动", is_instance_valid(menu.get("_draft")), false)
 	_eq("错误提示", menu.get("_bot_interval_error").text, "输入违规")
+	var interval_error := menu.get("_bot_interval_error") as Label
+	_eq("间隔提示使用常规字体", interval_error.get_theme_font("font") == interval.get_theme_font("font"), true)
+	_eq("间隔提示字号", interval_error.get_theme_font_size("font_size"), 14)
 	slider.value = 1.7
 	_eq("滑条刷新秒数", interval.text, "1.7")
 	cfg.call("load_settings")
