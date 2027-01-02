@@ -267,6 +267,8 @@ func setup_online(p_engine: GameEngine, p_player_id: String, p_name := "",
 	engine = p_engine
 	player_id = p_player_id
 	_online_name = p_name
+	if p_engine is NetEngine:
+		_merge_pause_state((p_engine as NetEngine).raw_state)
 
 
 # ---------------------------------------------------------------------------
@@ -1047,6 +1049,7 @@ func _on_open_codex() -> void:
 ## 状态包里的暂停信息并进来：断线重连只补得到 your_state，
 ## 停没停、谁发起的、还欠谁一票，都得跟着这一包回来。
 func _merge_pause_state(data: Dictionary) -> void:
+	_contest_sync_ms = int(data.get("contest_left_ms", -2))
 	var vote: Variant = data.get("pause_vote")
 	if typeof(vote) == TYPE_DICTIONARY and not (vote as Dictionary).is_empty():
 		_pause_state = (vote as Dictionary).duplicate(true)
@@ -4260,7 +4263,7 @@ func _update_response_panel(state: Dictionary) -> void:
 				["锁定【闪】", _choose_competition.bind("闪")],
 			])
 			_prompt_note = "随机选择"
-			_prompt_auto = func(): _choose_competition("肘" if randi_range(0,1)==0 else "闪")
+			_prompt_auto = _auto_competition
 		"await_duel":
 			_build_response("【垫脚】轮到你出【肘】" + _pick_hint("attack"), [
 					["出【肘】", func(): _respond_with("attack", func(cid): return engine.respond_duel(player_id, cid))],
@@ -4369,7 +4372,18 @@ func _update_response_panel(state: Dictionary) -> void:
 
 
 func _choose_competition(choice: String) -> void:
+	if _is_paused():
+		return
+	if not online_mode and _contest_deadline_ms > 0 and Time.get_ticks_msec() >= _contest_deadline_ms:
+		_auto_competition()
+		return
 	_do_respond(engine.use_skill(player_id,"竞赛选择",{"choice":choice}))
+
+
+func _auto_competition() -> void:
+	if not online_mode and not _is_paused() and engine._pending_type() == "await_competition" \
+			and player_id in engine.pending_action.waiting:
+		_do_respond(engine._competition.auto_pick(player_id))
 
 
 func _answer_skill(skill: String, accept: bool) -> void:
@@ -4660,6 +4674,9 @@ func _hand_pick_names() -> String:
 ## 单机真的代点；联机只把服务器的托管时长显示出来，收尾交给服务器，
 ## 两边都点会各发一次操作，第二次必然被引擎判成「现在不需要响应」。
 var _prompt_left := 0.0
+var _contest_deadline_ms := 0
+# -2 表示没有新的宿主计时数据，-1 表示不限时。
+var _contest_sync_ms := -2
 var _prompt_shown := -1
 var _prompt_auto := Callable()
 var _prompt_key := ""
@@ -4673,11 +4690,16 @@ func _tick_prompt(delta: float) -> void:
 	if _prompt_left <= 0.0:
 		return
 	if _is_paused():
+		if _prompt_key.begins_with("await_competition|"):
+			return
 		## 暂停时这张问句也一起冻住，恢复后由状态广播重记时。
 		_prompt_left = 0.0
 		_prompt_key = ""
 		return
-	_prompt_left = maxf(0.0, _prompt_left - delta)
+	if _contest_deadline_ms > 0:
+		_prompt_left = maxi(0, _contest_deadline_ms - Time.get_ticks_msec()) / 1000.0
+	else:
+		_prompt_left = maxf(0.0, _prompt_left - delta)
 	var shown := int(ceilf(_prompt_left))
 	if shown != _prompt_shown and _prompt_label != null and is_instance_valid(_prompt_label):
 		_prompt_shown = shown
@@ -4686,7 +4708,8 @@ func _tick_prompt(delta: float) -> void:
 		return
 	var action := _prompt_auto
 	_prompt_auto = Callable()
-	_prompt_key = ""
+	if not _prompt_key.begins_with("await_competition|"):
+		_prompt_key = ""
 	if online_mode:
 		return
 	_show_toast("超时，已自动%s" % _prompt_note)
@@ -4703,15 +4726,34 @@ func _prompt_text(sec: int) -> String:
 ## 不该靠无效操作一直白拿时间。
 func _sync_prompt_countdown(state: Dictionary) -> void:
 	_prompt_label = null
-	var secs := _prompt_limit_seconds(state)
-	if secs <= 0.0:
-		_prompt_left = 0.0
-		_prompt_key = ""
-		return
 	var key := _prompt_key_of(state)
-	if key != _prompt_key:
+	if key.begins_with("await_competition|") and _prompt_waits_me(state):
+		var now := Time.get_ticks_msec()
+		if online_mode and _contest_sync_ms != -2:
+			_prompt_left = maxi(0, _contest_sync_ms) / 1000.0
+			_contest_sync_ms = -2
+			_contest_deadline_ms = 0
+		elif key != _prompt_key:
+			_prompt_left = float(_net_prompt_seconds if online_mode else Settings.prompt_seconds)
+			_contest_deadline_ms = 0
+		elif _contest_deadline_ms > 0:
+			_prompt_left = maxi(0, _contest_deadline_ms - now) / 1000.0
 		_prompt_key = key
-		_prompt_left = secs
+		if _is_paused():
+			_contest_deadline_ms = 0
+			return
+		if _contest_deadline_ms == 0 and _prompt_left > 0:
+			_contest_deadline_ms = now + roundi(_prompt_left * 1000)
+	else:
+		_contest_deadline_ms = 0
+		var secs := _prompt_limit_seconds(state)
+		if secs <= 0.0:
+			_prompt_left = 0.0
+			_prompt_key = ""
+			return
+		if key != _prompt_key:
+			_prompt_key = key
+			_prompt_left = secs
 	if _prompt_left <= 0.0:
 		return
 	_prompt_shown = -1
