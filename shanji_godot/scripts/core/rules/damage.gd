@@ -299,6 +299,7 @@ func _trigger_damage_skills(source: PlayerState, target: PlayerState, cause_card
 			var take = source.hand_cards.slice(0, 2)
 			for card in take:
 				e._discard_hand_card(source, card)
+			e.record_discard(source, take)
 			e._log("%s 弃置两张手牌" % source.name)
 		else:
 			source.hp -= 1

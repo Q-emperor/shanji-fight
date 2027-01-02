@@ -27,6 +27,7 @@ func start(owner_table, play: Dictionary) -> void:
 			targets.append(pid)
 	for card in play["cards"]:
 		var v := CardView.new()
+		v.discarded = destination == "discarded"
 		v.setup(card)
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.set_process(false)
@@ -53,7 +54,7 @@ func _discard_rect() -> Rect2:
 
 
 func _landing_rect() -> Rect2:
-	if destination == "discard":
+	if destination in ["discard", "discarded"]:
 		return _discard_rect()
 	var pid := actor
 	if destination == "judge" and not targets.is_empty():
@@ -89,7 +90,10 @@ func _step(seconds: float) -> void:
 	var display_size := Vector2(CardView.W, CardView.H).lerp(zone_size, arrive).lerp(landing.size, leave)
 	for i in views.size():
 		var v := views[i]
-		var offset := Vector2((i - (views.size() - 1) * 0.5) * 12.0, 0)
+		var gap := minf(32.0, 240.0 / maxi(1, views.size() - 1)) if v.discarded else 12.0
+		var offset := Vector2((i - (views.size() - 1) * 0.5) * gap, 0)
+		if v.discarded:
+			offset.x = -offset.x
 		var pos := origins[i].lerp(zone + offset, arrive).lerp(landing.get_center(), leave)
 		v.position = pos - v.size / 2
 		v.scale = display_size / v.size
@@ -131,7 +135,7 @@ func _finish() -> void:
 	var state: Dictionary = table.engine.get_game_state(table.player_id)
 	if not state.is_empty():
 		table._update_top_bar(state)
-	if destination == "discard":
+	if destination in ["discard", "discarded"]:
 		table._discard_pile.land()
 		if table.online_mode:
 			table._discard_pile.set_top(views.back().card)

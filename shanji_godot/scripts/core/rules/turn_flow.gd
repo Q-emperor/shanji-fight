@@ -373,16 +373,18 @@ func discard_to_limit(pid: String, card_ids: Array) -> Dictionary:
 	if need == 0:
 		## 已经在上限之内：这一句不该被当成「你没牌可弃」的错误。
 		return e._ok("手牌未超出上限，无需弃置")
-	var moved = 0
+	var discarded := []
 	for cid in card_ids:
-		if moved >= need:
+		if discarded.size() >= need:
 			break
 		var card = e._find_hand_card(player, int(cid))
 		if not card.is_empty():
 			e._discard_hand_card(player, card)
-			moved += 1
+			discarded.append(card)
+	var moved := discarded.size()
 	if moved == 0:
 		return e._fail("手牌中没有这些牌")
+	e.record_discard(player, discarded)
 	if player.hand_cards.size() > player.hand_limit():
 		# 允许 UI 逐张弃牌：已弃置的牌生效，返回剩余需弃置数量
 		var left = player.hand_cards.size() - player.hand_limit()

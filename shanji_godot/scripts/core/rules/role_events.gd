@@ -210,6 +210,7 @@ func reply(p: PlayerState,pa: Dictionary,yes: bool,cards: Array) -> Dictionary:
 		"感恩":
 			if yes:
 				e._discard_hand_card(p,cards[0])
+				e.record_discard(p, [cards[0]])
 				ctx.paid = true
 				e._open_dodge(ctx,"继续响应")
 			else:
@@ -265,6 +266,7 @@ func reply(p: PlayerState,pa: Dictionary,yes: bool,cards: Array) -> Dictionary:
 		"OUT":
 			if yes:
 				e._discard_hand_card(p,cards[0])
+				e.record_discard(p, [cards[0]])
 				p.out_sources[ctx.key] = true
 			else:
 				p.sealed = true
@@ -319,8 +321,10 @@ func balance(delta: int) -> void:
 	if delta<0:
 		e.draw_cards(p.player_id,-delta)
 	else:
-		for item in p.hand_cards.slice(0,mini(delta,p.hand_cards.size())):
+		var dropped := p.hand_cards.slice(0,mini(delta,p.hand_cards.size()))
+		for item in dropped:
 			e._discard_hand_card(p,item)
+		e.record_discard(p, dropped)
 	settling = false
 
 

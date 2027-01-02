@@ -93,12 +93,14 @@ func _use_zhiheng(player: PlayerState, params: Dictionary) -> Dictionary:
 	var card_ids: Array = params.get("cards", [])
 	if card_ids.is_empty():
 		return e._fail("请选择要弃置的牌")
-	var discarded = 0
+	var dropped := []
 	for cid in card_ids:
 		var card = e._find_hand_card(player, int(cid))
 		if not card.is_empty():
 			e._discard_hand_card(player, card)
-			discarded += 1
+			dropped.append(card)
+	e.record_discard(player, dropped)
+	var discarded := dropped.size()
 	if discarded == 0:
 		return e._fail("没有有效的手牌")
 	e.draw_cards(player.player_id, discarded)
@@ -403,6 +405,7 @@ func play_hero_skill(actor: PlayerState, skill: String, args: Dictionary) -> Dic
 		if target.hp >= target.max_hp or e.card_color(first) != "black":
 			return e._fail("请选一张黑色手牌和一名受伤角色")
 		e._discard_hand_card(actor,first)
+		e.record_discard(actor, [first])
 		e._heal_player(target,1,actor)
 		e._log("%s 发动【天籁之音】，为 %s 回复体力" % [actor.name,target.name])
 	else:

@@ -374,7 +374,7 @@ func _open_pick_card(user_id: String, target_id: String, mode: String) -> void:
 	for _card in target.hand_cards:
 		options.append({"card_id": int(_card.get("card_id", -1)), "name": "手牌", "hidden": true})
 	for card in target.equipment_cards():
-		options.append({"card_id": int(card.get("card_id", -1)), "name": str(card.get("name", "")), "hidden": false})
+		options.append({"card_id": int(card.get("card_id", -1)), "name": str(card.get("name", "")), "hidden": false, "face": card.duplicate()})
 	if options.is_empty():
 		e._back_to_play()
 		return
@@ -797,6 +797,7 @@ func respond_pick_card(pid: String, card_id: int = -1) -> Dictionary:
 		e._log("%s 【融侨楼废墟】获得 %s 的一张牌" % [user.name, target.name])
 	else:
 		e._to_discard(chosen)
+		e.record_discard(target, [chosen])
 		if was_hand:
 			e._events.balance(-1)
 		e._log("%s 【小测】弃置 %s 的【%s】" % [user.name, target.name, str(chosen.get("name", "牌"))])

@@ -342,6 +342,9 @@ func _pending_of(raw: Variant) -> Dictionary:
 	for key in ["card", "weapon"]:
 		if typeof(pa.get(key)) == TYPE_DICTIONARY:
 			pa[key] = _card_of(pa[key])
+	for option in _array(pa.get("options")):
+		if option is Dictionary and option.get("face") is Dictionary:
+			option.face = _card_of(option.face)
 	for key in ["cards", "pool"]:
 		if typeof(pa.get(key)) == TYPE_ARRAY:
 			pa[key] = _cards_of(pa[key])

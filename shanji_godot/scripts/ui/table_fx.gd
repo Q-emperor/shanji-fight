@@ -43,6 +43,9 @@ func sync_plays(plays: Array) -> void:
 		if serial <= _last_play:
 			continue
 		_last_play = serial
+		if play.destination == "reveal":
+			t._judge_zone.enqueue(play.cards[0])
+			continue
 		var pid := str(play["player_id"])
 		_active_actors[pid] = true
 		for card in play["cards"]:
@@ -232,7 +235,7 @@ func _fx_events(lines: Array, state: Dictionary) -> Array:
 		m = _rx_discard.search(line)
 		if m != null:
 			var dsc := _pid_of(names, m.get_string(1))
-			if dsc != "":
+			if dsc != "" and not _active_actors.has(dsc):
 				out.append({"k": "discard", "pid": dsc, "n": m.get_string(2).to_int()})
 			continue
 		m = _rx_judge.search(line)
@@ -387,16 +390,11 @@ func _fx_discard(pid: String, n: int) -> void:
 		_after(float(i) * 0.12, _fly_to_discard.bind(pid))
 
 
-## 判定：翻开的判定牌从座位落进弃牌堆，判的是什么也一并飘在座位上方。
+## 判定：判的是什么也一并飘在座位上方。
 func _fx_judge(pid: String, label: String) -> void:
 	if t._player_rows.get(pid) == null:
 		return
 	t._fx.float_text("判定 %s" % label, GameTheme.GOLD, _row_top_center(pid) - Vector2(0, 26))
-	if t._discard_pile != null:
-		## 判定牌面上写的是「黑桃 7」而不是牌名，飞过去认得出是张牌就够了，
-		## 别把它塞进弃牌堆堆顶——那一格要留给真正的牌名。
-		t._fx.fly_card(label, "", _row_center(pid), _pile_center(t._discard_pile),
-				_on_pile_landed.bind("", "", _pile_center(t._discard_pile)))
 
 
 ## 牌堆摸空后洗回弃牌堆：数字会跳回一大截，再补一句「洗牌」。

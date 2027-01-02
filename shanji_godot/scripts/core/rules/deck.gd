@@ -115,14 +115,15 @@ func _discard_target_cards(target: PlayerState, n: int) -> void:
 	for card in target.equipment_cards():
 		pool.append(card)
 	pool.shuffle()
-	var removed = 0
+	var removed := []
 	for card in pool:
-		if removed >= n:
+		if removed.size() >= n:
 			break
 		if e._detach_card(target, card):
 			e._to_discard(card)
-			removed += 1
+			removed.append(card)
 			e._log("　　弃置了 %s 的【%s】" % [target.name, str(card.get("name", ""))])
+	e.record_discard(target, removed)
 
 
 func _check_lianying(player: PlayerState) -> void:

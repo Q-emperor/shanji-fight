@@ -520,6 +520,11 @@ func play_response(player: PlayerState, card: Dictionary) -> void:
 	_record_play(player.player_id, [card], [], "discard", true)
 
 
+func record_discard(player: PlayerState, cards: Array) -> void:
+	if not cards.is_empty():
+		_record_play(player.player_id, cards, [], "discarded", false)
+
+
 func record_active_play(pid: String, cards: Array, targets: Array, destination := "discard") -> void:
 	_record_play(pid, cards, targets, destination, false)
 

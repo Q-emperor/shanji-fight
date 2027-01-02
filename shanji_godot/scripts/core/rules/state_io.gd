@@ -98,16 +98,6 @@ func get_game_state(for_player_id: String = "") -> Dictionary:
 		"last_stand": e.last_stand_now(),
 		"music_cue": e.music_cue(for_player_id),
 	}
-	var action: Dictionary = result.pending_action
-	if action.get("type")=="await_pick_card" and action.mode=="discard" and action.player==for_player_id:
-		var target: PlayerState = e.players[action.target]
-		for option in action.options:
-			if option.get("hidden",false):
-				var item: Dictionary = e._find_hand_card(target,int(option.card_id))
-				if not item.is_empty():
-					option.name = e.card_label(item)
-					option.hidden = false
-					option.face = item.duplicate()
 	return result
 
 
