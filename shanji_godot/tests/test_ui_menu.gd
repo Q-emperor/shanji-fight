@@ -1017,6 +1017,24 @@ func _check_grand_modes(menu: Node) -> void:
 	var single_grid := single_page.find_child("SingleModeGrid", true, false) as GridContainer if single_page != null else null
 	_eq("单机备战页有四张小模式卡并排成 2 列", single_grid != null and single_grid.columns == 2
 			and single_grid.get_child_count() == 4, true)
+	var interval := single_page.find_child("BotIntervalInput", true, false) as LineEdit
+	var slider := single_page.find_child("BotIntervalSlider", true, false) as HSlider
+	var cfg := root.get_node("/root/Settings")
+	var previous := float(cfg.get("bot_step_seconds"))
+	for pair in [["4.1", "3.0"], ["-1", "0.1"], ["1.26", "1.3"], ["0.15", "0.2"]]:
+		interval.text = pair[0]
+		interval.text_submitted.emit(interval.text)
+		_eq("输入间隔 " + pair[0], interval.text, pair[1])
+		_eq("滑条同步", is_equal_approx(slider.value, float(pair[1])), true)
+	interval.text = "1秒"
+	menu.call("_on_start_single_player")
+	_eq("非法间隔不启动", is_instance_valid(menu.get("_draft")), false)
+	_eq("错误提示", menu.get("_bot_interval_error").text, "输入违规")
+	slider.value = 1.7
+	_eq("滑条刷新秒数", interval.text, "1.7")
+	cfg.call("load_settings")
+	_eq("操作间隔保存", is_equal_approx(float(cfg.get("bot_step_seconds")), 1.7), true)
+	slider.value = previous
 	var single_art := single_page.find_child("SingleDetailArt", true, false) as TextureRect if single_page != null else null
 	_eq("单机备战页右侧详情有纸上谈兵立绘", single_art != null and single_art.texture != null
 			and single_art.texture.resource_path == "res://assets/ui/paper_mode_portrait.webp", true)

@@ -266,11 +266,19 @@ func _check_pick_card(table: Control) -> void:
 	eng._open_pick_card(HUMAN, target.player_id, "steal")
 	table.call("_refresh")
 	await process_frame
-	var scroll := table.get("_response_box").get_child(1) as ScrollContainer
-	var hidden := scroll.get_child(0).get_child(0) as Button
+	var steal := table.get("_pick_overlay") as Control
+	grid = steal.find_child("PickCards", true, false) as GridContainer
+	_check_pick_bounds(grid)
+	if not _all_text(steal).contains("【融侨楼废墟】选择要获得的牌"):
+		_fails.append("融侨楼废墟应使用居中获得牌提示")
+	var hidden := grid.get_child(0) as Button
 	var tile := hidden.get_child(0) as Control
 	if not tile.get("single_back") or not hidden.get_global_rect().encloses(tile.get_global_rect()):
 		_fails.append("融侨楼废墟应完整显示对战牌背")
+	var before := eng.get_player(HUMAN).hand_cards.size()
+	hidden.pressed.emit()
+	if steal.visible or eng.get_player(HUMAN).hand_cards.size() != before + 1:
+		_fails.append("融侨楼废墟应关闭选牌并获得所选手牌")
 
 
 func _check_pick_bounds(grid: Control) -> void:

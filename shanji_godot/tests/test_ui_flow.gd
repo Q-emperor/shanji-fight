@@ -370,8 +370,14 @@ func _check_panel_blocks(table: Control) -> void:
 	_eq("本人面板净下移6%", absf(own.position.y - 240 - table.size.y * 0.06) < 1, true)
 	var log_panel := table.get("_log_panel") as Control
 	var handle := table.get("_log_handle") as Button
+	_eq("日志默认收起", table.get("_log_open"), false)
+	_eq("收起按钮对齐本人面板", absf(handle.global_position.y - own.global_position.y) < 1, true)
+	table.call("_toggle_log")
 	_eq("日志对齐本人面板", absf(log_panel.global_position.y - own.global_position.y) < 1, true)
 	_eq("操作按钮间距", absf(table.get("_turn_actions").position.y - handle.position.y - handle.size.y - 6) < 1, true)
+	var expanded_top := log_panel.global_position.y
+	table.call("_toggle_log")
+	_eq("日志按钮回到原上沿", absf(handle.global_position.y - expanded_top) < 1, true)
 	_eq("面板外无重复手牌数", table.get("_hand_info_label").visible, false)
 	_eq("日志身份保留昵称", table.call("_colorize_log", "主公 阵亡！身份：反贼").contains("主公 阵亡！身份：小黑子"), true)
 
@@ -2378,6 +2384,16 @@ func _check_bot_pacing() -> void:
 	eng.turn_phase = GameEngine.TurnPhase.PLAY
 	eng.pending_action = {"type": "await_play", "player": "bot_0"}
 	var t0 := eng.turn_number
+	var delay := float(root.get_node("/root/Settings").get("bot_step_seconds"))
+	var timer := table.get("_bot_timer") as Timer
+	timer.stop()
+	eng.pending_action = {"type":"await_dodge", "target":"bot_0"}
+	table.call("_kick_bots")
+	_eq("机器人响应间隔减半", is_equal_approx(timer.wait_time, delay * 0.5), true)
+	timer.stop()
+	eng.pending_action = {"type":"await_play", "player":"bot_0"}
+	table.call("_kick_bots")
+	_eq("机器人操作间隔", is_equal_approx(timer.wait_time, delay), true)
 
 	## 踢一脚只排节拍，不该有任何动作在这一帧发生。
 	table.call("_kick_bots")
