@@ -377,7 +377,7 @@ func _check_two_skill_layout(table: Control) -> void:
 			_fails.append("%s（%s）技能角标 %d 个，应有 %d 个" % [
 					key, eng.get_player(key).hero_name, got, want])
 
-		_eq("双技能不改变面板高度", host.size.y, 214.0)
+		_eq("双技能不改变面板高度", is_equal_approx(host.size.y, 214.0), true)
 
 	for pid in eng.seat_order:
 		eng.get_player(str(pid)).hero_name = String(backup[str(pid)])

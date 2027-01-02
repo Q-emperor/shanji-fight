@@ -659,7 +659,10 @@ func _check_table(settings: Node, music: Node) -> void:
 	await process_frame
 	_true("换肤后牌堆还在", table.find_child("DeckPile", true, false) != null)
 	_true("换肤后手牌区还在", table.find_child("HandBox", true, false) != null)
-	_true("换肤后座位行还在", table.find_child("RowBox", true, false) != null)
+	var seats: Dictionary = table.get("_player_rows")
+	_eq("换肤后三个角色面板都还在", seats.size(), 3)
+	for seat in seats.values():
+		_true("换肤后角色面板仍可见", is_instance_valid(seat) and seat.is_visible_in_tree())
 
 	## 「皮肤」按钮：本人立绘换到下一张，重建后牌位仍然挂得住。
 	var idx0 := int(HeroData.current_skin_index("刘备"))
