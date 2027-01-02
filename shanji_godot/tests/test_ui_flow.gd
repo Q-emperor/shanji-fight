@@ -1990,6 +1990,14 @@ func _check_turn_focus() -> void:
 	eng.phase = GameEngine.GamePhase.PLAYING
 	eng.current_player_id = other
 	table.call("_refresh")
+	var own_box := table.get("_own_hero_box") as Control
+	var own_title := own_box.find_child("OwnHeroTitle", true, false) as Label
+	var other_title := table.get("_seat_badges")[other].get("_title") as Label
+	if own_box.find_child("KingdomChip", true, false) != null:
+		_fails.append("本人面板仍有势力方框")
+	var gold := Color("#f0c040")
+	if own_title == null or own_title.get_theme_color("font_color") == gold or other_title.get_theme_color("font_color") != gold:
+		_fails.append("对手回合应只高亮对手名字")
 	if String(table.get("_focus_pid")) != other:
 		_fails.append("别人的回合，高光没有跟到行动者身上：%s"
 				% String(table.get("_focus_pid")))
@@ -2003,6 +2011,11 @@ func _check_turn_focus() -> void:
 	## 轮到自己：金光搬到我这张牌上，桌布同时暖起来。
 	eng.current_player_id = HUMAN
 	table.call("_refresh")
+	own_title = own_box.find_child("OwnHeroTitle", true, false) as Label
+	if own_title == null or own_title.text.contains("▶") or own_title.get_theme_color("font_color") != gold:
+		_fails.append("本人回合应显示金色名字且无三角")
+	if other_title.get_theme_color("font_color") == gold:
+		_fails.append("回合结束后对手名字仍为金色")
 	if not bool(surface.get("_mine_turn")):
 		_fails.append("轮到自己，桌布没有泛暖")
 	if String(table.get("_focus_pid")) != HUMAN:
@@ -2767,6 +2780,12 @@ func _check_roles_secret() -> void:
 				% (0 if chips == null else chips.get_child_count()))
 	elif String((chips.get_child(0) as Label).text) != "?":
 		_fails.append("座位牌的隐藏角标不是问号：%s" % String((chips.get_child(0) as Label).text))
+	badge.call("_fill_chips", {"team": 0, "ai_controlled": true}, "内奸")
+	var role_badge := chips.get_node_or_null("RoleChip") as Label
+	if role_badge == null or role_badge.text != "内" or not role_badge.has_theme_stylebox_override("normal"):
+		_fails.append("对手身份缺少方框")
+	if chips.get_child_count() != 3 or chips.get_child(2).text != "托":
+		_fails.append("队伍和托管标记应保留")
 	badge.call("_fill_chips", {"team": -1}, "")
 	if chips != null and chips.get_child_count() != 0:
 		_fails.append("大乱斗那种「没有身份」也被画成了问号")

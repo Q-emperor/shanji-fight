@@ -2672,21 +2672,18 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 	var team := int(info.get("team", -1))
 	if bool(state.get("team_mode", false)) and team >= 0:
 		title_row.add_child(_team_chip(team))
-	var kingdom := HeroData.kingdom(hero)
-	if kingdom != "":
-		var kcol: Color = GameTheme.KINGDOM_COLOR.get(kingdom, GameTheme.TEXT_DIM)
-		title_row.add_child(_chip(kingdom, kcol, "KingdomChip", "势力：" + kingdom))
 	## 身份牌在牌位上再摆一次：座位行里那份跟着列表滚，这份始终在眼前。
 	var my_role := String(info.get("role", ""))
 	if my_role != "" and my_role != "??":
 		title_row.add_child(_role_chip(my_role))
-	## 轮到本人时箭头写在名字前——没有座位行可高亮了，这里得自己报信。
-	var title := GameTheme.label(("▶ " if bool(info.get("is_current", false)) else "") + hero,
-			GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
+	var current := bool(info.get("is_current", false))
+	var title := GameTheme.label(hero, GameTheme.FONT_SIZE_HERO,
+			GameTheme.GOLD if current else GameTheme.TEXT)
+	title.name = "OwnHeroTitle"
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(title)
 	var my_name := GameTheme.label(String(info.get("name", "")),
-			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+			GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD if current else GameTheme.TEXT_DIM)
 	my_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	my_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	my_name.clip_text = true

@@ -248,11 +248,17 @@ func _fill_chips(info: Dictionary, role: String) -> void:
 	if team >= 0 and team < names.size():
 		_chips.add_child(_chip(String(names[team]).substr(0, 1),
 				GameTheme.TEAM_COLOR.get(team, GameTheme.ACCENT2)))
-	if role == "??":
-		_chips.add_child(_chip("?", GameTheme.TEXT_DIM))
-	elif role != "":
-		_chips.add_child(_chip(role.substr(0, 1),
-				GameTheme.ROLE_COLOR.get(role, GameTheme.TEXT_DIM)))
+	if role != "":
+		var badge := GameTheme.label(role.substr(0, 1), 10, Color("#0d1220"))
+		badge.name = "RoleChip"
+		var style := StyleBoxFlat.new()
+		style.bg_color = GameTheme.ROLE_COLOR.get(role, GameTheme.TEXT_DIM)
+		style.set_corner_radius_all(3)
+		style.content_margin_left = 3
+		style.content_margin_right = 3
+		badge.add_theme_stylebox_override("normal", style)
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_chips.add_child(badge)
 	## 中途退出、正由 AI 代打的座位钉一个「托」字：观战的人一眼看出哪把椅子空着，
 	## 点它的接管按钮就能上桌接着打。
 	if bool(info.get("ai_controlled", false)):
