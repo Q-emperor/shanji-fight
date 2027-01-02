@@ -409,6 +409,30 @@ func _check_two_skill_layout(table: Control) -> void:
 
 		_eq("双技能不改变面板高度", is_equal_approx(host.size.y, 214.0), true)
 
+	var own := rows[HUMAN] as Control
+	var scroll := own.find_child("SkillScroll", true, false) as ScrollContainer
+	_eq("短列表隐藏滑条", scroll.get_v_scroll_bar().visible, false)
+	eng.get_player(HUMAN).hero_name = "星·张子烨"
+	table.call("_refresh")
+	for i in 3:
+		await process_frame
+	scroll = own.find_child("SkillScroll", true, false) as ScrollContainer
+	var slider := scroll.get_v_scroll_bar()
+	_eq("长列表滑条可见", slider.visible, true)
+	_eq("滑条位于技能左侧", slider.get_global_rect().end.x <= scroll.get_child(0).global_position.x + 1, true)
+	scroll.scroll_vertical = 999
+	_eq("可以滚动到最后一个技能", scroll.scroll_vertical > 0, true)
+	eng.get_player(HUMAN).hero_name = "神·林慕远"
+	table.call("_refresh")
+	for i in 3:
+		await process_frame
+	var skill := own.find_child("SkillChip_古一中在恒一掌管底盘的神", true, false)
+	if skill != null:
+		var label := skill.get_child(0) as Label
+		_eq("长名称换行显示", label.get_line_count() > 1, true)
+		_eq("技能文字左对齐", label.horizontal_alignment, HORIZONTAL_ALIGNMENT_LEFT)
+	else:
+		_fails.append("缺少长名称技能")
 	for pid in eng.seat_order:
 		eng.get_player(str(pid)).hero_name = String(backup[str(pid)])
 	table.call("_refresh")
