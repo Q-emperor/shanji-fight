@@ -158,6 +158,8 @@ func _new_room(name: String) -> Dictionary:
 		"prompt_by_pid": {},
 		"cadence_ms": BOT_CADENCE_MS,
 		"paused": false,
+		"paused_at_ms": 0,
+		"contest_running": false,
 		"next_bot_ms": 0,
 		"since_ms": Time.get_ticks_msec(),
 		"retry_ms": 0,
@@ -265,14 +267,21 @@ func _dispatch(req: Dictionary) -> Dictionary:
 				for k in by.keys():
 					over[String(k)] = int(float(by[k]) * 1000.0)
 				r["prompt_by_pid"] = over
-				r["since_ms"] = Time.get_ticks_msec()
+				if not r.contest_running:
+					r["since_ms"] = Time.get_ticks_msec()
 		"paused":
 			var r := _room(String(req.get("room", "")))
 			if not r.is_empty():
-				r["paused"] = bool(req.get("on", false))
-				## 恢复的那一刻重新计时，别让挂起的那段时间算成超时
-				if not r["paused"]:
-					r["since_ms"] = Time.get_ticks_msec()
+				var on := bool(req.get("on", false))
+				if on != r.paused:
+					var now := Time.get_ticks_msec()
+					if on:
+						r.paused_at_ms = now
+					elif r.contest_running:
+						r.since_ms += now - int(r.paused_at_ms)
+					else:
+						r.since_ms = now
+					r.paused = on
 		"act":
 			var r := _room(String(req.get("room", "")))
 			if r.is_empty():
@@ -297,8 +306,11 @@ func _dispatch(req: Dictionary) -> Dictionary:
 			else:
 				out["shared"] = _wire_state(r["eng"], "")
 				var states := {}
+				var now := Time.get_ticks_msec()
 				for viewer in _str_array(req.get("viewers", [])):
 					states[viewer] = _wire_state(r["eng"], String(viewer))
+					if r.contest_running and viewer in r.eng.pending_action.waiting:
+						states[viewer]["contest_left_ms"] = _contest_left_ms(r, viewer, now)
 				out["states"] = states
 		"quit":
 			quit(0)
@@ -310,6 +322,12 @@ func _apply_act(r: Dictionary, fn: String, pid: String, args: Array) -> Dictiona
 	if not ACT_FNS.has(fn):
 		return {"success": false, "message": "未知操作 " + fn}
 	var eng = r["eng"]
+	# 网络请求先于本帧的托管检查到达，也必须遵守同一截止时间。
+	if eng._pending_type() == "await_competition":
+		if r.paused:
+			return {"success": false, "message": "牌局已暂停"}
+		if pid in eng.pending_action.waiting and _contest_left_ms(r, pid, Time.get_ticks_msec()) == 0:
+			return {"success": false, "message": "竞赛选择已超时"}
 	if eng.is_judging():
 		return {"success": false, "message": "正在判定，请稍候"}
 	match fn:
@@ -448,23 +466,30 @@ func _pump(delta: float) -> void:
 		if r["bot"] != null and now >= int(r["next_bot_ms"]):
 			_drive_bot(r)
 			r["next_bot_ms"] = now + int(r["cadence_ms"])
+			_touch(r)
 		## 时限可以按座位另给（掉线的真人催得紧），所以先问出这一步在等谁
-		var responder := _responder(eng)
+		var timed_out: Array[String] = []
 		if eng._pending_type() == "await_competition":
-			responder = _contest_due(r,now)
-		var allowance := _prompt_ms(r, responder)
-		var timed_out := false
-		if responder != "" and allowance > 0 and now >= int(r["retry_ms"]) \
-				and now - int(r["since_ms"]) >= allowance - TICK_EPS_MS:
-			timed_out = _try_timeout(r, now)
+			# 同一时刻检查所有待选座位。auto_pick 会修改 waiting，最后一人会触发结算。
+			for pid in eng.pending_action.waiting.duplicate():
+				if _contest_left_ms(r, pid, now) == 0 and eng._competition.auto_pick(pid).success:
+					timed_out.append(pid)
+		else:
+			var responder := _responder(eng)
+			var allowance := _prompt_ms(r, responder)
+			if responder != "" and allowance > 0 and now >= int(r["retry_ms"]) \
+					and now - int(r["since_ms"]) >= allowance - TICK_EPS_MS:
+				r["retry_ms"] = now + 500
+				if _auto_step(r, responder):
+					timed_out.append(responder)
 		## 只有询问签名真的变了才广播。代打原地打转时不拦一手会每帧刷一条，
 		## 服务器读不完、宿主写不动，两头一起堵死（2026-10-16 踩过）。
 		var after := _sig(eng)
 		if after == before:
 			continue
 		_touch(r)
-		if timed_out:
-			_out({"ev": "timeout", "room": String(name), "pid": String(r["last_timeout_pid"])})
+		for pid in timed_out:
+			_out({"ev": "timeout", "room": String(name), "pid": pid})
 		_out({"ev": "changed", "room": String(name)})
 
 func _drive_bot(r: Dictionary) -> void:
@@ -500,23 +525,13 @@ func _touch(r: Dictionary) -> void:
 		r["contest_running"] = contest
 
 
-func _contest_due(r: Dictionary, now: int) -> String:
-	for pid in r["eng"].pending_action.waiting:
-		var ms := _prompt_ms(r,pid)
-		if ms > 0 and now - int(r["since_ms"]) >= ms - TICK_EPS_MS:
-			return pid
-	return ""
-
-func _try_timeout(r: Dictionary, now: int) -> bool:
-	var eng = r["eng"]
-	r["retry_ms"] = now + 500
-	var pid := _contest_due(r,now) if eng._pending_type()=="await_competition" else _responder(eng)
-	if pid == "":
-		return false
-	var moved: bool = eng._competition.auto_pick(pid).success if eng._pending_type()=="await_competition" else _auto_step(r, pid)
-	if moved:
-		r["last_timeout_pid"] = pid
-	return moved
+## -1 表示不限时。与普通出牌分开，暗选双方均享有完整时限。
+func _contest_left_ms(r: Dictionary, pid: String, now: int) -> int:
+	var limit := _prompt_ms(r, pid)
+	if limit <= 0:
+		return -1
+	var clock := int(r.paused_at_ms) if r.paused else now
+	return maxi(0, limit - maxi(0, clock - int(r.since_ms)))
 
 ## 借道人机的那套判定来代答：临时只把这一位交给他驱动，问完就收回。
 func _auto_step(r: Dictionary, pid: String) -> bool:
