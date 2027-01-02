@@ -76,7 +76,10 @@ func _init() -> void:
 	_check_spectate()
 	await _check_full_game(table)
 	## 自对弈加速跳过了动画时间。最后一批牌落地后，堆顶和数量都要追上引擎。
-	await create_timer(load("res://scripts/ui/play_motion.gd").TOTAL + 0.15).timeout
+	var pages := maxi(1, table.get("_fx_dir")._discards.size())
+	var timeout := create_timer(pages * (load("res://scripts/ui/play_motion.gd").TOTAL + 0.15))
+	while not table.get("_fx_dir").in_flight.is_empty() and timeout.time_left > 0:
+		await process_frame
 	_eq("结算后没有残留飞牌", table.get("_fx_dir").in_flight.size(), 0)
 	_check_piles(table, true)
 	await _check_keyboard_sfx()
