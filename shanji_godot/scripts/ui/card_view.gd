@@ -18,6 +18,7 @@ const Z_SELECTED := 1
 const Z_HOVER := 2
 
 var card: Dictionary = {}
+var discarded := false
 var selected := false
 var playable := true
 ## 神·薛祺畅开神模式时，这张牌会被当成什么（"peach" / "attack"），空串=按原牌。
@@ -234,14 +235,18 @@ func _draw() -> void:
 	# 字号往大给一档，宁可占掉一点边距，也别让人凑近看花色。
 	draw_string(_font(15), Vector2(6, 21), _rank_label(number),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
-	draw_string(_font(17), Vector2(6, 39), symbol,
+	if variant != "":
+		draw_string(_font(14), Vector2(6, 38), variant, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, accent_col)
+	draw_string(_font(17), Vector2(6, 39 if variant == "" else 55), symbol,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 17, ink)
 
-	# 右上角类型角标
-	var badge := Rect2(W - 23, 6, 17, 17)
-	GameTheme.fill_round_rect(self, badge, 3.0, accent_col, 4)
-	draw_string(_font(12), badge.position + Vector2(2.5, 13.5), String(th["badge"]),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.95))
+	if discarded:
+		draw_string(_font(19), Vector2(W - 24, 22), "弃", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#ce2027"))
+	else:
+		var badge := Rect2(W - 23, 6, 17, 17)
+		GameTheme.fill_round_rect(self, badge, 3.0, accent_col, 4)
+		draw_string(_font(12), badge.position + Vector2(2.5, 13.5), String(th["badge"]),
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.95))
 
 	## 神模式的金框与转换签画在牌面内容之前，不挡点数与牌名。
 	if shen_tag != "":
@@ -262,7 +267,7 @@ func _draw() -> void:
 		draw_string(_font(17), chip.position + Vector2(6, 18), chip_text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.12, 0.08, 0.02))
 
-	_draw_card_name(name, accent_col, variant)
+	_draw_card_name(name, accent_col)
 
 	# 右下角花色
 	draw_string(_font(16), Vector2(W - 22, H - 8), symbol,
@@ -313,27 +318,20 @@ func _ink(is_red: bool) -> Color:
 ## 牌名占牌面中间那一块。字号先按牌高估，再拿实测宽度往牌框里收：
 ## 汉字不是等宽的，旧写法给两个字固定 44 号，算出来 88px 比 78 宽的牌还宽，
 ## 「音乐」「垫脚」就是这么把左右边框压没的。
-func _draw_card_name(name: String, accent: Color, variant: String = "") -> void:
+func _draw_card_name(name: String, accent: Color) -> void:
 	var n := name.length()
 	if n == 0:
 		return
 
 	if n <= 2:
-		## 学科【肘】把大字稍缩小上移，在正下方留给「文 / 理 / 体」小字；
-		## 小字水平居中，避开右下角花色与左下角神模式签。
-		var size := int(H * (0.35 if variant != "" else 0.40))
+		var size := int(H * 0.40)
 		var tw := _text_w(name, size)
 		if tw > W - 14.0:
 			size = maxi(12, int(float(size) * (W - 14.0) / tw))
 			tw = _text_w(name, size)
-		var baseline := H * (0.55 if variant != "" else 0.62) + size * 0.30
+		var baseline := H * 0.62 + size * 0.30
 		draw_string(_font(size), Vector2((W - tw) / 2.0, baseline), name,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, size, accent)
-		if variant != "":
-			var v_size := 18
-			var vw := _text_w(variant, v_size)
-			draw_string(_font(v_size), Vector2((W - vw) / 2.0, H - 9.0), variant,
-					HORIZONTAL_ALIGNMENT_LEFT, -1, v_size, accent)
 		return
 
 	# 长牌名竖排：一格一个字，字号受牌宽和可用高度两头夹

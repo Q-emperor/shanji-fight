@@ -153,13 +153,13 @@ var _casting_card: Dictionary = {}
 ## 每条：{player_id, player_name, card, to_discard}；牌在规则上已离开手牌/进入弃牌堆，
 ## 但界面要等等待响应链收完再把它飞进弃牌堆，所以这里单独记一份。
 var resolving_cards: Array = []
-## 只记录已公开的主动牌和实际打出的响应牌。短历史让联机合并快照时也能还原瞬间结算的牌。
+## 记录公开出牌、弃置和即时判定。短历史让联机合并快照时也能还原瞬间结算的牌。
 var recent_plays: Array = []
 
 ## 交互牌桌和联机宿主用同一判定时钟。无画面的规则推演仍可同步跑完。
-const JUDGE_SPIN_SEC := 1.5
+const JUDGE_MOVE_SEC := 0.2
 const JUDGE_HOLD_SEC := 0.5
-const JUDGE_TOTAL_SEC := JUDGE_SPIN_SEC + JUDGE_HOLD_SEC
+const JUDGE_TOTAL_SEC := JUDGE_MOVE_SEC + JUDGE_HOLD_SEC
 var animate_judges := false
 var judge_elapsed := 0.0
 var _judge_serial := 0

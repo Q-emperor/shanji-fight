@@ -25,6 +25,7 @@ const SETTLE_TILT := 0.17
 const SETTLE_POP := 0.14
 
 ## 弃牌堆要把最近一张画成真正的牌，牌堆只画牌背。
+var single_back := false
 var face_up := false
 
 var _count := 0
@@ -152,6 +153,9 @@ func _pop_scale() -> void:
 
 
 func _draw() -> void:
+	if single_back:
+		_draw_back(Rect2(Vector2.ZERO, FACE_SIZE), 1.0)
+		return
 	if _count <= 0:
 		## 空堆只留一圈虚位：摆一张白牌会让人盯着找「牌呢」。
 		var slot := Rect2(Vector2.ZERO, FACE_SIZE).grow(-0.75)
@@ -209,7 +213,7 @@ func _draw_card(rect: Rect2) -> void:
 		return
 	_draw_corner(rect, accent)
 	_draw_name(rect, accent)
-	_stamp(GameTheme.ui_font(), rect, String(th["badge"]), accent)
+	draw_string(GameTheme.ui_font(), rect.position + Vector2(57, 18), "弃", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ce2027"))
 
 
 ## 左上角点数 + 花色：弃牌堆上这张离手牌最远，字号仍要给够，不然只能靠猜。
@@ -223,7 +227,10 @@ func _draw_corner(rect: Rect2, accent: Color) -> void:
 	var rank := _rank_label(int(_top.get("number", 0)))
 	draw_string(f, Vector2(rect.position.x + 4.0, rect.position.y + 13.0), rank,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ink)
-	draw_string(f, Vector2(rect.position.x + 4.0, rect.position.y + 25.0),
+	var variant := CardData.variant_of(_top)
+	if variant != "":
+		draw_string(f, rect.position + Vector2(4, 27), variant, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, accent)
+	draw_string(f, rect.position + Vector2(4, 25 if variant == "" else 41),
 			String(GameTheme.SUIT_SYMBOL.get(suit, "?")),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
 

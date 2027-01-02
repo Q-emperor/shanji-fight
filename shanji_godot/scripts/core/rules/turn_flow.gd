@@ -94,7 +94,7 @@ func reveal_next(player: PlayerState) -> void:
 		e._judge_serial += 1
 		e._judge_draw = judged
 		e.judge_elapsed = 0.0
-		e.pending_action = {"type": "judge_roll", "seq": e._judge_serial,
+		e.pending_action = {"type": "judge_roll", "seq": e._judge_serial, "card": judged.duplicate(),
 				"suit": int(judged["suit"]), "number": int(judged.get("number", 0)),
 				"trick_name": str(card.get("name", ""))}
 		return

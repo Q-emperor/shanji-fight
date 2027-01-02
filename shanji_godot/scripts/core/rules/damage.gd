@@ -289,6 +289,7 @@ func _trigger_damage_skills(source: PlayerState, target: PlayerState, cause_card
 		var judge = e._take_deck_card()
 		if judge.is_empty():
 			return
+		e._record_play(target.player_id, [judge], [], "reveal", false)
 		e._to_discard(judge)
 		e._log("判定牌：%s（%s）" % [str(judge.get("name", "")), e.card_color(judge)])
 		if int(judge.get("suit", -1)) == CardData.Suit.HEARTS:

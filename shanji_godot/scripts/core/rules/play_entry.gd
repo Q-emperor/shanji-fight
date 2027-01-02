@@ -378,6 +378,7 @@ func _bagua_repels(target: PlayerState) -> bool:
 	var judge = e._take_deck_card()
 	if judge.is_empty():
 		return false
+	e._record_play(target.player_id, [judge], [], "reveal", false)
 	e._to_discard(judge)
 	if e.card_color(judge) == "red":
 		e._log("%s 的【八卦阵】判定为红色（【%s】），视同打出【闪】" % [
