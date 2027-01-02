@@ -1961,11 +1961,11 @@ func _row_line(text: String, color: Color) -> Label:
 
 
 func _hand_text(info: Dictionary) -> String:
-	var text := "手牌 %d" % int(info.get("hand_count", 0))
+	var count := int(info.get("hand_count", 0))
 	var special: bool = not bool(info.get("no_skills", false)) and info.get("hero_name") in ["林俊熙", "张启杰"]
 	if special or int(info.get("bonus_limit", 0)) != 0:
-		text += " / 上限 %d" % int(info.get("hand_limit", 1))
-	return text
+		return "手牌%d 上限%d" % [count, int(info.get("hand_limit", 1))]
+	return "手牌 %d" % count
 
 
 ## 座位悬停说明：判定区里的延时锦囊在行里只剩个牌名，效果写在这里。
@@ -2229,8 +2229,13 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 		btn.pressed.connect(_on_cycle_skin)
 		skin_row.add_child(btn)
 
+	var status: Array[String] = []
 	if info.get("awakening_eligible", false):
-		col.add_child(_row_line("已满足觉醒条件", GameTheme.GOLD))
+		status.append("已满足觉醒条件")
+	for card in info.get("judge_area", []):
+		status.append(str(card.get("name", "?")))
+	if not status.is_empty():
+		col.add_child(_row_line(" · ".join(status), GameTheme.GOLD))
 
 	var scroll := ScrollContainer.new()
 	scroll.name = "SkillScroll"
@@ -2285,8 +2290,7 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	info_btn.pressed.connect(func(): _show_hero_intro(hero))
 	details.add_child(info_btn)
 	var hand := _hand_text(info)
-	var sum_lbl := GameTheme.label(hand.replace(" / ", " ").replace("手牌 ", "手牌").replace("上限 ", "上限") if hand.contains("上限") else hand,
-			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	var sum_lbl := GameTheme.label(hand, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	sum_lbl.name = "SummaryRow"
 	sum_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sum_lbl.tooltip_text = hand

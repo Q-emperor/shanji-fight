@@ -351,11 +351,11 @@ func _check_panel_blocks(table: Control) -> void:
 	_eq("普通上限隐藏", table.call("_hand_text", sample), "手牌 5")
 	for hero in ["林俊熙", "张启杰"]:
 		sample.hero_name = hero
-		_eq("技能改变上限", table.call("_hand_text", sample), "手牌 5 / 上限 4")
+		_eq("技能改变上限", table.call("_hand_text", sample), "手牌5 上限4")
 	sample.no_skills = true
 	_eq("技能失效恢复默认提示", table.call("_hand_text", sample), "手牌 5")
 	sample.bonus_limit = 1
-	_eq("临时增加上限", table.call("_hand_text", sample), "手牌 5 / 上限 4")
+	_eq("临时增加上限", table.call("_hand_text", sample), "手牌5 上限4")
 	var kinds := []
 	for skill in table.call("_ordered_skills", "陈子谦"):
 		kinds.append(table.call("_skill_kind", skill))
@@ -1332,7 +1332,7 @@ func _check_double_click_play() -> void:
 		var view := flight.get("views")[0] as Control
 		_eq("停留牌面覆盖出牌区", view.get_global_rect().is_equal_approx(zone.get_global_rect()), true)
 		flight.call("_step", 1.6)
-		var slot := (solo.get("_own_hero_box") as Control).get_node_or_null("EquipBar/Tip_weapon") as Control
+		var slot := (solo.get("_own_hero_box") as Control).find_child("Tip_weapon", true, false) as Control
 		if slot == null:
 			_fails.append("找不到本人武器槽")
 		else:
@@ -2733,7 +2733,7 @@ func _check_roles_secret() -> void:
 
 	var hidden := {"player_id":"b1", "team":0, "ai_controlled":true, "role":"内奸"}
 	table.call("_fill_plaque", other.content, "刘备", hidden, {"team_mode":true}, false, "")
-	if not _has_chip(other, "内") or not _has_chip(other, "托") or not other.find_child("TeamChip", true, false):
+	if not _has_chip(other, "卷王") or not _has_chip(other, "托") or not other.find_child("TeamChip", true, false):
 		_fails.append("队伍、身份和托管标记应保留")
 	hidden.role = ""
 	table.call("_fill_plaque", other.content, "刘备", hidden, {}, false, "")
