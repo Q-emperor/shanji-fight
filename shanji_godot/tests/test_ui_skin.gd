@@ -361,12 +361,12 @@ func _check_palette(settings: Node) -> void:
 	_host.add_child(pile)
 	pile.call("set_count", 5, false)
 	settings.call("set_card_skin", "aged")
-	var pal: Dictionary = pile.call("_palette")
-	_eq("牌堆牌背色跟着皮肤", str(pal["back"]), str(Skins.card("aged")["back"]))
-	settings.call("set_card_skin", "celadon")
-	_eq("牌堆取的是当前皮肤而不是缓存",
-			str((pile.call("_palette") as Dictionary)["back"]),
-			str(Skins.card("celadon")["back"]))
+	var back := load("res://assets/cards/card_back.png") as Texture2D
+	_true("对战牌背贴图加载", back != null)
+	for id in ["cream", "aged", "celadon"]:
+		settings.call("set_card_skin", id)
+		_eq("对战牌背不随皮肤变化 " + id, pile.get_script().BACK_TEXTURE, back)
+		_eq("弃牌堆正面仍随皮肤变化 " + id, pile.call("_palette").face, Skins.card(id).top)
 
 	## 桌面：有素材的加载得到，没素材/坏路径的必须安静走渐变。
 	var surface: Control = load(SURFACE_SCRIPT).new()

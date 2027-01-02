@@ -14,8 +14,7 @@ const SKEW := 3.0
 const LAYERS := 3
 const BADGE_H := 15.0
 
-const BACK := Color("#1d3a2c")
-const BACK_EDGE := Color("#c8a94a")
+const BACK_TEXTURE := preload("res://assets/cards/card_back.png")
 const FACE := Color("#efe9d8")
 const FACE_EDGE := Color("#8a7a4a")
 
@@ -40,6 +39,7 @@ var _settle_t := 0.0
 
 
 func _init() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	custom_minimum_size = FACE_SIZE
 
@@ -65,12 +65,10 @@ func _on_setting_changed(key: String) -> void:
 		queue_redraw()
 
 
-## 牌背/牌面的纸色取自当前皮肤，认不出来落回默认色。
+## 对战牌背固定，弃牌堆的正面仍跟随牌面皮肤。
 func _palette() -> Dictionary:
 	var skin := Skins.current_card()
-	return {"back": skin.get("back", BACK), "back_edge": skin.get("back_edge", BACK_EDGE),
-			"face": skin.get("top", FACE), "face_edge": skin.get("back_edge", FACE_EDGE),
-			"pattern": skin.get("pattern", "diamond")}
+	return {"face": skin.get("top", FACE), "face_edge": skin.get("back_edge", FACE_EDGE)}
 
 
 ## 更新数量：数字滚动一段，牌摞轻轻弹一下，让「变了」这件事被看见。
@@ -294,30 +292,7 @@ func _draw_paper(rect: Rect2, shade: float) -> void:
 
 
 func _draw_back(rect: Rect2, shade: float) -> void:
-	var pal := _palette()
-	var back: Color = pal["back"]
-	var edge: Color = pal["back_edge"]
-	GameTheme.fill_round_rect(self, rect, RADIUS, back * shade, DETAIL)
-	GameTheme.stroke_round_rect(self, rect.grow(-1.0), RADIUS - 1.0,
-			Color(edge, 0.75 * shade), 1.2, DETAIL)
-	## 中央纹样：和牌面皮肤同一套语言，一眼是「牌」而不是一块色板。
-	var c := rect.get_center()
-	var r := minf(rect.size.x, rect.size.y) * 0.22
-	match String(pal["pattern"]):
-		"ring":
-			draw_arc(c, r, 0.0, TAU, 20, Color(edge, 0.55 * shade), 1.2, true)
-			draw_circle(c, r * 0.30, Color(edge, 0.30 * shade))
-		"grid":
-			for k in [-1.0, 1.0]:
-				draw_line(c + Vector2(-r, -r * k), c + Vector2(r, r * k),
-						Color(edge, 0.42 * shade), 1.1, true)
-			draw_circle(c, r * 0.24, Color(edge, 0.28 * shade))
-		_:
-			var diamond := PackedVector2Array([
-					c + Vector2(0, -r), c + Vector2(r * 0.8, 0),
-					c + Vector2(0, r), c + Vector2(-r * 0.8, 0), c + Vector2(0, -r)])
-			draw_polyline(diamond, Color(edge, 0.55 * shade), 1.2)
-			draw_circle(c, r * 0.30, Color(edge, 0.30 * shade))
+	draw_texture_rect(BACK_TEXTURE, rect, false, Color(shade, shade, shade))
 
 
 func _rank_label(number: int) -> String:

@@ -376,9 +376,14 @@ func _face_chip(card_name: String, kind: String) -> Panel:
 	return chip
 
 
-func _back_chip() -> Panel:
-	var chip := _chip_panel()
-	chip.add_theme_stylebox_override("panel", _back_style())
+func _back_chip() -> TextureRect:
+	var chip := TextureRect.new()
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	chip.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	chip.texture = CardPile.BACK_TEXTURE
+	chip.size = Vector2(CHIP_W, CHIP_H)
+	chip.pivot_offset = chip.size / 2
 	return chip
 
 
@@ -409,20 +414,6 @@ func _chip_style(tint: Color) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0.95, 0.93, 0.86)
 	box.border_color = tint
-	box.set_border_width_all(2)
-	box.set_corner_radius_all(5)
-	box.shadow_color = Color(0, 0, 0, 0.45)
-	box.shadow_size = 6
-	return box
-
-
-## 牌背：与 CardPile 同一套绿底金边，飞起来才认得出是从牌堆拿的。
-func _back_style() -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	## 飞出去的牌背要跟牌堆上那一摞同色，否则「从牌堆摸出来」读起来就断了。
-	var skin := Skins.current_card()
-	box.bg_color = skin.get("back", Color("#1d3a2c"))
-	box.border_color = skin.get("back_edge", Color("#c8a94a"))
 	box.set_border_width_all(2)
 	box.set_corner_radius_all(5)
 	box.shadow_color = Color(0, 0, 0, 0.45)

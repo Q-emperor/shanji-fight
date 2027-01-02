@@ -4566,9 +4566,15 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 	for o in opts:
 		var od: Dictionary = o
 		var text := String(od.get("name", "?"))
-		if bool(od.get("hidden", false)):
-			text += "(暗)"
 		var btn := GameTheme.make_table_button(text, GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
+		if bool(od.get("hidden", false)):
+			btn.tooltip_text = text
+			btn.text = ""
+			btn.icon = CardPile.BACK_TEXTURE
+			btn.expand_icon = true
+			btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			btn.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			btn.custom_minimum_size = Vector2(78, 104)
 		btn.pressed.connect(_do_respond_pick.bind(int(od.get("card_id", -1))))
 		grid.add_child(btn)
 	var cancel := GameTheme.make_table_button("放弃", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)

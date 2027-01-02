@@ -174,6 +174,10 @@ func _check_zone(table: Control) -> void:
 
 func _check_pick_card(table: Control) -> void:
 	var eng := _engine(table)
+	var chip := table.get("_fx")._back_chip() as TextureRect
+	if chip.texture != load("res://assets/cards/card_back.png") or chip.size != Vector2(54, 72):
+		_fails.append("摸牌动画应使用对战牌背并保留原尺寸")
+	chip.free()
 	var target := eng.get_player("bot_0")
 	target.hand_cards = [_mk_card(920, 1, 4, "闪", 0, 1)]
 	target.equipment.weapon = _mk_card(921, 0, 8, "寒冰剑", 2, 0)
