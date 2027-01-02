@@ -184,7 +184,7 @@ func _check_pick_card(table: Control) -> void:
 	var scroll := box.get_child(1) as ScrollContainer
 	var row := scroll.get_child(0)
 	var back := row.get_child(0) as Button
-	var equip = row.get_child(1)
+	var equip = row.get_child(1).get_child(0)
 	if back == null or not back.get_child(0).single_back or equip.card.name != "寒冰剑":
 		_fails.append("小测应显示手牌背面和装备正面")
 		return
@@ -192,3 +192,16 @@ func _check_pick_card(table: Control) -> void:
 	var motion = table.get("_fx").get_node_or_null("ActivePlay_" + str(eng.recent_plays.back().seq))
 	if motion == null or not motion.views[0].discarded or motion.views[0].card_id() != 920:
 		_fails.append("小测选中后应展示带弃字的牌面")
+
+	var zone = table.get("_judge_zone")
+	zone.enqueue(_mk_card(922, 1, 4, "闪", 0, 1))
+	zone.enqueue(_mk_card(923, 0, 8, "肘", 0, 0))
+	zone.sync(eng, table.get("_deck_pile"), 0.2)
+	if not zone.face.visible or zone.face.card_id() != 922 or not zone.face.get_global_rect().is_equal_approx(zone.get_global_rect()):
+		_fails.append("即时判定牌未落在判定区")
+	zone.sync(eng, table.get("_deck_pile"), 0.5)
+	if zone.face.card_id() != 923:
+		_fails.append("即时判定未按顺序展示")
+	zone.sync(eng, table.get("_deck_pile"), 0.7)
+	if zone.face.visible:
+		_fails.append("即时判定结束应清空展示区")

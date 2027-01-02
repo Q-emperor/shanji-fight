@@ -36,13 +36,14 @@ func _check_response_and_judge() -> void:
 	state["recent_plays"] = [{"seq": 6, "player_id": "b1", "cards": [_attack()],
 			"targets": [], "destination": "discard", "response": true}]
 	state["pending_action"] = {"type": "judge_roll", "seq": 1, "suit": CardData.Suit.HEARTS,
-			"trick_name": "音游", "elapsed": 0.5}
+			"trick_name": "音游", "card": _dodge(), "elapsed": 0.5}
 	eng.apply_state(state)
 	_eq("保留响应牌标记", eng.recent_plays[0].get("response"), true)
+	_eq("判定牌正面", eng.pending_action.card.name, "闪")
 	_eq("重连恢复判定进度", eng.judge_elapsed, 0.5)
-	eng.judge_elapsed = 1.25
+	eng.judge_elapsed = 0.6
 	eng.apply_state(state)
-	_eq("同一判定的快照不倒退", eng.judge_elapsed, 1.25)
+	_eq("同一判定的快照不倒退", eng.judge_elapsed, 0.6)
 	state["pending_action"]["seq"] = 2
 	state["pending_action"]["elapsed"] = 0.0
 	eng.apply_state(state)

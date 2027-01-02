@@ -347,7 +347,7 @@ func _check_panel_blocks(table: Control) -> void:
 		_fails.append("技能说明行应已移除，手牌区仍挂着 SkillInfo")
 
 	## 玩家栏不许出现滚动：最后一座的底边必须落在窗口里，
-	## 不然那一家的手牌数和装备栏都得靠判定牌去找。
+	## 不然那一家的手牌数和装备栏都得靠滚轮去找。
 	## 无头模式下 root window 只有 64px，量的是项目设置里的视口高度。
 	var win_h := float(ProjectSettings.get_setting("display/window/size/viewport_height", 720))
 	var list := rows["list"] as VBoxContainer

@@ -154,7 +154,7 @@ func _pop_scale() -> void:
 
 func _draw() -> void:
 	if single_back:
-		_draw_back(Rect2(Vector2.ZERO, FACE_SIZE), 1.0)
+		_draw_back(Rect2(Vector2.ZERO, size), 1.0)
 		return
 	if _count <= 0:
 		## 空堆只留一圈虚位：摆一张白牌会让人盯着找「牌呢」。
@@ -192,7 +192,7 @@ func _draw_top(rect: Rect2) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## 一张能读出来的牌：纸底 + 类型色边 + 左上点数花色 + 中央牌名 + 右上类型角标。
+## 一张能读出来的牌：纸底 + 类型色边 + 左上点数花色 + 中央牌名 + 右上弃字。
 func _draw_card(rect: Rect2) -> void:
 	var th := _kind_theme()
 	var paper: Color = (_palette()["face"] as Color).lerp(th["top"] as Color, 0.24)
@@ -206,14 +206,13 @@ func _draw_card(rect: Rect2) -> void:
 	GameTheme.fill_round_rect(self, bottom, RADIUS - 2.0, Color(0, 0, 0, 0.05), DETAIL)
 	if _top_name == "":
 		## 联机只给数量时面上什么都不写：宁可是一摞看不清的牌，也别贴一张早就被压走的旧牌名。
-		var f := GameTheme.ui_font()
 		draw_circle(rect.get_center(), minf(rect.size.x, rect.size.y) * 0.20,
 				Color(accent, 0.18))
-		_stamp(f, rect, String(th["badge"]), accent)
+		_draw_discard_mark(rect)
 		return
 	_draw_corner(rect, accent)
 	_draw_name(rect, accent)
-	draw_string(GameTheme.ui_font(), rect.position + Vector2(57, 18), "弃", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ce2027"))
+	_draw_discard_mark(rect)
 
 
 ## 左上角点数 + 花色：弃牌堆上这张离手牌最远，字号仍要给够，不然只能靠猜。
@@ -262,12 +261,9 @@ func _name_w(f: Font, text: String, size_px: int) -> float:
 
 
 ## 右上角类型角标：换肤之后也要一眼看出这张是基本、锦囊还是装备。
-func _stamp(f: Font, rect: Rect2, badge_text: String, accent: Color) -> void:
-	var box := Rect2(Vector2(rect.position.x + rect.size.x - 15.0, rect.position.y + 4.0),
-			Vector2(12.0, 12.0))
-	GameTheme.fill_round_rect(self, box, 3.0, accent, DETAIL)
-	draw_string(f, box.position + Vector2(1.5, 9.5), badge_text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.95))
+func _draw_discard_mark(rect: Rect2) -> void:
+	draw_string(GameTheme.ui_font(), rect.position + Vector2(57, 18), "弃",
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ce2027"))
 
 
 ## 牌面类型：本地引擎给 card_type，联机只有名字带过来的 kind，两头都认一下。

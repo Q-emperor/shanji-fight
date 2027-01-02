@@ -4469,24 +4469,25 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 		var cards := _scroll_row(8)
 		for option in opts:
 			var cid := int(option.get("card_id", -1))
+			var button := Button.new()
+			button.flat = true
+			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			button.custom_minimum_size = Vector2(CardView.W, CardView.H) + Vector2(8, 8)
 			if option.get("hidden", true):
-				var button := Button.new()
-				button.flat = true
 				button.tooltip_text = "手牌"
-				button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				button.custom_minimum_size = Vector2(CardView.W, CardView.H)
 				var back := CardPile.new()
 				back.single_back = true
-				back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				button.add_child(back)
-				back.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-				button.pressed.connect(_do_respond_pick.bind(cid))
-				cards.add_child(button)
 			else:
 				var view := CardView.new()
 				view.setup(option.get("face", option))
-				view.clicked.connect(_do_respond_pick)
-				cards.add_child(view)
+				button.tooltip_text = view.tooltip_text
+				button.add_child(view)
+			var tile := button.get_child(0) as Control
+			tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tile.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+			button.pressed.connect(_do_respond_pick.bind(cid))
+			cards.add_child(button)
 		_prompt_auto = _do_respond_pick.bind(-1)
 		return
 	var grid := _scroll_row(6)
