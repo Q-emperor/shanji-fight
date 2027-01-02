@@ -131,6 +131,7 @@ func _check_hero_skins() -> void:
 		"陈冠融": "chenguanrong",
 		"林俊熙": "linjunxi",
 		"张启杰": "zhangqijie",
+		"神·张启杰": "zhangqijie",
 		"狗牌策划·卢昊": "luhao",
 	}
 	for hero in originals:

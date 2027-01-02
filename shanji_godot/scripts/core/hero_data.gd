@@ -608,8 +608,7 @@ const HEROES := {
 		"gender": "男",
 		"implemented": false,
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/zhangqijie.webp"},
 		],
 		"design_hp": "3",
 		"skills": [
