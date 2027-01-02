@@ -1,7 +1,7 @@
 extends Control
 class_name HpOrbs
 
-## 体力珠：一颗圆珠一点体力，亮珠是当前值，暗圈是已经掉的那部分体力。
+## 每格一点体力，从左到右循环使用四张图，扣血后原位只留空心圈。
 ## 座位栏宽窄有限，珠子按体力上限排开；桌面给的宽度不够时由座位牌叫 set_narrow()
 ## 收紧一档，上限 5（主公 +1）也塞得进最窄的那张牌。
 ##
@@ -16,8 +16,12 @@ const PAD := 2.0
 const NARROW_RADIUS := 4.0
 const NARROW_GAP := 2.0
 
-const FULL := Color("#e0554a")
-const FULL_EDGE := Color("#ffd8d0")
+const ICONS: Array[Texture2D] = [
+	preload("res://assets/ui/hp/basketball.png"),
+	preload("res://assets/ui/hp/paddle.png"),
+	preload("res://assets/ui/hp/volleyball.png"),
+	preload("res://assets/ui/hp/eight_ball.png"),
+]
 const EMPTY_EDGE := Color(0.44, 0.46, 0.58)
 const DEAD := Color(0.34, 0.34, 0.40)
 const LORD_EDGE := Color("#f0c040")
@@ -31,6 +35,7 @@ var _narrow := false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_sync_size()
 
 
@@ -74,21 +79,24 @@ func set_narrow(v: bool) -> void:
 	queue_redraw()
 
 
+func _icon_at(index: int) -> Texture2D:
+	if _dead or index < 0 or index >= mini(_hp, _max_hp):
+		return null
+	return ICONS[index % ICONS.size()]
+
+
 func _draw() -> void:
 	var r := _radius()
 	var cy := r + PAD
 	for i in _max_hp:
 		var c := Vector2(PAD + r + float(i) * (r * 2.0 + _gap()), cy)
-		if _dead:
-			draw_circle(c, r, Color(DEAD, 0.5))
-			draw_arc(c, r - 0.5, 0.0, TAU, 18, Color(DEAD, 0.85), 1.0)
-			continue
-		if i < _hp:
-			draw_circle(c, r, FULL)
-			draw_arc(c, r - 0.6, 0.0, TAU, 18, Color(FULL_EDGE, 0.7), 1.0)
+		var icon := _icon_at(i)
+		if icon != null:
+			var dims := icon.get_size()
+			dims *= 2.0 * r / maxf(dims.x, dims.y)
+			draw_texture_rect(icon, Rect2(c - dims / 2, dims), false)
 		else:
-			draw_circle(c, r, Color(0, 0, 0, 0.32))
-			draw_arc(c, r - 0.5, 0.0, TAU, 18, EMPTY_EDGE, 1.0)
+			draw_arc(c, r - 0.5, 0.0, TAU, 24, DEAD if _dead else EMPTY_EDGE, 1.0, true)
 	## 主公多出来的那颗描金圈：免得「上限 5」被看成显示出错。
 	if _lord and not _dead and _max_hp > 1:
 		var last := Vector2(PAD + r + float(_max_hp - 1) * (r * 2.0 + _gap()), cy)

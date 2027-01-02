@@ -357,8 +357,17 @@ func _render_seats(state: Dictionary) -> void:
 		if role != "" and role != "-":
 			sub += " · " + role
 		col.add_child(GameTheme.label(sub, 11, GameTheme.TEXT_DIM))
-		var hp_txt := "体力 %d/%d · 手牌 %d" % [int(d.get("hp", 0)), int(d.get("max_hp", 0)), int(d.get("hand_count", 0))]
-		col.add_child(GameTheme.label(hp_txt, 11, GameTheme.TEXT))
+		var hp := int(d.get("hp", 0))
+		var max_hp := int(d.get("max_hp", 0))
+		var hp_row := HBoxContainer.new()
+		col.add_child(hp_row)
+		var orbs := HpOrbs.new()
+		orbs.name = "HpOrbs"
+		orbs.setup(hp, max_hp, not bool(d.get("is_alive", true)), role == "主公")
+		orbs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hp_row.add_child(orbs)
+		var hp_txt := "%d/%d · 手牌 %d" % [hp, max_hp, int(d.get("hand_count", 0))]
+		hp_row.add_child(GameTheme.label(hp_txt, 11, GameTheme.TEXT))
 		var flags: Array[String] = []
 		if not bool(d.get("is_alive", true)):
 			flags.append("阵亡")

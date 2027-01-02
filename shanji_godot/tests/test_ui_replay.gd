@@ -173,9 +173,25 @@ func _test_viewer() -> void:
 	check(viewer.find_child("ReplayPrev", true, false) != null, "回放查看器有上一步按钮")
 	check(viewer.find_child("ReplayClose", true, false) != null, "回放查看器有关闭按钮")
 	check(int(viewer.get("_step")) == 0, "回放默认从第 1 步开始")
+	var orbs := viewer.find_child("HpOrbs", true, false) as Control
+	check(orbs != null and orbs.call("_icon_at", 3) == load("res://assets/ui/hp/eight_ball.png"),
+			"回放首帧第四点体力显示黑八")
 	var meta_lbl := viewer.get("_meta_label") as Label
 	check(meta_lbl != null and meta_lbl.text.contains("身份 主公"), "回放查看器显示本局身份")
 	viewer.call("_set_step", 1)
+	await process_frame
+	orbs = viewer.find_child("HpOrbs", true, false) as Control
+	check(orbs != null and orbs.call("_icon_at", 3) == null and orbs.call("_icon_at", 2) != null,
+			"回放扣血从右侧变成空圈")
+	if orbs != null:
+		var order := ["basketball", "paddle", "volleyball", "eight_ball"]
+		orbs.call("setup", 8, 8)
+		for i in 8:
+			check(orbs.call("_icon_at", i) == load("res://assets/ui/hp/%s.png" % order[i % 4]),
+					"第 %d 点体力按四张图循环" % (i + 1))
+		check(orbs.custom_minimum_size == Vector2(114, 15), "保留原体力行尺寸")
+		orbs.call("setup", 0, 8, true)
+		check(orbs.call("_icon_at", 0) == null, "阵亡时没有实心图标")
 	check(int(viewer.get("_step")) == 1, "下一步切到第 2 步")
 	viewer.call("_set_step", 0)
 	viewer.call("_close")
