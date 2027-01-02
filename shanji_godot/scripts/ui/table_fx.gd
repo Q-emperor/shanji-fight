@@ -391,7 +391,6 @@ func _fx_aim(pid: String) -> void:
 ## 只亮一处的那处就成了「刚才到底谁挨了一下」的盲点。
 func _pulse_seat(pid: String, color: Color, duration := 0.32) -> void:
 	t._fx.pulse(t._player_rows.get(pid) as Control, color, duration)
-	t._fx.pulse(t._seat_badges.get(pid) as Control, color, duration)
 
 
 ## 摸牌：牌堆顶飞牌背到该玩家座位上，牌堆数字在下一次刷新时自己滚下去。
@@ -455,29 +454,16 @@ func _fx_death(pid: String) -> void:
 	Sfx.play("death")
 
 
-## 飘字锚点：放在玩家行右上角偏内，上浮时不会压到上一行。
-## 特效锚点先取桌上的座位牌：牌就摆在玩家席位上，伤害数字和飞牌落在那儿
-## 才看得见是谁的事；座位牌还没建好（首帧、观战）才退回左侧名册行。
 func _seat_anchor(pid: String) -> Control:
-	var badge := t._seat_badges.get(pid) as Control
-	if badge != null and badge.is_visible_in_tree() and badge.size.x > 1.0:
-		return badge
-	var row := t._player_rows.get(pid) as Control
-	if row == null or row.size.x <= 1.0:
-		return null
-	return row
+	return t._player_rows.get(pid) as Control
 
 
 func _row_top_center(pid: String) -> Vector2:
 	var anchor := _seat_anchor(pid)
 	if anchor == null:
 		return _table_center()
-	var p: Vector2
-	## 座位牌比名册行窄得多，靠右上角排版会飘到牌外头，统一用牌顶中线。
-	if anchor != t._player_rows.get(pid):
-		p = _fx_local(anchor.global_position + Vector2(anchor.size.x / 2.0, 8.0))
-	else:
-		p = _fx_local(anchor.global_position + Vector2(anchor.size.x - 34.0, 10.0))
+	var rect := anchor.get_global_rect()
+	var p := _fx_local(Vector2(rect.get_center().x, rect.position.y + 8))
 	## 上沿那两张牌的牌顶离桌布边缘只剩几十像素，再往上飘就飘到标题行里去了。
 	if t._surface != null:
 		p.y = maxf(p.y, _fx_local(t._surface.global_position).y + 14.0)
@@ -489,7 +475,7 @@ func _row_center(pid: String) -> Vector2:
 	var anchor := _seat_anchor(pid)
 	if anchor == null:
 		return _table_center()
-	return _fx_local(anchor.global_position + anchor.size / 2.0)
+	return _fx_local(anchor.get_global_rect().get_center())
 
 
 func _table_center() -> Vector2:

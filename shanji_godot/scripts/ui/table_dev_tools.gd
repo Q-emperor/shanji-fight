@@ -47,9 +47,6 @@ func screenshot() -> void:
 	## --victory：直接摊开结算页，用来看「共 N 回合 / 再来一局 / 返回主菜单」这一版。
 	if OS.get_cmdline_user_args().has("--victory"):
 		t._show_victory(t.engine.get_game_state(t.player_id))
-	## --roster：展开左侧名册，截图看展开后的排版（日志常驻，不用开关）。
-	if OS.get_cmdline_user_args().has("--roster"):
-		t._toggle_roster()
 	if OS.get_cmdline_user_args().has("--menu"):
 		t._open_main_menu()
 	## --respond：伪造一个「需要出闪」的询问 + 三张闪，验证「点手牌挑一张」的界面。

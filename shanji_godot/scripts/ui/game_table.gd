@@ -2027,13 +2027,14 @@ func _skill_chip(sd: Dictionary) -> PanelContainer:
 	## 拿技能名当后缀，一个武将两颗角标也各不重复。
 	var chip := _chip("%s·%s" % [skill_name, mark], bg, "SkillChip_" + skill_name)
 	## 牌位那一列是 VBox/HFlow：不声明起始对齐，角标会被拉成整列宽。
-	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if skill_name.length() > SKILL_CHIP_WRAP_CHARS:
 		var lbl := chip.get_child(0) as Label
 		if lbl != null:
 			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			lbl.custom_minimum_size.x = SKILL_CHIP_WRAP_WIDTH
 			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	(chip.get_child(0) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	chip.tooltip_text = _wrap_tooltip("【%s】%s技：%s" % [
 			skill_name, mark, String(sd.get("description", ""))], TOOLTIP_WRAP_CHARS)
 	return chip
@@ -2108,73 +2109,32 @@ func _initial(text: String) -> String:
 # ---------------------------------------------------------------------------
 
 ## 武将、皮肤或体力变了才重建：玩家栏每帧都在刷新，这里不能跟着造控件。
-func _update_own_hero(state: Dictionary) -> void:
-	var hero := _my_hero_name()
-	var info := _my_info(state)
-	## 牌位现在兼作本人的座位行，装备、手牌、判定都写在这里，
-	## 所以这些也得进重建的 key：只按武将/体力重建的话，
-	## 装上一把武器牌位上的装备栏不会动。
-	var key := "%s|%d|%d/%d|%s|%s|%s|%d|%s|%s" % [
-			hero, HeroData.current_skin_index(hero),
-			int(info.get("hp", 0)), int(info.get("max_hp", 1)),
-			str(bool(info.get("is_alive", true))), String(info.get("role", "")),
-			_equip_signature(info), int(info.get("hand_count", 0)),
-			_judge_signature(info), str(bool(info.get("is_current", false)))]
-	if key == _own_hero_key:
-		return
-	_own_hero_key = key
-	_rebuild_own_hero(hero, info, state)
-
-
-## 装备槽签名：只要哪个槽的牌名变了就要重画牌位。
-func _equip_signature(info: Dictionary) -> String:
-	var equip: Dictionary = info.get("equipment", {}) as Dictionary
-	var sig := ""
-	for slot in GameEngine.EQUIP_SLOTS:
-		var c: Dictionary = equip.get(slot, {}) as Dictionary
-		sig += ("-" if c.is_empty() else String(c.get("name", "?")))
-	return sig
-
-
-func _judge_signature(info: Dictionary) -> String:
-	var out := ""
-	for c in (info.get("judge_area", []) as Array):
-		out += String((c as Dictionary).get("name", "?"))
-	return out
-
-
-## 状态快照里属于本人的一行；联机时以服务器下发的为准。
-func _my_info(state: Dictionary) -> Dictionary:
-	for info in (state.get("players") as Array):
-		if String((info as Dictionary).get("player_id", "")) == player_id:
-			return info as Dictionary
-	return {}
-
-
-func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> void:
-	GameTheme.clear_children_sync(_own_hero_box)
-	## 没配皮肤的旧武将：这块退回原来那行「玩家」标题。
-	if hero == "" or HeroData.skin_count(hero) == 0:
-		_own_hero_box.add_child(GameTheme.label("玩家", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD))
-		return
-
+func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state: Dictionary,
+		mine: bool, distance: String) -> void:
+	GameTheme.clear_children_sync(content)
+	var pid := String(info.player_id)
 	var alive := bool(info.get("is_alive", true))
-	_own_hero_box.modulate.a = 1.0 if alive else 0.45
-	_own_hero_box.tooltip_text = _seat_tooltip(info, state)
+	content.modulate.a = 1.0 if alive else 0.45
+	content.tooltip_text = _seat_tooltip(info, state)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	_own_hero_box.add_child(row)
+	content.add_child(row)
 
-	var big := HeroPortrait.try_make(hero, 50, 66, 0.32)
-	if big != null:
-		big.enable_click()
-		big.clicked.connect(_on_cycle_skin)
-		row.add_child(big)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var big := _hero_slot(hero)
+	big.name = "Portrait"
+	big.custom_minimum_size = Vector2(62, 66)
+	big.size_flags_vertical = Control.SIZE_FILL
+	if big is HeroPortrait:
+		big.show_full = true
+		if mine:
+			big.enable_click()
+	row.add_child(big)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 3)
-	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col.size_flags_vertical = Control.SIZE_FILL
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(col)
 
@@ -2188,16 +2148,24 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 		title_row.add_child(_team_chip(team))
 	## 身份牌在牌位上再摆一次：座位行里那份跟着列表滚，这份始终在眼前。
 	var my_role := String(info.get("role", ""))
-	if my_role != "" and my_role != "??":
+	if my_role != "":
 		title_row.add_child(_role_chip(my_role))
+	if info.get("ai_controlled", false):
+		title_row.add_child(_chip("托", GameTheme.ACCENT2, "AutoChip", "AI 托管"))
 	var current := bool(info.get("is_current", false))
 	var title := GameTheme.label(hero, GameTheme.FONT_SIZE_HERO,
 			GameTheme.GOLD if current else GameTheme.TEXT)
-	title.name = "OwnHeroTitle"
+	title.name = "OwnHeroTitle" if mine else "HeroTitle"
+	title.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.size_flags_stretch_ratio = 1.65
+	title.tooltip_text = hero
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(title)
 	var my_name := GameTheme.label(String(info.get("name", "")),
 			GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD if current else GameTheme.TEXT_DIM)
+	my_name.tooltip_text = my_name.text
 	my_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	my_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	my_name.clip_text = true
@@ -2213,7 +2181,7 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 	hp_row.add_theme_constant_override("separation", 6)
 	col.add_child(hp_row)
 	var orbs := HpOrbs.new()
-	orbs.name = "OwnHpOrbs"
+	orbs.name = "OwnHpOrbs" if mine else "HpOrbs"
 	orbs.setup(my_hp, my_max, not alive, my_role == "主公")
 	orbs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hp_row.add_child(orbs)
@@ -2221,56 +2189,58 @@ func _rebuild_own_hero(hero: String, info: Dictionary, state: Dictionary) -> voi
 			GameTheme.FONT_SIZE_SMALL, _hp_color(my_hp, alive, dying))
 	hp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hp_row.add_child(hp_lbl)
+	orbs.set_narrow(orbs.needed_width() + hp_lbl.get_combined_minimum_size().x + 6 > 148)
+	hp_lbl.clip_text = true
+	hp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var skin_row := HBoxContainer.new()
 	skin_row.add_theme_constant_override("separation", 6)
 	col.add_child(skin_row)
 
-	var skin := HeroData.skin_name(hero, HeroData.current_skin_index(hero))
-	if skin != "":
-		var skin_lbl := GameTheme.label("「%s」" % skin,
-				GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-		skin_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		skin_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		skin_lbl.clip_text = true
-		skin_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		skin_row.add_child(skin_lbl)
-
-	var btn := GameTheme.make_table_button("皮肤", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
-	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	btn.tooltip_text = "切换立绘皮肤（选择记在 user://hero_skins.cfg）"
-	btn.pressed.connect(_on_cycle_skin)
-	skin_row.add_child(btn)
+	var detail := HeroData.skin_name(hero, HeroData.current_skin_index(hero)) if mine else _seat_relation(pid)
+	var skin_lbl := _row_line("「%s」" % detail if mine else detail + " " + distance, GameTheme.TEXT_DIM)
+	skin_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	skin_row.add_child(skin_lbl)
+	if mine:
+		var btn := GameTheme.make_table_button("皮肤", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 6)
+		btn.custom_minimum_size.y = 26
+		btn.tooltip_text = "切换立绘皮肤"
+		btn.pressed.connect(_on_cycle_skin)
+		skin_row.add_child(btn)
 
 	var info_btn := GameTheme.make_table_button("?", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
+	info_btn.name = "InfoBtn"
+	info_btn.custom_minimum_size.y = 26
 	info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	info_btn.tooltip_text = "查看武将介绍"
 	info_btn.pressed.connect(func(): _show_hero_intro(hero))
 	skin_row.add_child(info_btn)
 
-	## 牌位上只摆技能名，说明正文铺在下方手牌区那一整行——这里宽度不够，
-	## 硬塞两行说明会把最后一个座位挤出可视区。
-	var skill_row := HFlowContainer.new()
-	skill_row.name = "OwnSkillRow"
-	skill_row.add_theme_constant_override("h_separation", 4)
-	skill_row.add_theme_constant_override("v_separation", 3)
-	for s in HeroData.skills(hero):
-		skill_row.add_child(_skill_chip(s as Dictionary))
-	col.add_child(skill_row)
-
-	## 阵亡了就没有手牌和装备可报了，座位行那边也是同样处理。
-	if not alive:
-		return
+	var scroll := ScrollContainer.new()
+	scroll.name = "SkillScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	col.add_child(scroll)
+	var skills := VBoxContainer.new()
+	skills.name = "OwnSkillRow" if mine else "HeroPlaque"
+	skills.add_theme_constant_override("separation", 3)
+	skills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(skills)
+	for skill in HeroData.skills(hero):
+		skills.add_child(_skill_chip(skill))
+	for bar in [scroll.get_v_scroll_bar(), scroll.get_h_scroll_bar()]:
+		bar.focus_mode = Control.FOCUS_NONE
 
 	var sum_lbl := _row_line(_summary_text(info), GameTheme.TEXT_DIM)
 	sum_lbl.name = "SummaryRow"
-	_own_hero_box.add_child(sum_lbl)
+	content.add_child(sum_lbl)
 
 	var bar := EquipSlots.new()
 	bar.name = "EquipBar"
 	bar.in_flight = _fx_dir.in_flight
 	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)), info.get("disabled_slots", []))
-	_own_hero_box.add_child(bar)
+	content.add_child(bar)
 
 
 ## 只有一张皮肤时给句说明，不做「点了没反应」的哑按钮。
@@ -2830,7 +2800,7 @@ func _sync_focus_rect() -> void:
 		_fx.set_focus(Rect2())
 		return
 	_fx.set_focus(Rect2(_fx_local(anchor.global_position - Vector2(3, 3)),
-			anchor.size + Vector2(6, 6)), _focus_pid == player_id)
+			anchor.get_global_rect().size + Vector2(6, 6)), _focus_pid == player_id)
 
 
 ## 框的位置每帧重量一次：座位行由容器排版，刚重建的那一帧尺寸还是 0，
@@ -2840,40 +2810,16 @@ func _sync_mark_rects() -> void:
 		return
 	var rects: Array = []
 	for pid in _mark_pids:
-		## 名册收起时座位行是隐藏的（尺寸为 0），这时要把框画到桌面座位牌上；
-		## 两侧都露着就两边一起描，眼睛看哪儿都能确认点的是谁。
-		for ctl in [_player_rows.get(pid), _seat_badges.get(pid)]:
-			var c := ctl as Control
-			if c == null or c.size.x <= 1.0 or not c.is_visible_in_tree():
-				continue
-			var r := Rect2(c.global_position, c.size)
-			## 座位行装在 ScrollContainer 里：滚出可视区的部分不能再描框，
-			## 不然框会画在名册外面的桌面上；只取和滚动窗口相交的那截。
-			if c.get_parent() != null and _roster_scroll != null 					and _roster_scroll.is_ancestor_of(c):
-				var view := _roster_scroll.get_global_rect()
-				r = r.intersection(view)
-				if r.size.x <= 1.0 or r.size.y <= 1.0:
-					continue
-			rects.append(Rect2(_fx_local(r.position - Vector2(2, 2)),
-					r.size + Vector2(4, 4)))
+		var seat := _player_rows.get(pid) as Control
+		if seat != null and seat.is_visible_in_tree():
+			var r := seat.get_global_rect().grow(2)
+			rects.append(Rect2(_fx_local(r.position), r.size))
 	_fx.set_marks(rects)
 
 
 func _apply_aim_cursor(ids: Array[String]) -> void:
-	for key in _player_rows.keys():
-		if str(key) == "list":
-			continue
-		var row := _player_rows[key] as Control
-		if row == null:
-			continue
-		row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND \
-				if ids.has(str(key)) else Control.CURSOR_ARROW
-	## 桌上的座位牌也要跟着亮：狙人的时候眼睛盯着桌面，不会去扫左侧名册。
-	## 牌自己描红框就够了，不再往 _sync_mark_rects 里加一份特效框，免得叠成双重边。
-	for key in _seat_badges.keys():
-		var badge := _seat_badges[key] as SeatBadge
-		if badge != null:
-			badge.set_marked(ids.has(str(key)))
+	for key in _player_rows:
+		_player_rows[key].set_marked(ids.has(str(key)))
 
 
 func _is_my_play_turn(state: Dictionary) -> bool:

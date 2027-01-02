@@ -82,23 +82,23 @@ func _landing_rect() -> Rect2:
 	var pid := actor
 	if destination == "judge" and not targets.is_empty():
 		pid = targets[0]
-	if destination != "judge" and pid == table.player_id:
-		var bar := table._own_hero_box.get_node_or_null("EquipBar") as Control
-		if bar != null and bar.is_visible_in_tree() and destination in EquipSlots.SLOT_KEYS:
-			var slot := bar.get_node_or_null("Tip_" + destination) as Control
+	if destination != "judge":
+		var seat := table._player_rows.get(pid) as Control
+		if seat != null:
+			var slot := seat.find_child("Tip_" + destination, true, false) as Control
 			if slot != null:
-				return Rect2(table._fx_local(slot.global_position), slot.size)
-	var strip := (table._seat_judge if destination == "judge" else table._seat_equip).get(pid) as MiniStrip
-	if strip != null and is_instance_valid(strip):
-		for i in strip._cards.size():
-			var card: Dictionary = strip._cards[i]
-			if int(card.get("card_id", -1)) == views[0].card_id() or (
-					destination != "judge" and GameEngine.card_tag(card) == destination):
-				var tile := strip.global_position + Vector2(i * (MiniStrip.TILE_W + MiniStrip.GAP), 0)
-				return Rect2(table._fx_local(tile), Vector2(MiniStrip.TILE_W, MiniStrip.TILE_H))
-		if destination == "judge" and not table.engine._blocking_pending():
-			return _discard_rect()
-		return Rect2(table._fx_local(strip.global_position), strip.size)
+				var rect := slot.get_global_rect()
+				return Rect2(table._fx_local(rect.position), rect.size)
+	else:
+		var strip := table._seat_judge.get(pid) as MiniStrip
+		if strip != null:
+			for i in strip._cards.size():
+				if int(strip._cards[i].get("card_id", -1)) == views[0].card_id():
+					var tile := strip.global_position + Vector2(i * (MiniStrip.TILE_W + MiniStrip.GAP), 0)
+					return Rect2(table._fx_local(tile), Vector2(MiniStrip.TILE_W, MiniStrip.TILE_H))
+			if not table.engine._blocking_pending():
+				return _discard_rect()
+			return Rect2(table._fx_local(strip.global_position), strip.size)
 	var tile_size := Vector2(MiniStrip.TILE_W, MiniStrip.TILE_H)
 	return Rect2(table._fx_dir._row_center(pid) - tile_size / 2, tile_size)
 
@@ -161,12 +161,13 @@ func _finish() -> void:
 	for v in views:
 		if flying.get(v.card_id()) == get_instance_id():
 			flying.erase(v.card_id())
-	var bar := table._own_hero_box.get_node_or_null("EquipBar") as Control
-	if bar != null:
-		bar.queue_redraw()
-	for strips in [table._seat_equip, table._seat_judge]:
-		for strip in strips.values():
-			strip.queue_redraw()
+	var seat := table._player_rows.get(actor) as Control
+	if seat != null:
+		var bar := seat.find_child("EquipBar", true, false) as Control
+		if bar != null:
+			bar.queue_redraw()
+	for strip in table._seat_judge.values():
+		strip.queue_redraw()
 	var state: Dictionary = table.engine.get_game_state(table.player_id)
 	if not state.is_empty():
 		table._update_top_bar(state)
