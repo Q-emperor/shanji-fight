@@ -152,7 +152,7 @@ func _pop_scale() -> void:
 
 func _draw() -> void:
 	if single_back:
-		_draw_back(Rect2(Vector2.ZERO, size), 1.0)
+		draw_texture_rect(BACK_TEXTURE, Rect2(Vector2.ZERO, size), false)
 		return
 	if _count <= 0:
 		## 空堆只留一圈虚位：摆一张白牌会让人盯着找「牌呢」。
@@ -165,16 +165,14 @@ func _draw() -> void:
 	for i in range(layers - 1, -1, -1):
 		var off := -Vector2.ONE * SKEW * float(i)
 		var rect := Rect2(off, FACE_SIZE)
-		# 越靠下的层越暗，叠出厚度；最上面那张才是玩家真正看的牌。
-		var shade := 1.0 - 0.34 * float(layers - 1 - i)
 		if face_up:
 			## 底下那几层只露一条边，画成纸色就够；画三张同名牌反而像三张一样的牌。
 			if i == 0:
 				_draw_top(rect)
 			else:
-				_draw_paper(rect, shade)
+				_draw_paper(rect, 1.0 - 0.34 * float(layers - 1 - i))
 		else:
-			_draw_back(rect, shade)
+			draw_texture_rect(BACK_TEXTURE, rect, false)
 	_draw_badge()
 
 
@@ -289,10 +287,6 @@ func _draw_paper(rect: Rect2, shade: float) -> void:
 	GameTheme.fill_round_rect(self, rect, RADIUS, face * shade, DETAIL)
 	GameTheme.stroke_round_rect(self, rect.grow(-1.0), RADIUS - 1.0,
 			Color(edge, 0.7 * shade), 1.2, DETAIL)
-
-
-func _draw_back(rect: Rect2, shade: float) -> void:
-	draw_texture_rect(BACK_TEXTURE, rect, false, Color(shade, shade, shade))
 
 
 func _rank_label(number: int) -> String:
