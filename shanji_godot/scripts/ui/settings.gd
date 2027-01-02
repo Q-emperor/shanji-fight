@@ -23,6 +23,7 @@ var music_volume := 0.45
 ## 单机牌桌真的代玩家收尾（放弃响应 / 弃牌 / 结束回合）。
 ## 联机时秒数由服务器的托管时间决定，这里只当显示，改服务器启动参数才能变。
 var prompt_seconds := 60
+var bot_step_seconds := 0.7
 ## 新手模式：对局中显示更详细的阶段说明与操作提示。
 var novice_mode := false
 ## 隐藏对局日志：牌桌右侧日志面板不显示。
@@ -52,6 +53,7 @@ func load_settings() -> void:
 	sfx_ui_volume = _clampf(float(cfg.get_value(SECTION, "sfx_ui_volume", sfx_ui_volume)))
 	music_enabled = bool(cfg.get_value(SECTION, "music_enabled", music_enabled))
 	music_volume = _clampf(float(cfg.get_value(SECTION, "music_volume", music_volume)))
+	bot_step_seconds = _bot_delay(float(cfg.get_value(SECTION, "bot_step_seconds", 0.7)))
 	prompt_seconds = _prompt_seconds(int(cfg.get_value(SECTION, "prompt_seconds", prompt_seconds)))
 	novice_mode = bool(cfg.get_value(SECTION, "novice_mode", novice_mode))
 	hide_log = bool(cfg.get_value(SECTION, "hide_log", hide_log))
@@ -69,6 +71,7 @@ func save_settings() -> void:
 	cfg.set_value(SECTION, "music_enabled", music_enabled)
 	cfg.set_value(SECTION, "music_volume", music_volume)
 	cfg.set_value(SECTION, "prompt_seconds", prompt_seconds)
+	cfg.set_value(SECTION, "bot_step_seconds", bot_step_seconds)
 	cfg.set_value(SECTION, "novice_mode", novice_mode)
 	cfg.set_value(SECTION, "hide_log", hide_log)
 	cfg.set_value(SECTION, "replay_keep", replay_keep)
@@ -129,6 +132,18 @@ func set_music_volume(v: float) -> void:
 		return
 	music_volume = clamped
 	_emit("music_volume")
+
+
+func _bot_delay(value: float) -> float:
+	return roundf(clampf(value, 0.1, 3.0) * 10.0) / 10.0
+
+
+func set_bot_step_seconds(value: float) -> void:
+	var seconds := _bot_delay(value)
+	if is_equal_approx(seconds, bot_step_seconds):
+		return
+	bot_step_seconds = seconds
+	_emit("bot_step_seconds")
 
 
 func set_prompt_seconds(v: int) -> void:

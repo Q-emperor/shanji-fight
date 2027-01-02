@@ -101,12 +101,14 @@ var _menu_overlay: Control
 var _menu_hint: Label
 var _menu_continue_btn: Button
 var _menu_auto_paused := false
-var _log_open := true
+var _log_open := false
+var _dialogs: Control
 var _log_dragging := false
 var _log_drag_grab := Vector2.ZERO
 var _log_drag_moved := false
 var _turn_actions: HBoxContainer
 var _log_moved := false
+var _log_anchor := Vector2.ZERO
 const OWN_SHIFT := 0.06
 var _seat_notes: VBoxContainer
 var _victory_panel: PanelContainer
@@ -451,7 +453,7 @@ func _build_layout() -> void:
 	_turn_actions.minimum_size_changed.connect(_layout_right)
 	main.resized.connect(_layout_right)
 
-	## 游戏日志默认展开，右下角的把手可拖动。
+	## 游戏日志默认收起，按钮可拖动。
 	## 挂在桌布下面而不是 main 下：座位牌是后建的，会画在它上面——
 	## 十人局坐在右下角那位不能被日志整个盖住，宁可日志被牌压一角。
 	var log_panel := _build_log_panel()
@@ -468,14 +470,18 @@ func _build_layout() -> void:
 	_log_handle.gui_input.connect(_on_log_handle_input)
 	main.add_child(_log_handle)
 
-	# 特效层最后加入：盖住整块桌面，但忽略鼠标，不参与任何布局。
-	## 主菜单压在特效层上面：暂停/设置/退出都从这里进。
-	add_child(_build_main_menu())
-
 	_fx = FxLayer.new()
 	add_child(_fx)
 	_build_banner()
 	_build_card_float()
+	# 弹窗统一位于手牌、飞牌和悬停提示之上，空白层不拦截桌面点击。
+	_dialogs = Control.new()
+	_dialogs.name = "TableDialogs"
+	_dialogs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialogs.z_index = 32
+	add_child(_dialogs)
+	_dialogs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dialogs.add_child(_build_main_menu())
 	_surface.resized.connect(_sync_fx_area)
 	_sync_fx_area.call_deferred()
 	_init_log_handle.call_deferred()
@@ -485,13 +491,15 @@ func _build_layout() -> void:
 func _layout_right() -> void:
 	if _log_handle == null or _turn_actions == null:
 		return
-	var handle_y := _own_panel.position.y + _log_panel.get_combined_minimum_size().y + 6
+	var gap := _log_panel.get_combined_minimum_size().y + 6
+	var top := _own_panel.position.y
 	_turn_actions.reset_size()
-	_turn_actions.position = Vector2(size.x - _turn_actions.size.x - 24, handle_y + _log_handle.size.y + 6)
+	_turn_actions.position = Vector2(size.x - _turn_actions.size.x - 24, top + gap + _log_handle.size.y + 6)
 	if not _log_moved:
-		_log_handle.position = Vector2(size.x - 112, handle_y)
-	if _log_open:
-		_place_log_panel()
+		_log_anchor = Vector2(size.x - 112, top)
+	var limit := size - _log_handle.size - Vector2.ONE * 8
+	_log_handle.position = (_log_anchor + Vector2(0, gap if _log_open else 0)).clamp(Vector2(8, 8), limit)
+	_place_log_panel()
 
 
 func _init_log_handle() -> void:
@@ -499,10 +507,7 @@ func _init_log_handle() -> void:
 		return
 	_log_handle.size = Vector2(92, 30)
 	_layout_right()
-	## 日志默认摊开：玩家一坐下就能看到开局记录，想收再点把手。
-	_log_handle.text = "收起"
 	_apply_log_visibility()
-	_place_log_panel.call_deferred()
 
 
 func _on_log_handle_input(event: InputEvent) -> void:
@@ -525,16 +530,14 @@ func _on_log_handle_input(event: InputEvent) -> void:
 		_log_drag_moved = true
 		if _log_open:
 			_place_log_panel()
+		_log_anchor = _log_handle.position
+		if _log_open:
+			_log_anchor.y = _log_panel.global_position.y - _log_handle.get_parent().global_position.y
 
 
 func _toggle_log() -> void:
 	_log_open = not _log_open
-	if _log_panel != null:
-		_log_panel.visible = _log_open and not bool(Settings.hide_log)
-		if _log_open and not bool(Settings.hide_log):
-			_place_log_panel()
-	if _log_handle != null:
-		_log_handle.text = "收起" if _log_open else "日志"
+	_apply_log_visibility()
 
 
 ## 设置里的「隐藏日志」：把日志面板和拖拽把手一起藏起来，对局里不再占地方。
@@ -542,10 +545,10 @@ func _apply_log_visibility() -> void:
 	var hidden := bool(Settings.hide_log)
 	if _log_handle != null:
 		_log_handle.visible = not hidden
+		_log_handle.text = "收起" if _log_open else "日志"
 	if _log_panel != null:
 		_log_panel.visible = _log_open and not hidden
-		if _log_open and not hidden:
-			_place_log_panel()
+		_layout_right()
 
 
 ## 日志面板贴着把手展开：面板右边缘对齐把手右缘，底边压在把手上面一点。
@@ -555,7 +558,7 @@ func _place_log_panel() -> void:
 	var panel_size := _log_panel.get_combined_minimum_size()
 	_log_panel.size = panel_size
 	var target := _log_handle.global_position \
-			- Vector2(panel_size.x - _log_handle.size.x, panel_size.y + 6.0)
+			- Vector2(panel_size.x - _log_handle.size.x, panel_size.y + 6.0 if _log_open else 0.0)
 	target = target.clamp(Vector2(8, 8),
 			Vector2(size.x - panel_size.x - 8.0, size.y - panel_size.y - 8.0))
 	## 面板挂在桌布底下，坐标系和 main 一致（都是全屏铺满），减一次父节点坐标即可。
@@ -699,7 +702,7 @@ func _open_main_menu() -> void:
 		_refresh()
 	_menu_hint.text = ("已自动暂停；点「继续游戏」恢复牌局。" if not online_mode
 			else "联机中：开菜单不会停牌局；暂停需要全房真人同意，投票只影响暂停，不影响出牌。")
-	move_child(_menu_overlay, get_child_count() - 1)
+	_menu_overlay.move_to_front()
 	_menu_overlay.visible = true
 	if _pause_btn != null:
 		_pause_btn.text = "继续" if _is_paused() else "暂停"
@@ -1006,7 +1009,7 @@ func _on_open_settings() -> void:
 	if is_instance_valid(_settings_hub):
 		_settings_hub.show_tab(SettingsHub.TAB_APPEARANCE)
 		return
-	_settings_hub = SettingsHub.popup(self)
+	_settings_hub = SettingsHub.popup(_dialogs)
 	_settings_hub.closed.connect(func(): _settings_hub = null)
 
 
@@ -1016,7 +1019,7 @@ func _on_open_codex() -> void:
 	## 牌义一览从设置里独立出来了，直接铺一层牌义面板；连点两下只留一层。
 	if is_instance_valid(_codex_panel):
 		return
-	_codex_panel = CardCodex.popup(self)
+	_codex_panel = CardCodex.popup(_dialogs)
 	_codex_panel.closed.connect(func(): _codex_panel = null)
 
 
@@ -1102,7 +1105,7 @@ func _update_pause_overlay() -> void:
 		return
 	if not is_instance_valid(_pause_overlay):
 		_pause_overlay = _build_pause_overlay()
-		add_child(_pause_overlay)
+		_dialogs.add_child(_pause_overlay)
 
 	if _is_paused():
 		var who := String(_pause_state.get("proposer_name", ""))
@@ -1805,7 +1808,7 @@ func _show_hero_intro(hero: String) -> void:
 	overlay.color = Color(0.02, 0.02, 0.05, 0.74)
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(overlay)
+	_dialogs.add_child(overlay)
 
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -3546,7 +3549,7 @@ func _ask_peach_convert(card_id: int, card: Dictionary, targets: Array[String]) 
 	overlay.name = "PeachChoice"
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(overlay)
+	_dialogs.add_child(overlay)
 	var dim := ColorRect.new()
 	dim.color = Color(0.01, 0.01, 0.03, 0.55)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -3732,7 +3735,7 @@ func _update_response_panel(state: Dictionary) -> void:
 	_response_pick_type = now_kind
 
 	var pa: Dictionary = state.get("pending_action", {})
-	if pa.get("type") != "await_pick_card" or pa.get("mode") != "discard" or not _pending_waits_for_me(pa):
+	if pa.get("type") != "await_pick_card" or not _pending_waits_for_me(pa):
 		_close_pick_overlay()
 	if String(pa.get("type", "")) != "await_harvest":
 		_close_harvest_overlay()
@@ -3927,23 +3930,6 @@ func _weapon_choice_label(weapon: String, target: String) -> String:
 	return "是否发动【%s】" % weapon
 
 
-## 长度随牌数变的那一排（顺手牵羊的候选牌、家委会亮出的整池牌）必须
-## 装在横向 ScrollContainer 里：直接挂到 _response_box 上的话，它那 8×78=652 的最小宽度
-## 会一路传到中央列，把右侧日志面板挤出窗口 —— 和「全屏被遮挡」是同一个病。
-## 横向让给滚动条，纵向照旧按内容长（vertical 关掉滚动，最小高度才会往上冒）。
-func _scroll_row(sep: int) -> HBoxContainer:
-	var sc := ScrollContainer.new()
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_response_box.add_child(sc)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", sep)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	sc.add_child(row)
-	return row
-
-
 func _build_response(caption: String, actions: Array) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -3985,11 +3971,11 @@ const PICK_GAP := 8
 const PICK_SIZE := Vector2(CardView.W, CardView.H) + Vector2.ONE * PICK_PADDING * 2
 
 
-func _center_pick_grid(target_name: String, count: int) -> GridContainer:
+func _center_pick_grid(target_name: String, count: int, mode: String) -> GridContainer:
 	_pick_overlay = ColorRect.new()
 	_pick_overlay.name = "PickCardOverlay"
 	_pick_overlay.color = Color(0.02, 0.02, 0.05, 0.55)
-	add_child(_pick_overlay)
+	_dialogs.add_child(_pick_overlay)
 	_pick_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	_pick_overlay.add_child(center)
@@ -3999,7 +3985,8 @@ func _center_pick_grid(target_name: String, count: int) -> GridContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
-	var title := GameTheme.label("【小测】选择要弃置的牌", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
+	var caption := "【小测】选择要弃置的牌" if mode == "discard" else "【融侨楼废墟】选择要获得的牌"
+	var title := GameTheme.label(caption, GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var columns := clampi(floori((size.x - 80 + PICK_GAP) / (PICK_SIZE.x + PICK_GAP)), 1, 8)
@@ -4033,65 +4020,42 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 	_build_response("请选择要%s %s 的一张牌" % [verb, target_name], [])
 
 	var opts: Array = pa.get("options", [])
-	if mode == "discard":
-		_prompt_auto = _do_respond_pick.bind(-1)
-		_prompt_note = "随机弃置一张牌"
-		if is_instance_valid(_pick_overlay) and _pick_options == opts:
-			return
-		_close_pick_overlay()
-		_pick_options = opts.duplicate(true)
-		var cards := _center_pick_grid(target_name, opts.size())
-		var target := engine.get_player(String(pa.get("target", "")))
-		var equipment := {}
-		if target != null:
-			for item in target.equipment_cards():
-				equipment[int(item.card_id)] = item
-		for option in opts:
-			var cid := int(option.get("card_id", -1))
-			var button := Button.new()
-			button.flat = true
-			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			button.custom_minimum_size = PICK_SIZE
-			if not equipment.has(cid):
-				button.tooltip_text = "手牌"
-				var back := CardPile.new()
-				back.single_back = true
-				back.custom_minimum_size = Vector2(CardView.W, CardView.H)
-				button.add_child(back)
-			else:
-				var view := CardView.new()
-				view.setup(equipment[cid])
-				button.tooltip_text = view.tooltip_text
-				button.add_child(view)
-			var tile := button.get_child(0) as Control
-			tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			tile.size = Vector2(CardView.W, CardView.H)
-			tile.position = Vector2.ONE * PICK_PADDING
-			button.pressed.connect(_do_respond_pick.bind(cid))
-			cards.add_child(button)
+	_prompt_auto = _do_respond_pick.bind(-1)
+	_prompt_note = "随机%s一张牌" % verb
+	var signature := [mode, pa.get("target"), opts]
+	if is_instance_valid(_pick_overlay) and _pick_options == signature:
 		return
-	var grid := _scroll_row(6)
-	for o in opts:
-		var od: Dictionary = o
-		var text := String(od.get("name", "?"))
-		var btn := GameTheme.make_table_button(text, GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL)
-		if bool(od.get("hidden", false)):
-			btn.tooltip_text = text
-			btn.text = ""
-			btn.flat = true
-			btn.custom_minimum_size = CardPile.FACE_SIZE + Vector2.ONE * PICK_PADDING * 2
+	_close_pick_overlay()
+	_pick_options = signature.duplicate(true)
+	var cards := _center_pick_grid(target_name, opts.size(), mode)
+	var target := engine.get_player(String(pa.get("target", "")))
+	var equipment := {}
+	if target != null:
+		for item in target.equipment_cards():
+			equipment[int(item.card_id)] = item
+	for option in opts:
+		var cid := int(option.get("card_id", -1))
+		var button := Button.new()
+		button.flat = true
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		button.custom_minimum_size = PICK_SIZE
+		if option.get("hidden", false) or not equipment.has(cid):
+			button.tooltip_text = "手牌"
 			var back := CardPile.new()
 			back.single_back = true
-			back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			back.size = CardPile.FACE_SIZE
-			back.position = Vector2.ONE * PICK_PADDING
-			btn.add_child(back)
-		btn.pressed.connect(_do_respond_pick.bind(int(od.get("card_id", -1))))
-		grid.add_child(btn)
-	var cancel := GameTheme.make_table_button("放弃", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)
-	cancel.pressed.connect(_do_respond_pick.bind(-1))
-	grid.add_child(cancel)
-	_prompt_auto = _do_respond_pick.bind(-1)
+			back.custom_minimum_size = Vector2(CardView.W, CardView.H)
+			button.add_child(back)
+		else:
+			var view := CardView.new()
+			view.setup(equipment[cid])
+			button.tooltip_text = view.tooltip_text
+			button.add_child(view)
+		var tile := button.get_child(0) as Control
+		tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.size = Vector2(CardView.W, CardView.H)
+		tile.position = Vector2.ONE * PICK_PADDING
+		button.pressed.connect(_do_respond_pick.bind(cid))
+		cards.add_child(button)
 
 
 func _do_respond_pick(card_id: int) -> void:
@@ -4115,8 +4079,7 @@ func _build_harvest_prompt(pa: Dictionary) -> void:
 	overlay.color = Color(0.02, 0.02, 0.05, 0.55)
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(overlay)
-	move_child(overlay, get_child_count() - 1)
+	_dialogs.add_child(overlay)
 	_harvest_overlay = overlay
 
 	var center := CenterContainer.new()
@@ -4647,8 +4610,6 @@ func _on_end_turn() -> void:
 ## 机器人节拍：一次只走一步（一张牌或一次响应），中间停这么久。
 ## 以前整回合在同一帧里打完，飞牌和伤害数字全挤成一团，玩家根本看不清谁打了谁。
 ## 出牌要盯牌落在谁身上，响应（出闪/无懈/求大台北）拖太久反而卡手，所以两套时长。
-const BOT_PLAY_SEC := 0.7
-const BOT_REPLY_SEC := 0.32
 ## 一条链的步数上限：机器人之间理论上会收敛，真卡住了也不能把桌子永久占住。
 const BOT_STEP_LIMIT := 400
 
@@ -4666,7 +4627,7 @@ func _build_bot_timer() -> void:
 	_bot_timer = Timer.new()
 	_bot_timer.name = "BotStep"
 	_bot_timer.one_shot = true
-	_bot_timer.wait_time = BOT_PLAY_SEC
+	_bot_timer.wait_time = Settings.bot_step_seconds
 	_bot_timer.timeout.connect(_on_bot_step)
 	add_child(_bot_timer)
 
@@ -4682,7 +4643,12 @@ func _kick_bots() -> void:
 	_bot_steps = 0
 	if not _bot_timer.is_stopped():
 		return
-	_bot_timer.start()
+	_schedule_bot_step()
+
+
+func _schedule_bot_step() -> void:
+	var delay: float = Settings.bot_step_seconds
+	_bot_timer.start(delay * 0.5 if _is_reply_pending() else delay)
 
 
 func _on_bot_step() -> void:
@@ -4692,14 +4658,12 @@ func _on_bot_step() -> void:
 		return
 	if engine.is_judging() or engine.phase != GameEngine.GamePhase.PLAYING or _bot_steps >= BOT_STEP_LIMIT:
 		return
-	var was_reply := _is_reply_pending()
 	_bot_steps += 1
 	var moved: bool = bots.call("step_once")
 	_refresh()
 	## 这一步确实推进了才排下一拍；轮到真人或有请求等真人时 step_once 返回 false，链条自己停下。
 	if moved and not engine.is_judging():
-		_bot_timer.wait_time = BOT_REPLY_SEC if was_reply else BOT_PLAY_SEC
-		_bot_timer.start()
+		_schedule_bot_step()
 
 
 ## 此刻悬着的是不是「响应类」请求（await_play 只是轮到的标记，不算）。
@@ -4868,7 +4832,7 @@ func _show_victory(state: Dictionary) -> void:
 	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
 	## STOP：结算已经定局，这一层底下不该再有按钮能吃点击。
 	veil.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(veil)
+	_dialogs.add_child(veil)
 	_victory_veil = veil
 
 	var dim := ColorRect.new()
