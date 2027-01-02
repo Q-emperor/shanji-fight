@@ -49,16 +49,11 @@ var _chat_box: VBoxContainer
 var _chat_view: RichTextLabel
 var _chat_edit: LineEdit
 var _player_rows := {}
-## 桌面那一圈座位牌：pid → SeatBadge，位置和名册行共用一套特效锚点。
-var _seat_badges := {}
-## 每个座位外侧的装备条、内侧的判定条：座位牌只写名字和体力，
-## 装了什么叫牌面，判定区压着谁的延时锦囊，抬头看桌子就知道。
-var _seat_equip := {}
+var _own_panel: SeatBadge
 var _seat_judge := {}
 ## 正在动手的那一家：座位圈的高光只跟着他，轮到自己时桌布再一起泛暖。
 var _focus_pid := ""
 var _own_hero_box: VBoxContainer
-var _own_hero_key := "?"
 var _response_box: VBoxContainer
 var _hand_info_label: Label
 var _card_info_label: Label
@@ -110,9 +105,9 @@ var _log_open := true
 var _log_dragging := false
 var _log_drag_grab := Vector2.ZERO
 var _log_drag_moved := false
-var _spectate_hint: Label
-var _roster_btn: Button
-var _roster_scroll: ScrollContainer
+var _turn_actions: HBoxContainer
+var _log_moved := false
+const RIGHT_SHIFT := 0.08
 var _victory_panel: PanelContainer
 ## 本局战绩是否已写入个人档案（防止重复记）。
 var _stats_recorded := false
@@ -443,17 +438,22 @@ func _build_layout() -> void:
 	top_wrap.offset_bottom = 46
 	main.add_child(top_wrap)
 
-	## ③ 自己的牌位：左上浮层，内容多高就多高，不参与布局。
-	var own := _build_player_panel()
-	own.name = "OwnPlaqueFloat"
-	own.offset_left = 10
-	own.offset_top = 240
-	own.offset_right = 10
-	own.offset_bottom = 240
-	own.custom_minimum_size = Vector2(238, 0)
-	main.add_child(own)
-	_own_hero_box.item_rect_changed.connect(_layout_own_judge)
-	own.item_rect_changed.connect(_layout_own_judge)
+	_own_panel = SeatBadge.new()
+	_own_panel.name = "OwnPlaqueFloat"
+	_own_hero_box = _own_panel.content
+	_own_hero_box.name = "OwnPlaque"
+	_own_panel.gui_input.connect(func(e: InputEvent): _on_player_row_clicked(e, player_id))
+	main.add_child(_own_panel)
+	_own_panel.item_rect_changed.connect(_layout_own_judge)
+
+	_turn_actions = HBoxContainer.new()
+	_turn_actions.name = "TurnActions"
+	_turn_actions.add_theme_constant_override("separation", 8)
+	_hint_btn.reparent(_turn_actions, false)
+	_end_turn_btn.reparent(_turn_actions, false)
+	main.add_child(_turn_actions)
+	_turn_actions.minimum_size_changed.connect(_layout_right)
+	main.resized.connect(_layout_right)
 
 	## ④ 游戏日志：默认收起，点右下角的「日志」小钮展开；那颗钮可以拖着走。
 	## 挂在桌布下面而不是 main 下：座位牌是后建的，会画在它上面——
@@ -486,11 +486,23 @@ func _build_layout() -> void:
 
 
 ## 把手默认停在右下、手牌条上方；之后就跟玩家拖到的地方走。
+func _layout_right() -> void:
+	if _log_handle == null or _turn_actions == null:
+		return
+	var baseline := size.y * (1.0 + RIGHT_SHIFT)
+	_turn_actions.reset_size()
+	_turn_actions.position = Vector2(size.x - _turn_actions.size.x - 24, baseline - 258)
+	if not _log_moved:
+		_log_handle.position = Vector2(size.x - 112, baseline - 316)
+	if _log_open:
+		_place_log_panel()
+
+
 func _init_log_handle() -> void:
 	if _log_handle == null:
 		return
-	_log_handle.position = Vector2(size.x - 112.0, size.y - 316.0)
 	_log_handle.size = Vector2(92, 30)
+	_layout_right()
 	## 日志默认摊开：玩家一坐下就能看到开局记录，想收再点把手。
 	_log_handle.text = "收起"
 	_apply_log_visibility()
@@ -513,6 +525,7 @@ func _on_log_handle_input(event: InputEvent) -> void:
 				size.y - _log_handle.size.y - 8.0)
 		_log_handle.global_position = (get_global_mouse_position() - _log_drag_grab) \
 				.clamp(Vector2(8, 8), limit)
+		_log_moved = true
 		_log_drag_moved = true
 		if _log_open:
 			_place_log_panel()
@@ -985,43 +998,8 @@ func _apply_mode_ui() -> void:
 		_spectate_bar.visible = spectating
 	if _back_btn != null:
 		_back_btn.text = "退出观战" if spectating else "退出"
-	## 观战席没有「我自己」这块牌位：全桌的人都当普通座位行画。
-	if _own_hero_box != null:
-		## 名册展开时把大牌位让出来：两块上下叠着，左栏会被挤出窗口。
-		_own_hero_box.visible = not spectating \
-				and (_roster_scroll == null or not _roster_scroll.visible)
-	if _spectate_hint != null:
-		_spectate_hint.visible = spectating
-	## 接管后本人座位号变了：观战时那一整列座位行里含「自己」这一行，
-	## 现在它该并进头顶牌位。清掉旧的行，让 _update_players 按新身份重画一遍，
-	## 免得左边既有一行「自己」又有一块「自己」的牌位。
-	if _player_rows.has("list"):
-		var list_node = _player_rows["list"]
-		for key in _player_rows.keys():
-			if key == "list":
-				continue
-			var node = _player_rows[key]
-			if node is Control and node != _own_hero_box:
-				(node as Control).queue_free()
-		_player_rows = {"list": list_node}
-		_takeover_sig = ""
-
-
-func _toggle_roster() -> void:
-	if _roster_scroll == null:
-		return
-	_roster_scroll.visible = not _roster_scroll.visible
-	if _own_hero_box != null:
-		_own_hero_box.visible = not _roster_scroll.visible and not spectating
-	## 名册一开一合，目标框的锚点就换了（行 ↔ 桌面座位牌），立刻重画一次。
-	_sync_mark_rects()
-	if _roster_btn != null:
-		_roster_btn.text = "收起名册" if _roster_scroll.visible else "展开名册"
-	## 名册展开时把左栏放宽：座位行里那条四格装备栏在 240 宽里会被挤断。
-	var panel := _roster_scroll.get_parent().get_parent() as Control
-	if panel != null:
-		panel.custom_minimum_size = Vector2(300 if _roster_scroll.visible else 240, 0)
-	Sfx.play("click")
+	_own_panel.visible = not spectating
+	_takeover_sig = ""
 
 
 func _on_open_settings() -> void:
@@ -1334,73 +1312,6 @@ func _sync_fx_area() -> void:
 	_place_card_float()
 
 
-func _build_player_panel() -> Control:
-	var panel := GameTheme.make_panel(Color("#0b111ce0"), 8)
-	## 只放自己的牌位：别人的名字、体力、手牌、装备桌面的座位牌上都有。
-	## 它是浮在桌面上的，宽 238，够立绘 + 两行字，不再占一列布局。
-	panel.custom_minimum_size = Vector2(238, 0)
-
-	var sb := panel.get_theme_stylebox("panel") as StyleBoxFlat
-	if sb != null:
-		## 五张座位 + 本人牌位要在 720 高的窗口里全露出来，留白只能抠着给。
-		sb.content_margin_top = 6
-		sb.content_margin_bottom = 6
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
-	panel.add_child(box)
-
-	## 「玩家」标题由 _rebuild_own_hero() 一并发出来：本人有武将时，
-	## 这里换成一块更大的立绘 + 皮肤按钮，没有立绘时它就只是一行标题。
-	## 这块牌位同时充当本人的座位：点它等于点自己的座位行
-	## （直升机这类自残锦囊要靠它落到自己头上）。
-	_own_hero_box = VBoxContainer.new()
-	_own_hero_box.name = "OwnPlaque"
-	_own_hero_box.add_theme_constant_override("separation", 3)
-	_own_hero_box.mouse_filter = Control.MOUSE_FILTER_STOP
-	## 用 lambda 现读 player_id：接管成功后本人座位号会从观战 id 换成椅子 id，
-	## bind 当初捕获的是建桌那一刻的旧值，不这样改就会把自残锦囊打到空气上。
-	_own_hero_box.gui_input.connect(func(e: InputEvent): _on_player_row_clicked(e, player_id))
-	box.add_child(_own_hero_box)
-	_rebuild_own_hero("", {}, {})
-
-	## 观战时没有「自己」这块牌位，留一句说明，免得左栏整片空着。
-	_spectate_hint = GameTheme.label("观战中：座位信息看桌面",
-			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
-	_spectate_hint.name = "SpectateHint"
-	_spectate_hint.visible = false
-	box.add_child(_spectate_hint)
-
-	## 名册默认收起：桌面座位牌上已经有名字、体力、手牌、距离，
-	## 展开只是给「想一次看全所有人装备」的时候用。
-	_roster_btn = GameTheme.make_table_button("展开名册", GameTheme.ACCENT2,
-			GameTheme.FONT_SIZE_SMALL, 8)
-	_roster_btn.tooltip_text = "展开左侧座位名册（详细信息都在桌面座位牌上）"
-	_roster_btn.custom_minimum_size = Vector2(0, 30)
-	_roster_btn.pressed.connect(_toggle_roster)
-	box.add_child(_roster_btn)
-
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 236)
-	scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.visible = false
-	_roster_scroll = scroll
-	## 名册是滚动的：滚动条一动，目标框画在旧位置就会「飘」出可视区。
-	## 拼滚动回调不让它自己发事件，直接重算一遍所有描框位置。
-	scroll.get_v_scroll_bar().value_changed.connect(func(_v): _sync_mark_rects())
-	box.add_child(scroll)
-
-	var list := VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 4)
-	scroll.add_child(list)
-	_player_rows["list"] = list
-
-	## 快捷键不摆在这里了：牌位一长就会压到手牌条，快捷键写进设置页的说明。
-	return panel
-
-
 func _build_hand_area() -> Control:
 	## 手牌条同理：去掉底衬和边，只让牌和按钮浮在桌面上。
 	var panel := GameTheme.make_panel(Color(0, 0, 0, 0), 8)
@@ -1574,8 +1485,6 @@ func _refresh() -> void:
 	_set_turn_focus(cur if playing else "", playing and cur == player_id)
 	_update_status_line(state)
 	_update_novice_hint(state)
-	_update_players(state)
-	_update_own_hero(state)
 	_update_skill_line()
 	_update_qin_chip()
 	_update_lin_button()
@@ -1823,98 +1732,48 @@ func _novice_tip_text(state: Dictionary) -> String:
 	return "新手提示：" + " ".join(tips)
 
 
-func _update_players(state: Dictionary) -> void:
-	var list := _player_rows.get("list") as VBoxContainer
-	var seen := {}
-	for info in (state.get("players") as Array):
-		var pid := String(info["player_id"])
-		seen[pid] = true
-		## 本人不占座位行：头顶那块武将牌位就是我的座位，装备、手牌、判定都写在上面。
-		## 少一行等于省出一整格行高，五个座位才挤得进 720 的窗口。
-		## 注册进 _player_rows 是为了让飞牌、脉冲、瞄准这些特效照样能找到「我」。
-		if pid == player_id:
-			_player_rows[player_id] = _own_hero_box
-			continue
-		## 左侧只留自己：别人的信息在桌面的座位牌上，不再另起一行名册。
-		if list == null:
-			continue
-		var row: PanelContainer = _player_rows.get(pid)
-		if row == null:
-			row = _make_player_row(pid)
-			_player_rows[pid] = row
-			list.add_child(row)
-		_fill_player_row(row, info, state)
-
-	# 清理已不存在的行（重开局人数变化）
-	for key in _player_rows.keys():
-		if key == "list" or key == player_id or seen.has(key):
-			continue
-		(_player_rows[key] as Control).queue_free()
-		_player_rows.erase(key)
-
-
-func _make_player_row(pid: String) -> PanelContainer:
-	var row := GameTheme.make_panel(GameTheme.PANEL, 6)
-	row.name = "Row_" + pid
-	row.mouse_filter = Control.MOUSE_FILTER_STOP
-	row.gui_input.connect(_on_player_row_clicked.bind(pid))
-
-	## 行内留白收一收：宽度让给牌位后面的文字列，高度让给装备栏，
-	## 五个座位全塞在一张不用滚动的玩家栏里。
-	var sb := row.get_theme_stylebox("panel") as StyleBoxFlat
-	if sb != null:
-		sb.content_margin_left = 9
-		sb.content_margin_right = 9
-		sb.content_margin_top = 6
-		sb.content_margin_bottom = 6
-	return row
-
-
-## 桌面那一圈座位牌：谁在哪个方位、还剩几点体力、手里几张牌，抬头就能读。
-## 左侧名册是逐人详情，这一圈给的是全局视野；特效锚点也一并挪到桌上，
-## 飞牌和伤害数字从此长在座位本身，而不是名册里那一行字。
 func _update_seat_badges(state: Dictionary) -> void:
-	if _table_area == null:
-		return
 	var seen := {}
-	for raw in (state.get("players") as Array):
-		var info := raw as Dictionary
-		var pid := String(info.get("player_id", ""))
+	for info in state.players:
+		var pid := String(info.player_id)
+		var mine := pid == player_id and not spectating
 		seen[pid] = true
-		var badge := _seat_badges.get(pid) as SeatBadge
-		if badge == null:
+		var badge := _player_rows.get(pid) as SeatBadge
+		if mine:
+			if badge != null and badge != _own_panel:
+				badge.hide()
+				badge.queue_free()
+			badge = _own_panel
+		elif badge == null or badge == _own_panel:
 			badge = SeatBadge.new()
 			badge.name = "Seat_" + pid
-			badge.pressed_seat.connect(_on_seat_badge_pressed)
-			badge.info_pressed.connect(_on_seat_info)
-			_seat_badges[pid] = badge
+			badge.gui_input.connect(_on_player_row_clicked.bind(pid))
 			_table_area.add_child(badge)
-		badge.setup(info, _seat_relation(pid), _distance_text(state, pid))
-		badge.tooltip_text = _seat_tooltip(info, state)
-		## 本人装备已在左侧人物栏显示，其他座位保留装备条。
-		if pid != player_id:
-			_upsert_strip(_seat_equip, pid, "Equip_" + pid,
-					_equipped_cards(info), "装备", "装备")
+		_player_rows[pid] = badge
+		var hero := String(info.get("hero_name", ""))
+		var dist := _distance_text(state, pid)
+		var signature := [hero, HeroData.current_skin_index(hero), dist, _seat_relation(pid)]
+		for key in ["name", "role", "team", "hp", "max_hp", "is_alive", "is_dying", "is_current",
+				"hand_count", "hand_limit", "equipment", "disabled_slots", "attack_range",
+				"judge_area", "ai_controlled", "awakening_eligible"]:
+			signature.append(info.get(key))
+		if badge.signature != signature:
+			badge.signature = signature.duplicate(true)
+			badge.set_current(bool(info.get("is_current", false)))
+			badge.tooltip_text = _seat_tooltip(info, state)
+			_fill_plaque(badge.content, hero, info, state, mine, dist)
 		_upsert_strip(_seat_judge, pid, "Judge_" + pid,
 				_as_array(info.get("judge_area", [])), "锦囊", "判定")
-
-	## 重开局人数变少时把多余的牌子收掉，不然旧座位会一直杵在桌上。
-	for key in _seat_badges.keys():
-		if seen.has(key):
-			continue
-		(_seat_badges[key] as SeatBadge).queue_free()
-		_seat_badges.erase(key)
-	for strips in [_seat_equip, _seat_judge]:
-		for key2 in strips.keys():
-			if seen.has(key2) and not (key2 == player_id and is_same(strips, _seat_equip)):
-				continue
-			(strips[key2] as Control).queue_free()
-			strips.erase(key2)
+	for pid in _player_rows.keys():
+		if not seen.has(pid):
+			if _player_rows[pid] != _own_panel:
+				_player_rows[pid].queue_free()
+			_player_rows.erase(pid)
+			_seat_judge[pid].queue_free()
+			_seat_judge.erase(pid)
 	_layout_seat_badges()
 
 
-## 外侧装备 / 内侧判定共用的一种小条：没有就摆一条写着用途的空槽，
-## 免得玩家以为这块地方漏画了。
 func _upsert_strip(store: Dictionary, pid: String, node_name: String,
 		cards: Array, kind: String, caption: String) -> void:
 	if _table_area == null:
@@ -1928,28 +1787,6 @@ func _upsert_strip(store: Dictionary, pid: String, node_name: String,
 		_table_area.add_child(strip)
 	strip.in_flight = _fx_dir.in_flight
 	strip.setup(cards, kind, caption)
-
-
-## 状态包里那一格装备（槽位 → 牌）摊成按槽位排序的牌面列表。
-func _equipped_cards(info: Dictionary) -> Array:
-	var out: Array = []
-	var equip: Dictionary = info.get("equipment", {})
-	for slot in GameEngine.EQUIP_SLOTS:
-		var card: Dictionary = equip.get(slot, {})
-		if not card.is_empty():
-			out.append(card)
-	return out
-
-
-func _on_seat_badge_pressed(pid: String, event: InputEvent) -> void:
-	_on_player_row_clicked(event, pid)
-
-
-func _on_seat_info(pid: String) -> void:
-	var p = engine.players.get(pid) if engine != null else null
-	if p == null:
-		return
-	_show_hero_intro(String(p.hero_name))
 
 
 ## 武将介绍浮层：和主菜单「角色图鉴」同一份数据，牌桌上看当前谁是什么技能。
@@ -2047,372 +1884,49 @@ func _by_seat_after_me(a, b) -> bool:
 	return _seat_after_me(str(a)) < _seat_after_me(str(b))
 
 
-## 沿桌布椭圆排开：真人钉在下沿正中，其余从右手边顺时针绕到左手边，
-## 于是「下家永远在我右边、上家在左边」，不用念名字也知道行动往下走到哪。
-## 座位越多牌子越窄：一周弧长塞不下就会互相压住，宁可让名字早一步出省略号。
+## 下家从右边开始，沿上弧排列。按同一个缩放系数为两侧面板和判定区留出空间。
 func _layout_seat_badges() -> void:
-	if _table_area == null or _seat_badges.is_empty():
+	if _table_area == null or _player_rows.is_empty():
 		return
 	var area := _table_area.size
-	if area.x < 160.0 or area.y < 140.0:
+	if area.x < 160 or area.y < 140:
 		return
-	var n := _seat_badges.size()
-	var bw := clampf(area.x * PI * 0.36 / float(maxi(1, n)), 84.0, SeatBadge.WIDE.x)
-	## 高度恒等于牌面自己那三行字：八人局也不缩，缩了「手 5」就被切掉半截。
-	var bh := SeatBadge.WIDE.y
-	## 环整体下移一点：顶栏是浮层，最上面那排座位牌别顶到它。
-	var center := area / 2.0 + Vector2(0, 16)
-	## 环要贴着桌布边走：0.42/0.40 那一档八人局一圈量下来每家只有 76 宽，
-	## 体力行的「4/4」正被切在半道上。横竖各多让几个百分点，牌宽回到 100 上下，
-	## 收紧珠加数字就都塞得下了，代价只是桌子中间少一圈空地——那块本来也只放展示牌。
-	var rx := area.x * 0.48 - bw * 0.5
-	var ry := area.y * 0.60 - bh * 0.5
-	## 但也不能大过桌布：牌子一贴边就会被 _place_badge 往里推进桌布，
-	## 被推进来的那几家跟邻座挤成同一排，而下面收牌宽量的是理想间距，那种叠法量不到。
-	rx = minf(rx, (area.x - bw) * 0.5 - 2.0 - STRIP_ROOM)
-	ry = minf(ry, (area.y - bh) * 0.5 - 2.0 - STRIP_ROOM)
-
 	var others: Array[String] = []
-	for key in _seat_badges.keys():
-		if str(key) != player_id:
-			others.append(str(key))
+	for pid in _player_rows:
+		if _player_rows[pid] != _own_panel:
+			others.append(pid)
 	others.sort_custom(_by_seat_after_me)
-
-	var k := others.size()
-	var thetas := _arc_thetas(k, rx, ry)
-	var spots: Array[Vector2] = []
-	for i in k:
-		spots.append(center + _arc_pos(thetas[i], rx, ry))
-
-	## 邻座能不能各摆一张宽牌：竖着已经错开一个牌高就怎么宽都不叠，
-	## 只横向排开的那几对（顶上那一弧）按横向间距收，收到 76 为止。
-	if k > 1:
-		for i in range(1, k):
-			var d := spots[i] - spots[i - 1]
-			if absf(d.y) < bh:
-				bw = minf(bw, absf(d.x) - 4.0)
-		bw = maxf(bw, 76.0)
-
-	## 自己那块牌位不压在桌面下沿了：手牌条是浮层、挡住了它。
-	## 改成骑在手牌条正上方，血珠和手牌数随时看得见。
-	var hand_h := maxf(_hand_panel.size.y, 140.0) if _hand_panel != null else 140.0
-	var own_y := area.y - hand_h - bh * 0.5 - 10.0
-	_place_badge(player_id, Vector2(center.x, own_y), bw, bh)
-	## 我方状态只看左侧大牌位：桌面那块小牌留在下沿只会和手牌挤，藏掉。
-	var mine_badge := _seat_badges.get(player_id) as SeatBadge
-	if mine_badge != null:
-		mine_badge.visible = false
-	for i in k:
-		_place_badge(others[i], spots[i], bw, bh)
-	_settle_badge_overlaps(center)
-	_layout_strips(center, bw, bh)
+	var count := others.size()
+	var base := SeatBadge.BASE
+	var small := base * SeatBadge.OTHER_SCALE
+	var top := 49.0
+	var available := area.x - 32.0
+	var factor := minf(1.0, (available - 8 * maxi(count - 1, 0)) / (maxi(1, count) * small.x))
+	var upper_limit := minf(area.y * 0.5 - PLAY_ZONE_SIZE.y / 2 - 8, area.y * (1 + RIGHT_SHIFT) - 552)
+	factor = minf(factor, maxf(0.45, (upper_limit - top - 28) / small.y))
+	var dims := small * factor
+	var own_top := minf(240.0, area.y - base.y * factor - 141)
+	_own_panel.scale = Vector2.ONE * factor
+	_own_panel.position = Vector2(10, own_top)
+	_layout_own_judge()
+	var span := minf(available - dims.x, area.x * (1.0 - 1.0 / maxi(count, 1)))
+	var rise := clampf(minf(own_top, upper_limit) - top - dims.y - 28, 0, 48)
+	for i in count:
+		var pid := others[i]
+		var badge := _player_rows[pid] as SeatBadge
+		var t := 0.0 if count == 1 else 1.0 - 2.0 * i / (count - 1)
+		badge.scale = Vector2.ONE * factor * SeatBadge.OTHER_SCALE
+		badge.position = Vector2((area.x + span * t - dims.x) / 2, top + rise * t * t)
+		var judge := _seat_judge[pid] as MiniStrip
+		judge.position = badge.position + Vector2((dims.x - judge.size.x) / 2, dims.y + 4)
 
 
-## 摆完再揉一遍：两只牌哪怕只压到一个角，也把更靠边的那只往外挪开；
-## 一圈挤在一起时宁可让整圈略微散开，也不要两块牌叠着读不出字。
-func _settle_badge_overlaps(center: Vector2) -> void:
-	if _table_area == null:
-		return
-	var pid_list: Array = []
-	for key in _seat_badges.keys():
-		if str(key) == player_id:
-			continue
-		var b := _seat_badges[key] as SeatBadge
-		if b != null and b.visible and b.size.x > 1.0:
-			pid_list.append(key)
-	if pid_list.size() < 2:
-		return
-	var area := _table_area.size
-	for _pass in 4:
-		var moved := false
-		for i in pid_list.size():
-			var a := _seat_badges[pid_list[i]] as SeatBadge
-			for j in range(i + 1, pid_list.size()):
-				var b := _seat_badges[pid_list[j]] as SeatBadge
-				var ra := Rect2(a.position, a.size).grow(2.0)
-				var rb := Rect2(b.position, b.size).grow(2.0)
-				if not ra.intersects(rb):
-					continue
-				## 谁更靠边谁先让：往外推开半个牌宽 + 一点缝。
-				var dir := 1.0 if a.position.x >= center.x else -1.0
-				var dx := minf(a.size.x, b.size.x) * 0.5 + 6.0
-				a.position.x = clampf(a.position.x + dir * dx, 8.0,
-						area.x - a.size.x - 8.0)
-				b.position.x = clampf(b.position.x - dir * dx, 8.0,
-						area.x - b.size.x - 8.0)
-				moved = true
-		if not moved:
-			break
-
-
-## 座位外侧/内侧那两条小牌带占的径向空间：环要往里收这么多，
-## 不然最外圈的装备条会被 _place_strip 推进座位牌里。
-const STRIP_ROOM := 26.0
-const STRIP_GAP := 4.0
-
-
-## 本人牌位由容器决定最终尺寸，头像、技能或名册改变布局时重新对齐。
 func _layout_own_judge() -> void:
 	var judge := _seat_judge.get(player_id) as MiniStrip
-	if judge == null or _own_hero_box == null:
+	if judge == null or not _own_panel.visible:
 		return
-	var plaque := _own_hero_box.get_global_rect()
+	var plaque := _own_panel.get_global_rect()
 	judge.global_position = Vector2(plaque.end.x + JUDGE_GAP, plaque.get_center().y - judge.size.y / 2)
-
-
-## 其他座位的装备和判定区仍按原来的内外侧排列。
-## 装备在远离桌面中心的一侧，判定区在靠近中心的一侧：同一条半径上分两侧，
-## 谁的牌带压着谁的座位就说不清了，所以按座位到中心的方位推出去。
-func _layout_strips(table_center: Vector2, bw: float, bh: float) -> void:
-	for key in _seat_badges.keys():
-		var pid := str(key)
-		var badge := _seat_badges[key] as SeatBadge
-		if badge == null:
-			continue
-		if pid == player_id:
-			_layout_own_judge()
-			continue
-		var at := badge.position + Vector2(bw, bh) / 2.0
-		var d := at - table_center
-		var dir := Vector2(0.0, 1.0) if d.length() < 1.0 else d.normalized()
-		_place_strip(_seat_equip.get(pid), at, dir, bw, bh, true)
-		_place_strip(_seat_judge.get(pid), at, dir, bw, bh, false)
-
-
-## outward = 装备（往外推），false = 判定区（往桌面中心收）。
-func _place_strip(strip: MiniStrip, at: Vector2, dir: Vector2,
-		bw: float, bh: float, outward: bool) -> void:
-	if strip == null:
-		return
-	## 座位牌和牌带都是矩形，沿这个方向的半宽各按 x/y 分量占多少来估，
-	## 斜着那几家才不会把牌带压在牌面上。
-	var edge := (absf(dir.x) * bw + absf(dir.y) * bh) * 0.5
-	var span := (absf(dir.x) * strip.size.x + absf(dir.y) * strip.size.y) * 0.5
-	var step := edge + STRIP_GAP + span
-	var mid := at + dir * (step if outward else -step)
-	var pos := mid - strip.size / 2.0
-	pos.x = clampf(pos.x, 2.0, _table_area.size.x - strip.size.x - 2.0)
-	pos.y = clampf(pos.y, 2.0, _table_area.size.y - strip.size.y - 2.0)
-	strip.position = pos
-
-
-## 扁桌布上直接套圆环会「两头挤、顶上空」：同一个角度增量在两端几乎只竖着挪一点点，
-## 邻座的横向间距被压到 80 以下，牌宽跟着一起塌。换成超椭圆（指数 4）把两端往上提、
-## 顶上那一段摊平，八人局也能保住 100 宽。指数 2 就是普通椭圆。
-const ARC_POWER := 4.0
-
-
-## 环上一点（相对桌面中心，y 轴向上为正 → 屏幕坐标取负）。
-func _arc_pos(theta: float, rx: float, ry: float) -> Vector2:
-	var c := cos(theta)
-	var s := sin(theta)
-	var e := 2.0 / ARC_POWER
-	return Vector2(rx * signf(c) * pow(absf(c), e), -ry * signf(s) * pow(absf(s), e))
-
-
-## 上半圈按弧长均分，返回 k 个参数角（0 = 我右手边，PI = 左手边）。
-## 按角度等分会把牌子堆在左右两端、顶上白留一大片空：桌子是扁的，
-## 同一个 dθ 在顶部横着挪得远、在两端只竖着挪一点点。改成量着弧长分，
-## 邻座之间的桌面距离才真的处处相等，六人局往上加到八人也不会挤成一坨。
-## 两头各让出一格，避免第一家的牌子压到我这张上。
-func _arc_thetas(k: int, rx: float, ry: float) -> Array[float]:
-	var out: Array[float] = []
-	if k <= 0:
-		return out
-	const SAMPLES := 96
-	var step := PI / float(SAMPLES)
-	var cum := PackedFloat64Array()
-	cum.resize(SAMPLES + 1)
-	cum[0] = 0.0
-	for i in SAMPLES:
-		var a := _arc_pos(step * float(i), rx, ry)
-		var b := _arc_pos(step * float(i) + step, rx, ry)
-		cum[i + 1] = cum[i] + a.distance_to(b)
-	var total := maxf(cum[SAMPLES], 0.001)
-	for i in k:
-		var want := total * float(i + 1) / float(k + 1)
-		var lo := 0
-		var hi := SAMPLES
-		while hi - lo > 1:
-			var mid := (lo + hi) >> 1
-			if cum[mid] < want:
-				lo = mid
-			else:
-				hi = mid
-		var seg := cum[hi] - cum[lo]
-		var f := 0.0 if seg <= 0.000001 else (want - cum[lo]) / seg
-		out.append(step * (float(lo) + f))
-	return out
-
-
-func _place_badge(pid: String, at: Vector2, bw: float, bh: float) -> void:
-	var badge := _seat_badges.get(pid) as SeatBadge
-	if badge == null:
-		return
-	## 尺寸先钉死再定位：牌子跟着名字长，一圈的位置就全歪了。
-	badge.fit(bw, bh)
-	var pos := at - Vector2(bw, bh) / 2.0
-	## 左上那块「自己」的牌位是浮层，人数一多会和左家撞上：
-	## 先往上让，让不出去再往右挪，保证这张牌不会被整块吃掉。
-	if pid != player_id and _own_hero_box != null and _own_hero_box.is_visible_in_tree():
-		## 排版还没轮到牌位时它的 size 是 0，rect 判不出碰撞，左家就会被压住。
-		## 这时候按「牌位大概多高」估一块，宁可多让一寸，也别让状态牌被吃掉。
-		var mine_size := _own_hero_box.size
-		if mine_size.y < 60.0:
-			mine_size = Vector2(maxf(mine_size.x, 238.0), 420.0)
-		var mine := Rect2(_own_hero_box.global_position - _table_area.global_position,
-				mine_size)
-		var rect := Rect2(pos, Vector2(bw, bh))
-		if mine.intersects(rect):
-			## 让位顺序：先往上，看到别的座位牌就再往右，两边都塞不下就维持原位。
-			var up := mine.position.y - bh - 4.0
-			if up >= 2.0 and not _rect_hits_badge(Rect2(Vector2(pos.x, up), Vector2(bw, bh)), pid):
-				pos.y = up
-				rect = Rect2(pos, Vector2(bw, bh))
-			if mine.intersects(rect):
-				var right := mine.position.x + mine.size.x + 4.0
-				if not _rect_hits_badge(Rect2(Vector2(right, pos.y), Vector2(bw, bh)), pid):
-					pos.x = right
-	## 压出界的那一截会被 TableArea 裁掉，宁可整块往里收进桌布。
-	pos.x = clampf(pos.x, 2.0, _table_area.size.x - bw - 2.0)
-	pos.y = clampf(pos.y, 2.0, _table_area.size.y - bh - 2.0)
-	badge.position = pos
-	badge.size = Vector2(bw, bh)
-
-
-## 这块矩形会不会压到别的座位牌（自己不算）。布局挪位时用来判断「让到这儿行不行」。
-func _rect_hits_badge(rect: Rect2, except_pid: String) -> bool:
-	for key in _seat_badges.keys():
-		if str(key) == except_pid:
-			continue
-		var b := _seat_badges[key] as SeatBadge
-		if b == null or b.size.x <= 1.0:
-			continue
-		if Rect2(b.position, b.size).grow(2.0).intersects(rect):
-			return true
-	return false
-
-
-func _fill_player_row(row: PanelContainer, info: Dictionary, state: Dictionary) -> void:
-	# 同步重建：先摘除旧节点，避免 queue_free 的延迟导致同一帧内重复计数。
-	GameTheme.clear_children_sync(row)
-
-	var pid := String(info["player_id"])
-	var is_current := bool(info.get("is_current", false))
-	var is_alive := bool(info.get("is_alive", true))
-	var hero_name := String(info.get("hero_name", ""))
-	var role := String(info.get("role", ""))
-
-	var box := VBoxContainer.new()
-	box.name = "RowBox"
-	box.add_theme_constant_override("separation", 2)
-	row.add_child(box)
-	row.tooltip_text = _seat_tooltip(info, state)
-
-	var outer := HBoxContainer.new()
-	outer.name = "TopRow"
-	outer.add_theme_constant_override("separation", 6)
-	box.add_child(outer)
-
-	## 牌位左列：立绘在上、技能角标往下排。这两样每个座位都要有，
-	## 竖着排只撑左列高度，右侧文字列不必为它们各多出一行。
-	var plaque := VBoxContainer.new()
-	plaque.name = "HeroPlaque"
-	plaque.add_theme_constant_override("separation", 2)
-	plaque.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	plaque.add_child(_hero_slot(hero_name))
-	outer.add_child(plaque)
-
-	var fresh := VBoxContainer.new()
-	fresh.add_theme_constant_override("separation", 1)
-	fresh.name = "Box"
-	fresh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	outer.add_child(fresh)
-
-	var hp := int(info.get("hp", 0))
-	var max_hp := int(info.get("max_hp", 1))
-	var pname := String(info.get("name", ""))
-
-	## 名册一行只有 116px 左右：带阵营前缀的「神·薛祺畅」会换行，
-	## 这里只留名字本体（神/星/友 属于图鉴分类，牌位上不必反复念）。
-	var shown_hero := hero_name.get_slice("·", 1) if hero_name.contains("·") else hero_name
-	var title := "%s %s" % [pname, ("·" + shown_hero) if shown_hero != "" else ""]
-	var title_lbl := GameTheme.label(title, GameTheme.FONT_SIZE_BODY,
-			GameTheme.GOLD if is_current else GameTheme.TEXT)
-	## 行宽不够时用省略号收尾，别折成两行把整行撑高。
-	title_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
-	title_lbl.clip_text = true
-	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	## 进了 HBox 就得自己声明占满剩余宽度：色块只有几十字像素，
-	## 不给 EXPAND_FILL 的话标签会被压成 1px，名字竖着一行一个字。
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-
-	## 队色块和身份牌都钉在名字前面：整行描边会和选中/回合高亮打架，
-	## 小色块既一眼分得清敌我，又不额外占行高。
-	var team := int(info.get("team", -1))
-	var title_row := HBoxContainer.new()
-	title_row.name = "TitleRow"
-	title_row.add_theme_constant_override("separation", 5)
-	if bool(state.get("team_mode", false)) and team >= 0:
-		title_row.add_child(_team_chip(team))
-	## 大乱斗没有身份（role 为空串）；联机多人身份局里别人的身份是 "??"，
-	## 那种情况要摆个灰问号，不能和「这一局压根没身份」画成同一个样子。
-	if role != "":
-		title_row.add_child(_role_chip(role))
-	title_row.add_child(title_lbl)
-	## 名册里也能查对方武将介绍：按钮吃掉鼠标事件，不会误触「选他当目标」。
-	if hero_name != "":
-		var info_btn := Button.new()
-		info_btn.name = "RowInfo"
-		info_btn.text = "?"
-		info_btn.flat = true
-		info_btn.focus_mode = Control.FOCUS_NONE
-		info_btn.add_theme_font_size_override("font_size", 13)
-		info_btn.add_theme_color_override("font_color", GameTheme.ACCENT)
-		info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		info_btn.tooltip_text = "查看 %s 的武将介绍" % hero_name
-		GameTheme.attach_click_fx(info_btn)
-		info_btn.pressed.connect(func(): _show_hero_intro(hero_name))
-		title_row.add_child(info_btn)
-	fresh.add_child(title_row)
-
-	## 体力珠 + 一行数值：掉血是这局里最需要秒读的信息，数字排在珠子后面。
-	var hp_row := HBoxContainer.new()
-	hp_row.name = "HpRow"
-	hp_row.add_theme_constant_override("separation", 6)
-	var orbs := HpOrbs.new()
-	orbs.name = "HpOrbs"
-	orbs.setup(hp, max_hp, not is_alive, role == "主公")
-	orbs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hp_row.add_child(orbs)
-	var hp_lbl := GameTheme.label(_hp_text(hp, max_hp, is_alive, bool(info.get("is_dying", false))),
-			GameTheme.FONT_SIZE_SMALL, _hp_color(hp, is_alive, bool(info.get("is_dying", false))))
-	hp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hp_row.add_child(hp_lbl)
-	fresh.add_child(hp_row)
-
-	if not is_alive:
-		row.modulate.a = 0.45
-		return
-
-	## 手牌数 + 判定区里的延时锦囊，一行写完。座位行和本人牌位共用。
-	var summary := _summary_text(info)
-	var dist := _distance_text(state, pid)
-	if dist != "":
-		summary += " · " + dist
-	var sum_lbl := _row_line(summary, GameTheme.ACCENT if dist.contains("可肘") else GameTheme.TEXT_DIM)
-	sum_lbl.name = "SummaryRow"
-	fresh.add_child(sum_lbl)
-
-	for s in HeroData.skills(hero_name):
-		plaque.add_child(_skill_chip(s as Dictionary))
-
-	var bar := EquipSlots.new()
-	bar.name = "EquipBar"
-	bar.in_flight = _fx_dir.in_flight
-	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)), info.get("disabled_slots", []))
-	box.add_child(bar)
 
 
 ## 体力行的文案：阵亡和濒死都要写在脸上，不能只靠珠子颜色猜。

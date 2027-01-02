@@ -14,6 +14,7 @@ var hero_name := ""
 ## 纵向取景点：0 贴顶、0.5 居中、1 贴底。立绘的脸在上三分之一处，
 ## 小头像用偏上的取值才不会把脑袋裁掉。
 var focus_y := 0.5
+var show_full := false
 
 var _tex: Texture2D
 var _frame := Color(1, 1, 1, 0.5)
@@ -77,6 +78,12 @@ func _draw() -> void:
 	if tw < 1.0 or th < 1.0:
 		return
 
+	if show_full:
+		var dims := Vector2(tw, th) * minf(w / tw, h / th)
+		var dest := Rect2((size - dims) / 2, dims)
+		draw_texture_rect(_tex, dest, false)
+		draw_rect(dest, _frame, false, 1.0)
+		return
 	var scale := maxf(w / tw, h / th)
 	var vis_w := w / scale
 	var vis_h := h / scale
