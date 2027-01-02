@@ -54,7 +54,7 @@ func sync_plays(plays: Array) -> void:
 			_animated_cards[int(card["card_id"])] = pid
 		if play.destination == "discarded":
 			for first in range(0, play.cards.size(), PlayMotion.PAGE_SIZE):
-				var page := play.duplicate()
+				var page: Dictionary = play.duplicate()
 				page.cards = play.cards.slice(first, first + PlayMotion.PAGE_SIZE)
 				_start_motion(page)
 		else:

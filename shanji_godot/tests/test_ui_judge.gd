@@ -180,15 +180,24 @@ func _check_pick_card(table: Control) -> void:
 	eng._open_pick_card(HUMAN, target.player_id, "discard")
 	table.call("_refresh")
 	await process_frame
-	var box: Control = table.get("_response_box")
-	var scroll := box.get_child(1) as ScrollContainer
-	var row := scroll.get_child(0)
+	var overlay: Control = table.get("_pick_overlay")
+	if overlay == null:
+		_fails.append("小测缺少中央选牌层")
+		return
+	var row := overlay.find_child("PickCards", true, false) as Control
+	if row.get_global_rect().get_center().distance_to(table.get_global_rect().get_center()) > 2:
+		_fails.append("小测选牌未居中 %s / %s" % [row.get_global_rect(), table.get_global_rect()])
+	table.call("_refresh")
+	if table.get("_pick_overlay") != overlay:
+		_fails.append("刷新重复创建了小测面板")
 	var back := row.get_child(0) as Button
 	var equip = row.get_child(1).get_child(0)
 	if back == null or not back.get_child(0).single_back or equip.card.name != "寒冰剑":
 		_fails.append("小测应显示手牌背面和装备正面")
 		return
 	back.pressed.emit()
+	if overlay.visible:
+		_fails.append("小测选中后未关闭")
 	var motion = table.get("_fx").get_node_or_null("ActivePlay_" + str(eng.recent_plays.back().seq))
 	if motion == null or not motion.views[0].discarded or motion.views[0].card_id() != 920:
 		_fails.append("小测选中后应展示带弃字的牌面")
@@ -205,3 +214,30 @@ func _check_pick_card(table: Control) -> void:
 	zone.sync(eng, table.get("_deck_pile"), 0.7)
 	if zone.face.visible:
 		_fails.append("即时判定结束应清空展示区")
+
+	var batch := []
+	for i in 12:
+		batch.append(_mk_card(950 + i, 0, 8, "肘", 0, 0))
+	eng.record_discard(target, batch)
+	eng.record_discard(eng.get_player(HUMAN), [_mk_card(980, 1, 4, "闪", 0, 1)])
+	table.call("_refresh")
+	var queue: Array = table.get("_fx_dir")._discards
+	if queue.size() != 4:
+		_fails.append("连续弃置未按批次排队")
+		return
+	for count in [1, 10, 2, 1]:
+		var current = queue.front()
+		current._process(0.5)
+		if not current.visible or current.views.size() != count:
+			_fails.append("弃牌展示数量不匹配")
+		var rects: Array[Rect2] = []
+		for view in current.views:
+			var rect: Rect2 = view.get_global_rect()
+			for other in rects:
+				if rect.intersects(other):
+					_fails.append("弃牌展示相互遮挡")
+			rects.append(rect)
+		for waiting in queue.slice(1):
+			if waiting.visible:
+				_fails.append("后续弃牌提前覆盖展示")
+		current._process(1.2)

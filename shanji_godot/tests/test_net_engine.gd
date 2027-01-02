@@ -48,6 +48,12 @@ func _check_response_and_judge() -> void:
 	state["pending_action"]["elapsed"] = 0.0
 	eng.apply_state(state)
 	_eq("下一次判定重新计时", eng.judge_elapsed, 0.0)
+	state["recent_plays"] = [{"seq": 7, "player_id": "b1", "cards": [_attack(), _dodge()],
+			"targets": [], "destination": "discarded"}]
+	eng.apply_state(state)
+	_eq("其他玩家的弃牌公开", eng.recent_plays[0].destination, "discarded")
+	_eq("第一张弃牌可见", eng.recent_plays[0].cards[0].name, "肘")
+	_eq("第二张弃牌可见", eng.recent_plays[0].cards[1].name, "闪")
 
 
 func _check_active_plays() -> void:
