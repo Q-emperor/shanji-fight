@@ -664,7 +664,7 @@ func _check_profile_page(menu: Node) -> void:
 		var has_role := false
 		if replay_list != null:
 			for n in replay_list.find_children("*", "Label", true, false):
-				if (n as Label).text.contains("身份 反贼"):
+				if (n as Label).text.contains("身份 小黑子"):
 					has_role = true
 		_eq("回放列表显示该局身份", has_role, true)
 		var watch: Button = null
@@ -1613,7 +1613,7 @@ func _check_mode_wiring(menu: Node) -> void:
 	_eq("身份局放开数量框", bool(bots.disabled), false)
 	_eq("当前玩法卡写着身份局", String((menu.get("_single_mode_title") as Label).text).contains("身份局"), true)
 	_eq("身份局说明挂在悬停提示上",
-			String(bots_tip(menu)).contains("由主公先动手"), true)
+			String(bots_tip(menu)).contains("由凤凰先动手"), true)
 	_eq("说明挂在当前玩法卡上（没有旧提示行）", menu.get("_mode_hint"), null)
 
 	## 身份局人机锁死在 4 个以上：引擎那边 4 个人就发得出身份，但单机这一档

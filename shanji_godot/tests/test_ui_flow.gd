@@ -337,6 +337,12 @@ func _check_panel_blocks(table: Control) -> void:
 		var scroll := seat.find_child("SkillScroll", true, false) as ScrollContainer
 		if scroll == null or not (scroll.get_child(0) is VBoxContainer) or scroll.size.y < 18:
 			_fails.append("技能应在固定单列中滚动")
+		var equip := seat.find_child("EquipBar", true, false) as Control
+		var button := seat.find_child("InfoBtn", true, false) as Control
+		var count := seat.find_child("SummaryRow", true, false) as Control
+		_eq("技能说明在装备右侧", button.global_position.x >= equip.get_global_rect().end.x, true)
+		_eq("技能说明不高于装备", button.global_position.y >= equip.global_position.y, true)
+		_eq("手牌数在说明下方", count.global_position.y >= button.get_global_rect().end.y, true)
 		for name in ["Portrait", "EquipBar", "SkillScroll", "TitleRow", "SummaryRow"]:
 			var node := seat.find_child(name, true, false) as Control
 			if node == null or not seat.get_global_rect().grow(1).encloses(node.get_global_rect()):
@@ -362,9 +368,12 @@ func _check_panel_blocks(table: Control) -> void:
 	_eq("装备等比缩放", (face.size * face.scale).is_equal_approx(slot.size), true)
 	slots.free()
 	_eq("本人面板净下移6%", absf(own.position.y - 240 - table.size.y * 0.06) < 1, true)
-	var offset := table.size.y * 0.16
-	_eq("日志下移", absf(table.get("_log_handle").position.y - (table.size.y - 316 + offset)) < 1, true)
-	_eq("操作按钮下移", absf(table.get("_turn_actions").position.y - (table.size.y - 316 + offset + table.get("_log_handle").size.y + 6)) < 1, true)
+	var log_panel := table.get("_log_panel") as Control
+	var handle := table.get("_log_handle") as Button
+	_eq("日志对齐本人面板", absf(log_panel.global_position.y - own.global_position.y) < 1, true)
+	_eq("操作按钮间距", absf(table.get("_turn_actions").position.y - handle.position.y - handle.size.y - 6) < 1, true)
+	_eq("面板外无重复手牌数", table.get("_hand_info_label").visible, false)
+	_eq("日志身份保留昵称", table.call("_colorize_log", "主公 阵亡！身份：反贼").contains("主公 阵亡！身份：小黑子"), true)
 
 
 ## 最坏情况：把五个座位全按住双技能武将（周瑜/陆逊），
@@ -2704,14 +2713,14 @@ func _check_roles_secret() -> void:
 		_fails.append("保密局里没有自己的座位行")
 	else:
 		var my_chip := mine.find_child("RoleChip", true, false)
-		if my_chip == null or _chip_text(my_chip) != "主":
+		if my_chip == null or _chip_text(my_chip) != "凤凰":
 			_fails.append("自己的身份被一起藏了：%s" % _chip_text(my_chip))
 
 	## 阵亡本来就要翻面公示，服务器发的真身份不能被保密逻辑抹掉。
 	var dead := rows.get("b2") as Control
 	if dead != null:
 		var dead_chip := dead.find_child("RoleChip", true, false)
-		if dead_chip == null or _chip_text(dead_chip) != "反":
+		if dead_chip == null or _chip_text(dead_chip) != "黑子":
 			_fails.append("阵亡玩家的身份没翻开：%s" % _chip_text(dead_chip))
 
 	var st: Dictionary = _engine(table).get_game_state(HUMAN)

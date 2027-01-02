@@ -177,7 +177,7 @@ func _test_viewer() -> void:
 	check(orbs != null and orbs.call("_icon_at", 3) == load("res://assets/ui/hp/eight_ball.png"),
 			"回放首帧第四点体力显示黑八")
 	var meta_lbl := viewer.get("_meta_label") as Label
-	check(meta_lbl != null and meta_lbl.text.contains("身份 主公"), "回放查看器显示本局身份")
+	check(meta_lbl != null and meta_lbl.text.contains("身份 凤凰"), "回放查看器显示本局身份")
 	viewer.call("_set_step", 1)
 	await process_frame
 	orbs = viewer.find_child("HpOrbs", true, false) as Control

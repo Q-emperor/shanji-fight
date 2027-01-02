@@ -120,7 +120,8 @@ func _check_badges(table: Control, mode: String) -> void:
 			_eq("%s 打码提示" % key, _chip_tooltip(row, "RoleChip"),
 					"身份未公开，阵亡时才会翻开")
 			continue
-		_eq("%s 身份牌" % key, _chip_text(row, "RoleChip"), role_name.substr(0, 1))
+		role_name = "凤凰" if role_name == "主公" else "山鸡"
+		_eq("%s 身份牌" % key, _chip_text(row, "RoleChip"), role_name)
 		_eq("%s 身份牌提示" % key, _chip_tooltip(row, "RoleChip"), "身份：" + role_name)
 
 
