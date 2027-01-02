@@ -149,6 +149,9 @@ var _mode := "identity"
 var _grand_mode := "paper"
 
 var _bot_dropdown: OptionButton
+var _bot_interval_edit: LineEdit
+var _bot_interval_slider: HSlider
+var _bot_interval_error: Label
 var _lobby: Node
 var _draft: HeroDraft
 var _settings: SettingsHub
@@ -1182,6 +1185,9 @@ func _clear_page() -> void:
 	_codex_card_meta_lbl = null
 	_codex_card_desc_lbl = null
 	_bot_dropdown = null
+	_bot_interval_edit = null
+	_bot_interval_slider = null
+	_bot_interval_error = null
 	_page_kind = ""
 	_page_back = Callable()
 	_page = null
@@ -4867,6 +4873,7 @@ func _open_single_page() -> void:
 	hero_note.add_theme_color_override("font_color", TEXT)
 	hero_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	settings.add_child(_single_setting_box("选将", hero_note))
+	left.add_child(_make_bot_interval())
 
 	var left_sp := Control.new()
 	left_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -6151,7 +6158,8 @@ func _stat_block(caption: String, value: String, value_size: int = 30) -> VBoxCo
 # ---------------------------------------------------------------------------
 
 func _on_start_single_player() -> void:
-	_show_hero_draft()
+	if _confirm_bot_interval():
+		_show_hero_draft()
 
 
 func _show_hero_draft() -> void:
@@ -6256,6 +6264,78 @@ func _style_single_option(opt: OptionButton) -> void:
 	opt.add_theme_color_override("font_disabled_color", Color(0.86, 0.88, 0.90, 0.92))
 	opt.add_theme_font_size_override("font_size", 14)
 	opt.custom_minimum_size = Vector2(0, 26)
+
+
+func _make_bot_interval() -> Control:
+	var panel := PanelContainer.new()
+	panel.name = "BotInterval"
+	panel.tooltip_text = "单机机器人每步操作的时间间隔，响应时等待一半时间"
+	var style := _flat_box(Color(0.030, 0.056, 0.080, 0.86), Color(0.62, 0.74, 0.84, 0.20), 1, 4)
+	style.content_margin_left = 12
+	style.content_margin_right = 10
+	style.content_margin_top = 5
+	style.content_margin_bottom = 5
+	panel.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	panel.add_child(row)
+	row.add_child(GameTheme.label("机器人操作间隔", 14, TEXT))
+	var slider := HSlider.new()
+	_bot_interval_slider = slider
+	slider.name = "BotIntervalSlider"
+	slider.min_value = 0.1
+	slider.max_value = 3.0
+	slider.step = 0.1
+	slider.value = Settings.bot_step_seconds
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(slider)
+	var edit := GameTheme.make_input("秒", "%.1f" % slider.value)
+	_bot_interval_edit = edit
+	edit.name = "BotIntervalInput"
+	edit.custom_minimum_size = Vector2(70, 30)
+	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	row.add_child(edit)
+	row.add_child(GameTheme.label("秒", 14, TEXT))
+	var confirm := GameTheme.make_table_button("确认", GameTheme.ACCENT2, 13, 10)
+	confirm.name = "ConfirmBotInterval"
+	confirm.custom_minimum_size = Vector2(0, 30)
+	confirm.focus_mode = Control.FOCUS_NONE
+	row.add_child(confirm)
+	var hint := GameTheme.label("0.1～3.0 秒", 13, TEXT_DIM)
+	hint.custom_minimum_size.x = 96
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(hint)
+	var error := preload("res://scripts/ui/nickname_error.gd").new()
+	_bot_interval_error = error
+	hint.add_child(error)
+	error.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	error.visibility_changed.connect(func(): hint.text = "" if error.visible else "0.1～3.0 秒")
+	edit.text_changed.connect(func(_value: String): error.clear_error())
+	edit.text_submitted.connect(func(_value: String): _confirm_bot_interval())
+	edit.focus_exited.connect(_confirm_bot_interval)
+	confirm.pressed.connect(_confirm_bot_interval)
+	slider.value_changed.connect(func(value: float):
+		error.clear_error()
+		edit.text = "%.1f" % value
+		Settings.set_bot_step_seconds(value))
+	return panel
+
+
+func _confirm_bot_interval() -> bool:
+	if not is_instance_valid(_bot_interval_edit):
+		return true
+	var raw := _bot_interval_edit.text.strip_edges()
+	if not raw.is_valid_float() or raw.to_lower().contains("e"):
+		_bot_interval_error.display("输入违规")
+		return false
+	_bot_interval_error.clear_error()
+	Settings.set_bot_step_seconds(raw.to_float())
+	_bot_interval_slider.set_value_no_signal(Settings.bot_step_seconds)
+	_bot_interval_edit.text = "%.1f" % Settings.bot_step_seconds
+	return true
 
 
 func _make_bot_option() -> OptionButton:
