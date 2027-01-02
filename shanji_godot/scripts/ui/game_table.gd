@@ -107,7 +107,9 @@ var _log_drag_grab := Vector2.ZERO
 var _log_drag_moved := false
 var _turn_actions: HBoxContainer
 var _log_moved := false
-const RIGHT_SHIFT := 0.08
+const RIGHT_SHIFT := 0.16
+const OWN_SHIFT := 0.12
+var _seat_notes: VBoxContainer
 var _victory_panel: PanelContainer
 ## 本局战绩是否已写入个人档案（防止重复记）。
 var _stats_recorded := false
@@ -443,6 +445,7 @@ func _build_layout() -> void:
 	_own_hero_box.name = "OwnPlaque"
 	_own_panel.gui_input.connect(func(e: InputEvent): _on_player_row_clicked(e, player_id))
 	main.add_child(_own_panel)
+	main.add_child(_seat_notes)
 	_own_panel.item_rect_changed.connect(_layout_own_judge)
 
 	main.add_child(_turn_actions)
@@ -485,7 +488,7 @@ func _layout_right() -> void:
 		return
 	var baseline := size.y * (1.0 + RIGHT_SHIFT)
 	_turn_actions.reset_size()
-	_turn_actions.position = Vector2(size.x - _turn_actions.size.x - 24, baseline - 258)
+	_turn_actions.position = Vector2(size.x - _turn_actions.size.x - 24, baseline - 316 + _log_handle.size.y + 6)
 	if not _log_moved:
 		_log_handle.position = Vector2(size.x - 112, baseline - 316)
 	if _log_open:
@@ -1324,11 +1327,18 @@ func _build_hand_area() -> Control:
 	header.add_theme_constant_override("separation", 12)
 	box.add_child(header)
 
-	var hand_info := GameTheme.label("手牌 0 / 上限 0", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	_seat_notes = VBoxContainer.new()
+	_seat_notes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_seat_notes.size = Vector2(300, 0)
+	_seat_notes.add_theme_constant_override("separation", 2)
+	var notes_row := HBoxContainer.new()
+	notes_row.add_theme_constant_override("separation", 10)
+	_seat_notes.add_child(notes_row)
+	var hand_info := GameTheme.label("手牌 0", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	hand_info.name = "HandInfo"
 	## 个数和上限是每帧都要读的数字，不给它省略号：这一格被切成「上限…」就等于没显示。
 	_hand_info_label = hand_info
-	header.add_child(hand_info)
+	notes_row.add_child(hand_info)
 
 	## 后半句是入门提示，看一遍就会了，让它先被省略号吃掉。
 	## 整行不裁字的话它的最小宽度会把手牌面板撑到 750 宽，中央列跟着一起撑，
@@ -1339,7 +1349,8 @@ func _build_hand_area() -> Control:
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.clip_text = true
 	hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	header.add_child(hint)
+	notes_row.add_child(hint)
+	header.alignment = BoxContainer.ALIGNMENT_CENTER
 
 	## 主动技能按钮和观战条保留在手牌区。
 	## 说明原来铺在左下角，和「先点牌，再点人」挤成一行，读起来像脚注。
@@ -1360,7 +1371,7 @@ func _build_hand_area() -> Control:
 	_novice_hint.visible = false
 	box.add_child(_novice_hint)
 
-	## 技能说明不再铺在按钮下面：要看技能点左侧牌位旁的「?」，整段说明都在那里。
+	## 技能说明不再铺在按钮下面：要看技能点左侧牌位上的「技能说明」，整段说明都在那里。
 	_skill_info_label = null
 
 	_response_box = VBoxContainer.new()
@@ -1718,7 +1729,7 @@ func _novice_tip_text(state: Dictionary) -> String:
 		var my = engine.get_player(player_id)
 		if my != null:
 			if phase == "PLAY":
-				tips.append("技能按钮在右下，技能说明看牌位旁的「?」。")
+				tips.append("技能按钮在右下，技能说明看牌位上的「技能说明」。")
 			if bool(my.no_draw):
 				tips.append("【音游】影响：本回合不能摸牌。")
 			if bool(my.no_skills):
@@ -1752,7 +1763,7 @@ func _update_seat_badges(state: Dictionary) -> void:
 		var dist := _distance_text(state, pid)
 		var signature := [hero, HeroData.current_skin_index(hero), dist, _seat_relation(pid)]
 		for key in ["name", "role", "team", "hp", "max_hp", "is_alive", "is_dying", "is_current",
-				"hand_count", "hand_limit", "equipment", "disabled_slots", "attack_range",
+				"hand_count", "hand_limit", "no_skills", "bonus_limit", "equipment", "disabled_slots", "attack_range",
 				"judge_area", "ai_controlled", "awakening_eligible"]:
 			signature.append(info.get(key))
 		if badge.signature != signature:
@@ -1832,11 +1843,11 @@ func _show_hero_intro(hero: String) -> void:
 	meta.add_child(GameTheme.label("%s · 体力 %d" % [kingdom, hp],
 			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM))
 
-	for s in HeroData.skills(hero):
+	for s in _ordered_skills(hero):
 		var skill: Dictionary = s
 		var row := VBoxContainer.new()
 		row.add_theme_constant_override("separation", 2)
-		var kind := "锁定技" if bool(skill.get("is_passive", false)) else "主动技"
+		var kind := _skill_kind(skill)
 		var name_lbl := GameTheme.label("【%s】%s" % [String(skill.get("name", "")), kind],
 				GameTheme.FONT_SIZE_SMALL, GameTheme.GOLD)
 		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1882,7 +1893,7 @@ func _by_seat_after_me(a, b) -> bool:
 	return _seat_after_me(str(a)) < _seat_after_me(str(b))
 
 
-## 下家从右边开始，沿上弧排列。按同一个缩放系数为两侧面板和判定区留出空间。
+## 下家从右边开始，水平排列。按同一个缩放系数为两侧面板和判定区留出空间。
 func _layout_seat_badges() -> void:
 	if _table_area == null or _player_rows.is_empty():
 		return
@@ -1900,34 +1911,26 @@ func _layout_seat_badges() -> void:
 	var top := 49.0
 	var available := area.x - 32.0
 	var factor := minf(1.0, (available - 8 * maxi(count - 1, 0)) / (maxi(1, count) * small.x))
-	# 外侧两席优先使用相邻座位之间的空隙放判定牌，人多时统一放在下方。
-	var pitch := area.x / maxi(count, 1)
-	var side_space := pitch - small.x
-	var side_judges := count >= 3 and side_space >= MiniStrip.TILE_W * 2 + 18
-	var reserved := 0.0 if side_judges else MiniStrip.TILE_H + 5.0
-	var log_top := (area.y + TABLE_MARGIN * 2) * (1 + RIGHT_SHIFT) - 316 - 6 - _log_panel.get_combined_minimum_size().y
-	var upper_limit := minf(240, log_top) - 5
-	var min_rise := 6.0 if side_judges else 16.0
-	factor = clampf(minf(factor, (upper_limit - top - reserved - min_rise) / small.y), 0.45, 1.0)
+	var height := area.y + TABLE_MARGIN * 2
+	var own_target := 240.0 + height * OWN_SHIFT
+	var log_top := height * (1 + RIGHT_SHIFT) - 316 - 6 - _log_panel.get_combined_minimum_size().y
+	var reserved := MiniStrip.TILE_H + 10.0
+	factor = clampf(minf(factor, (minf(own_target, log_top) - top - reserved) / small.y), 0.45, 1.0)
 	var dims := small * factor
-	var own_top := minf(240.0, area.y - base.y * factor - 141)
+	var own_top := minf(own_target, area.y - base.y * factor - 164)
 	_own_panel.scale = Vector2.ONE * factor
 	_own_panel.position = Vector2(10, own_top)
+	_seat_notes.position = Vector2(20, own_top + base.y * factor + 14)
 	_layout_own_judge()
 	var span := minf(available - dims.x, area.x * (1.0 - 1.0 / maxi(count, 1)))
-	var rise := clampf(minf(own_top, upper_limit) - top - dims.y - reserved, 0, 48)
 	for i in count:
 		var pid := others[i]
 		var badge := _player_rows[pid] as SeatBadge
 		var t := 0.0 if count == 1 else 1.0 - 2.0 * i / (count - 1)
 		badge.scale = Vector2.ONE * factor * SeatBadge.OTHER_SCALE
-		badge.position = Vector2((area.x + span * t - dims.x) / 2, top + rise * t * t)
+		badge.position = Vector2((area.x + span * t - dims.x) / 2, top)
 		var judge := _seat_judge[pid] as MiniStrip
-		if side_judges and (i == 0 or i == count - 1):
-			var x := -judge.size.x - 6 if i == 0 else dims.x + 6
-			judge.position = badge.position + Vector2(x, dims.y - judge.size.y)
-		else:
-			judge.position = badge.position + Vector2((dims.x - judge.size.x) / 2, dims.y + 4)
+		judge.position = badge.position + Vector2((dims.x - judge.size.x) / 2, dims.y + 4)
 
 
 func _layout_own_judge() -> void:
@@ -1959,10 +1962,16 @@ func _row_line(text: String, color: Color) -> Label:
 	return lbl
 
 
-## 座位行/牌位共用的那一行小字：手牌数和判定区挨在一起，
-## 判定区单独占一行的话五个座位就把整张玩家栏顶出窗口了。
+func _hand_text(info: Dictionary) -> String:
+	var text := "手牌 %d" % int(info.get("hand_count", 0))
+	var special := not bool(info.get("no_skills", false)) and info.get("hero_name") in ["林俊熙", "张启杰"]
+	if special or int(info.get("bonus_limit", 0)) != 0:
+		text += " / 上限 %d" % int(info.get("hand_limit", 1))
+	return text
+
+
 func _summary_text(info: Dictionary) -> String:
-	var out := "手牌 %d / 上限 %d" % [int(info.get("hand_count", 0)), int(info.get("hand_limit", 1))]
+	var out := _hand_text(info)
 	var judge: Array = info.get("judge_area", []) as Array
 	if info.get("awakening_eligible",false):
 		out += " · 已满足觉醒条件"
@@ -2026,11 +2035,36 @@ func _hero_slot(hero_name: String) -> Control:
 ## 名字超过阈值就固定宽度换行，免得长技能名把信息栏撑宽。
 const SKILL_CHIP_WRAP_CHARS := 5
 const TOOLTIP_WRAP_CHARS := 18
+const SKILL_ORDER := ["主动技", "觉醒技", "限定技", "锁定技"]
+
+
+func _skill_kind(skill: Dictionary) -> String:
+	var desc := str(skill.get("description", ""))
+	if desc.contains("（觉醒技）"):
+		return "觉醒技"
+	if desc.contains("（限定技）") or desc.contains("限定技："):
+		return "限定技"
+	return "锁定技" if skill.get("is_passive", false) or desc.contains("（锁定技）") else "主动技"
+
+
+func _ordered_skills(hero: String) -> Array:
+	var groups := {}
+	for skill in HeroData.skills(hero):
+		var kind := _skill_kind(skill)
+		if not groups.has(kind):
+			groups[kind] = []
+		groups[kind].append(skill)
+	var result := []
+	for kind in SKILL_ORDER:
+		result.append_array(groups.get(kind, []))
+	return result
+
+
 func _skill_chip(sd: Dictionary) -> PanelContainer:
 	var skill_name := String(sd.get("name", ""))
-	var passive := bool(sd.get("is_passive", false))
-	var mark := "锁" if passive else "主"
-	var bg := GameTheme.ACCENT if passive else GameTheme.ACCENT2
+	var kind := _skill_kind(sd)
+	var mark := kind.left(1)
+	var bg := GameTheme.ACCENT if kind == "锁定技" else GameTheme.ACCENT2
 	## 同名兄弟会被 Godot 自动改名成 @PanelContainer@N，前缀匹配就漏数了。
 	## 拿技能名当后缀，一个武将两颗角标也各不重复。
 	var chip := _chip("%s·%s" % [skill_name, mark], bg, "SkillChip_" + skill_name)
@@ -2041,8 +2075,8 @@ func _skill_chip(sd: Dictionary) -> PanelContainer:
 		if lbl != null:
 			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	(chip.get_child(0) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	chip.tooltip_text = _wrap_tooltip("【%s】%s技：%s" % [
-			skill_name, mark, String(sd.get("description", ""))], TOOLTIP_WRAP_CHARS)
+	chip.tooltip_text = _wrap_tooltip("【%s】%s：%s" % [
+			skill_name, kind, String(sd.get("description", ""))], TOOLTIP_WRAP_CHARS)
 	return chip
 
 
@@ -2147,7 +2181,8 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	var title_row := HBoxContainer.new()
 	title_row.name = "TitleRow"
 	title_row.add_theme_constant_override("separation", 5)
-	col.add_child(title_row)
+	content.add_child(title_row)
+	content.move_child(title_row, 0)
 	## 牌位兼作本人座位，队色块和身份牌都得在这儿摆齐，不然 2V2 认不出敌我。
 	var team := int(info.get("team", -1))
 	if bool(state.get("team_mode", false)) and team >= 0:
@@ -2164,8 +2199,7 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	title.name = "OwnHeroTitle" if mine else "HeroTitle"
 	title.clip_text = true
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.size_flags_stretch_ratio = 1.5
+	title.custom_minimum_size.x = minf(110, title.get_theme_font("font").get_string_size(hero, HORIZONTAL_ALIGNMENT_LEFT, -1, GameTheme.FONT_SIZE_HERO).x + 2)
 	title.tooltip_text = hero
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(title)
@@ -2200,7 +2234,7 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	hp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var skin_row := HBoxContainer.new()
-	skin_row.add_theme_constant_override("separation", 6)
+	skin_row.add_theme_constant_override("separation", 3)
 	col.add_child(skin_row)
 
 	var detail := HeroData.skin_name(hero, HeroData.current_skin_index(hero)) if mine else _seat_relation(pid)
@@ -2208,13 +2242,13 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	skin_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	skin_row.add_child(skin_lbl)
 	if mine:
-		var btn := GameTheme.make_table_button("皮肤", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 6)
+		var btn := GameTheme.make_table_button("皮肤", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 3)
 		btn.custom_minimum_size.y = 26
 		btn.tooltip_text = "切换立绘皮肤"
 		btn.pressed.connect(_on_cycle_skin)
 		skin_row.add_child(btn)
 
-	var info_btn := GameTheme.make_table_button("?", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 10)
+	var info_btn := GameTheme.make_table_button("技能说明", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 3)
 	info_btn.name = "InfoBtn"
 	info_btn.custom_minimum_size.y = 26
 	info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2233,7 +2267,7 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	skills.add_theme_constant_override("separation", 3)
 	skills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(skills)
-	for skill in HeroData.skills(hero):
+	for skill in _ordered_skills(hero):
 		skills.add_child(_skill_chip(skill))
 	for bar in [scroll.get_v_scroll_bar(), scroll.get_h_scroll_bar()]:
 		bar.focus_mode = Control.FOCUS_NONE
@@ -2244,6 +2278,7 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 
 	var bar := EquipSlots.new()
 	bar.name = "EquipBar"
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	bar.in_flight = _fx_dir.in_flight
 	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)), info.get("disabled_slots", []))
 	content.add_child(bar)
@@ -2300,16 +2335,12 @@ func _update_hand(state: Dictionary) -> void:
 				still = true
 		if not still:
 			_clear_card_info()
-	var my: GameEngine.PlayerState = engine.players.get(player_id)
-	var limit := 4
-	if my != null:
-		limit = my.hand_limit()
-
-	var info: Label = _hand_area_info()
-	if info != null:
-		## 观战席不落座位，本就没有手牌；写清楚「只看不出」，别让人以为渲染坏了。
-		info.text = "观战席 · 只看不出牌" if spectating \
-				else "手牌 %d / 上限 %d" % [cards.size(), limit]
+	_hand_info_label.text = "观战席 · 只看不出牌" if spectating else "手牌 %d" % cards.size()
+	if not spectating:
+		for info in state.get("players", []):
+			if str(info.player_id) == player_id:
+				_hand_info_label.text = _hand_text(info)
+				break
 
 	var playable_ids := _playable_card_ids(state)
 	# 弃牌阶段所有手牌都可以选（都要作为弃牌候选），不能整排置灰
@@ -3674,6 +3705,9 @@ func _colorize_log(line: String) -> String:
 
 func _update_response_panel(state: Dictionary) -> void:
 	GameTheme.clear_children_sync(_response_box)
+	if is_instance_valid(_prompt_label):
+		_prompt_label.free()
+	_prompt_label = null
 	## 每次重建都重新认一遍「超时该点谁」，别拿上一轮的闭包替玩家按按钮。
 	_prompt_auto = Callable()
 	_prompt_note = "放弃"
@@ -4324,7 +4358,7 @@ func _sync_prompt_countdown(state: Dictionary) -> void:
 	var lbl := GameTheme.label(_prompt_text(int(ceilf(_prompt_left))),
 			GameTheme.FONT_SIZE_SMALL,
 			GameTheme.DANGER if _prompt_left <= 5.0 else GameTheme.GOLD)
-	_response_box.add_child(lbl)
+	_seat_notes.add_child(lbl)
 	_prompt_label = lbl
 
 
@@ -4414,7 +4448,7 @@ func _update_skill_line() -> void:
 	_skill_line_key = hero
 
 	var out := ""
-	for s in HeroData.skills(hero):
+	for s in _ordered_skills(hero):
 		var sd: Dictionary = s
 		if out != "":
 			out += "　"
