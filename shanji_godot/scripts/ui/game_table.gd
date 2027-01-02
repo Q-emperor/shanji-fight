@@ -4570,11 +4570,14 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 		if bool(od.get("hidden", false)):
 			btn.tooltip_text = text
 			btn.text = ""
-			btn.icon = CardPile.BACK_TEXTURE
-			btn.expand_icon = true
-			btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			btn.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-			btn.custom_minimum_size = Vector2(78, 104)
+			btn.flat = true
+			btn.custom_minimum_size = CardPile.FACE_SIZE + Vector2.ONE * PICK_PADDING * 2
+			var back := CardPile.new()
+			back.single_back = true
+			back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			back.size = CardPile.FACE_SIZE
+			back.position = Vector2.ONE * PICK_PADDING
+			btn.add_child(back)
 		btn.pressed.connect(_do_respond_pick.bind(int(od.get("card_id", -1))))
 		grid.add_child(btn)
 	var cancel := GameTheme.make_table_button("放弃", GameTheme.DANGER, GameTheme.FONT_SIZE_SMALL)

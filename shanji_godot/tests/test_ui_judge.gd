@@ -257,6 +257,15 @@ func _check_pick_card(table: Control) -> void:
 	if grid.get_child(8).position.y <= grid.get_child(0).position.y:
 		_fails.append("多张牌应换行展示")
 
+	eng._open_pick_card(HUMAN, target.player_id, "steal")
+	table.call("_refresh")
+	await process_frame
+	var scroll := table.get("_response_box").get_child(1) as ScrollContainer
+	var hidden := scroll.get_child(0).get_child(0) as Button
+	var tile := hidden.get_child(0) as Control
+	if not tile.get("single_back") or not hidden.get_global_rect().encloses(tile.get_global_rect()):
+		_fails.append("融侨楼废墟应完整显示对战牌背")
+
 
 func _check_pick_bounds(grid: Control) -> void:
 	var viewport_rect := (grid.get_parent() as Control).get_global_rect()
