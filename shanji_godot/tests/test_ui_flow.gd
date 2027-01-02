@@ -2883,8 +2883,11 @@ func _check_full_game(table: Control) -> void:
 	if veil == null:
 		_fails.append("结算面板背后没有那层居中遮罩")
 		return
-	if veil.get_parent() != table:
-		_fails.append("居中遮罩没挂在桌面上，还是挂在中间那一列里")
+	var dialogs := table.get("_dialogs") as Control
+	if veil.get_parent() != dialogs or dialogs.get_parent() != table or not dialogs.get_global_rect().is_equal_approx(table.get_global_rect()):
+		_fails.append("结算遮罩应位于覆盖整张桌面的弹窗层")
+	if dialogs.z_index <= table.get("_fx").z_index + 2 or table.get("_menu_overlay").get_parent() != dialogs:
+		_fails.append("菜单、结算等弹窗应位于飞牌和手牌悬停动画上方")
 	var dim := veil.get_node_or_null("VictoryDim") as ColorRect
 	if dim == null:
 		_fails.append("结算遮罩下没有 VictoryDim 底幕")
