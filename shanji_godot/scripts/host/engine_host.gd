@@ -163,7 +163,6 @@ func _new_room(name: String) -> Dictionary:
 		"next_bot_ms": 0,
 		"since_ms": Time.get_ticks_msec(),
 		"retry_ms": 0,
-		"last_timeout_pid": "",
 		"sig": "",
 		"roster": {},
 	}
@@ -309,7 +308,7 @@ func _dispatch(req: Dictionary) -> Dictionary:
 				var now := Time.get_ticks_msec()
 				for viewer in _str_array(req.get("viewers", [])):
 					states[viewer] = _wire_state(r["eng"], String(viewer))
-					if r.contest_running and viewer in r.eng.pending_action.waiting:
+					if r.eng._pending_type() == "await_competition" and viewer in r.eng.pending_action.waiting:
 						states[viewer]["contest_left_ms"] = _contest_left_ms(r, viewer, now)
 				out["states"] = states
 		"quit":
@@ -423,6 +422,7 @@ func _reset_room(r: Dictionary) -> void:
 	r["bot"] = null
 	r["ai_seats"] = []
 	r["paused"] = false
+	r.contest_running = false
 	r["sig"] = ""
 	for pid in roster.keys():
 		r["eng"].add_player(String(pid), String(roster[pid]))
@@ -466,7 +466,8 @@ func _pump(delta: float) -> void:
 		if r["bot"] != null and now >= int(r["next_bot_ms"]):
 			_drive_bot(r)
 			r["next_bot_ms"] = now + int(r["cadence_ms"])
-			_touch(r)
+			if r.contest_running or eng._pending_type() == "await_competition":
+				_touch(r)
 		## 时限可以按座位另给（掉线的真人催得紧），所以先问出这一步在等谁
 		var timed_out: Array[String] = []
 		if eng._pending_type() == "await_competition":
