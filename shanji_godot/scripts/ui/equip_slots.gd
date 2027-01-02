@@ -1,16 +1,10 @@
 extends Control
 class_name EquipSlots
 
-## 装备四槽（武器 / 防具 / +1马 / -1马）：固定四格，有牌画缩略牌面，没牌留槽名。
-## 顺序写死成 GameEngine.EQUIP_SLOTS 的顺序，位置本身就说明是哪一格，
-## 所以装了牌的格子上不再重复标槽名，只留花色和点数——一眼认得出是哪张牌。
-##
-## 整条装备栏一次 _draw() 画完：座位行每次刷新都要重建，
-## 五个座位 × 四格 × 每格几个控件会把主线程吃掉。
-
-const TILE_W := 47.0
-const TILE_H := 27.0
-const GAP := 2.0
+## 装备格使用与手牌相同的 CardView，空槽与废槽单独绘制。
+const TILE_W := 33.0
+const TILE_H := TILE_W * GameTheme.CARD_H / GameTheme.CARD_W
+const GAP := 12.0
 const RADIUS := 3.0
 
 const SLOT_KEYS: Array[String] = ["weapon", "armor", "horse_plus", "horse_minus"]
@@ -34,9 +28,7 @@ func _init() -> void:
 	_build_slot_tips()
 
 
-## 每格盖一个透明控件专门吃悬停：牌面还是一次 _draw() 画完，
-## 但鼠标停在武器上就只看武器的说明，不会四张牌糊在同一条提示里。
-## PASS 而不是 STOP：点击要透过去落到座位上，选目标不能因为摸到装备栏就失灵。
+## 用槽位承接悬停，点击继续传给角色面板。
 func _build_slot_tips() -> void:
 	_slot_tips.clear()
 	for i in SLOT_KEYS.size():
@@ -56,7 +48,16 @@ func setup(equip: Dictionary, attack_range: int, disabled: Array = []) -> void:
 	tooltip_text = _summary()
 	for i in SLOT_KEYS.size():
 		var card: Dictionary = _equip.get(SLOT_KEYS[i], {})
-		(_slot_tips[i] as Control).tooltip_text = _slot_tip(String(SLOT_KEYS[i]), card)
+		var tip := _slot_tips[i]
+		tip.tooltip_text = _slot_tip(String(SLOT_KEYS[i]), card)
+		GameTheme.clear_children_sync(tip)
+		if not card.is_empty() and not _disabled.has(SLOT_KEYS[i]):
+			var face := CardView.new()
+			face.setup(card)
+			face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			face.pivot_offset = Vector2.ZERO
+			face.scale = Vector2.ONE * (TILE_W / GameTheme.CARD_W)
+			tip.add_child(face)
 	queue_redraw()
 
 
@@ -102,10 +103,11 @@ func _draw() -> void:
 		if _disabled.has(SLOT_KEYS[i]):
 			_draw_disabled(rect)
 			continue
-		if card.is_empty() or in_flight.has(int(card.get("card_id", -1))):
+		var hidden := card.is_empty() or in_flight.has(int(card.get("card_id", -1)))
+		if _slot_tips[i].get_child_count():
+			_slot_tips[i].get_child(0).visible = not hidden
+		if hidden:
 			_draw_empty(rect, String(SLOT_TAG[SLOT_KEYS[i]]))
-		else:
-			_draw_card(rect, card)
 
 
 ## 被【卷死各位】废掉的栏：灰底、红「废」，一眼看出这格不能再装。
@@ -119,36 +121,6 @@ func _draw_empty(rect: Rect2, tag: String) -> void:
 	GameTheme.fill_round_rect(self, rect, RADIUS, Color(0.075, 0.09, 0.145, 0.92), 4)
 	GameTheme.stroke_round_rect(self, rect.grow(-0.5), RADIUS, Color(0.30, 0.32, 0.42), 1.0, 4)
 	_centered(tag, rect, 11 if tag.length() <= 2 else 10, Color(0.52, 0.54, 0.66))
-
-
-func _draw_card(rect: Rect2, card: Dictionary) -> void:
-	var th: Dictionary = GameTheme.TYPE_THEME["装备"]
-	var face: Color = (th["top"] as Color).lerp(th["bottom"] as Color, 0.55)
-	GameTheme.fill_round_rect(self, rect, RADIUS, face, 4)
-
-	var suit := int(card.get("suit", 0))
-	var is_red := suit == CardData.Suit.HEARTS or suit == CardData.Suit.DIAMONDS
-	var ink := GameTheme.SUIT_RED if is_red else GameTheme.SUIT_BLACK
-	var f := GameTheme.ui_font()
-
-	## 牌名最长五个字（青龙偃月刀），字号跟着字数收，宁可小一点也不出格。
-	var name := String(card.get("name", "?"))
-	var size := clampi(int((TILE_W - 12.0) / float(maxi(1, name.length()))), 8, 12)
-	_centered(name, Rect2(rect.position, Vector2(rect.size.x, rect.size.y - 10.0)),
-			size, th["accent"])
-
-	var symbol := String(GameTheme.SUIT_SYMBOL.get(suit, "?"))
-	draw_string(f, rect.position + Vector2(4.0, rect.size.y - 3.0), symbol,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ink)
-	draw_string(f, rect.position + Vector2(rect.size.x - 15.0, rect.size.y - 3.0),
-			_rank(int(card.get("number", 1))), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ink)
-
-	GameTheme.stroke_round_rect(self, rect.grow(-0.5), RADIUS, th["border"], 1.2, 4)
-	if int(card.get("attack_range", 0)) > 0:
-		## 武器右上角一个金数字＝这把刀够得着几格。
-		draw_string(f, rect.position + Vector2(rect.size.x - 12.0, 11.0),
-				str(int(card["attack_range"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 9,
-				GameTheme.GOLD)
 
 
 func _centered(text: String, rect: Rect2, size: int, color: Color) -> void:

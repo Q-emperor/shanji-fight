@@ -60,7 +60,7 @@ func _init() -> void:
 	_check_seat_strips()
 	_check_fanjian_ui()
 	_check_skill_button_row()
-	_check_seat_arc()
+	_check_seat_row()
 	_check_badge_fit()
 	_check_turn_focus()
 	await _check_play_and_end_turn(table)
@@ -341,9 +341,9 @@ func _check_panel_blocks(table: Control) -> void:
 			var node := seat.find_child(name, true, false) as Control
 			if node == null or not seat.get_global_rect().grow(1).encloses(node.get_global_rect()):
 				_fails.append("%s 面板内容越界 %s" % [pid, name])
-	var offset := table.size.y * 0.08
+	var offset := table.size.y * 0.16
 	_eq("日志下移", absf(table.get("_log_handle").position.y - (table.size.y - 316 + offset)) < 1, true)
-	_eq("操作按钮下移", absf(table.get("_turn_actions").position.y - (table.size.y - 258 + offset)) < 1, true)
+	_eq("操作按钮下移", absf(table.get("_turn_actions").position.y - (table.size.y - 316 + offset + table.get("_log_handle").size.y + 6)) < 1, true)
 
 
 ## 最坏情况：把五个座位全按住双技能武将（周瑜/陆逊），
@@ -1790,8 +1790,8 @@ func _has_card(player: GameEngine.PlayerState, cid: int) -> bool:
 ## 桌面一圈座位牌：真人守下沿正中，其余顺时针绕上半圈，八个人也得匀开不叠。
 ## 老写法把上半圈按「角度」等分，可桌布是扁的——同样的 dθ 在顶上横着挪得远、
 ## 在两头只竖着挪一点点，于是人一多就变成两头挤一坨、顶上空一片，牌子直接互相压住。
-## 现在量的是弧长，所以邻座间距处处相等、左右严格对称。
-func _check_seat_arc() -> void:
+## 上方座位水平对齐，判定区在各自面板下方。
+func _check_seat_row() -> void:
 	var table := _make_table("测试谦", "刘备", 7)
 	if table == null:
 		return
@@ -1825,6 +1825,10 @@ func _check_seat_arc() -> void:
 			continue
 		var r := Rect2(badge.position, badge.size * badge.scale)
 		rects.append(r)
+		if pid != HUMAN:
+			_eq("座位顶边对齐", is_equal_approx(r.position.y, 49.0), true)
+			var judge := table.get("_seat_judge")[pid] as Control
+			_eq("判定区在下方", judge.position.y > r.end.y, true)
 		centers[str(pid)] = r.get_center()
 		if r.position.x < 0.0 or r.position.y < 0.0 \
 				or r.end.x > area.size.x + 0.5 or r.end.y > area.size.y + 0.5:

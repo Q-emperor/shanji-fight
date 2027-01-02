@@ -1964,7 +1964,7 @@ func _row_line(text: String, color: Color) -> Label:
 
 func _hand_text(info: Dictionary) -> String:
 	var text := "手牌 %d" % int(info.get("hand_count", 0))
-	var special := not bool(info.get("no_skills", false)) and info.get("hero_name") in ["林俊熙", "张启杰"]
+	var special: bool = not bool(info.get("no_skills", false)) and info.get("hero_name") in ["林俊熙", "张启杰"]
 	if special or int(info.get("bonus_limit", 0)) != 0:
 		text += " / 上限 %d" % int(info.get("hand_limit", 1))
 	return text
