@@ -4687,7 +4687,7 @@ var _prompt_note := "放弃"
 
 
 func _tick_prompt(delta: float) -> void:
-	if _prompt_left <= 0.0:
+	if _prompt_left <= 0.0 and (_contest_deadline_ms == 0 or online_mode):
 		return
 	if _is_paused():
 		if _prompt_key.begins_with("await_competition|"):
@@ -4727,7 +4727,7 @@ func _prompt_text(sec: int) -> String:
 func _sync_prompt_countdown(state: Dictionary) -> void:
 	_prompt_label = null
 	var key := _prompt_key_of(state)
-	if key.begins_with("await_competition|") and _prompt_waits_me(state):
+	if state.get("pending_action", {}).get("type") == "await_competition" and _prompt_waits_me(state):
 		var now := Time.get_ticks_msec()
 		if online_mode and _contest_sync_ms != -2:
 			_prompt_left = maxi(0, _contest_sync_ms) / 1000.0
@@ -4740,7 +4740,9 @@ func _sync_prompt_countdown(state: Dictionary) -> void:
 			_prompt_left = maxi(0, _contest_deadline_ms - now) / 1000.0
 		_prompt_key = key
 		if _is_paused():
-			_contest_deadline_ms = 0
+			# 恰好到期时暂停，恢复后仍应执行代选，不能变成不限时。
+			if _prompt_left > 0:
+				_contest_deadline_ms = 0
 			return
 		if _contest_deadline_ms == 0 and _prompt_left > 0:
 			_contest_deadline_ms = now + roundi(_prompt_left * 1000)

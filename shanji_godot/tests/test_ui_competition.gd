@@ -4,6 +4,9 @@ extends "res://tests/test_ui_judge.gd"
 func _init() -> void:
 	await process_frame
 	var table := _make_table("竞赛测试","刘备",3)
+	var cfg := root.get_node("/root/Settings")
+	var previous: int = cfg.get("prompt_seconds")
+	cfg.set("prompt_seconds", 5)
 	var eng := _engine(table)
 	_set_my_play_turn(table,eng)
 	eng.team_mode = true
@@ -31,8 +34,25 @@ func _init() -> void:
 		_fails.append("缺少暗选按钮")
 	if not table.get("_prompt_auto").is_valid():
 		_fails.append("超时未绑定")
+	# 模拟已消耗三秒，刷新和暂停都不得重新获得完整五秒。
+	table.set("_contest_deadline_ms", Time.get_ticks_msec() + 2000)
+	table.call("_on_pause_pressed")
+	var frozen: float = table.get("_prompt_left")
+	table.call("_tick_prompt", 8.0)
 	table.call("_choose_competition","闪")
+	if frozen <= 0 or frozen > 2.0 or table.get("_prompt_left") != frozen or HUMAN not in eng.pending_action.waiting:
+		_fails.append("暂停中应冻结竞赛剩余时间并拒绝暗选")
+	table.call("_on_pause_pressed")
+	table.call("_refresh")
+	if table.get("_prompt_left") <= 0 or table.get("_prompt_left") > frozen:
+		_fails.append("恢复时应保留竞赛剩余时间")
+	table.set("_contest_deadline_ms", Time.get_ticks_msec() - 1)
+	table.call("_refresh")
+	table.call("_tick_prompt", 0.01)
 	if eng._pending_type()=="await_competition" and table.call("_pending_waits_for_me",eng.pending_action):
+		_fails.append("到期刷新后仍需自动锁定")
+	if eng.use_skill(HUMAN, "竞赛选择", {"choice":"闪"}).success:
 		_fails.append("已选择的一方不能改选")
+	cfg.set("prompt_seconds", previous)
 	print("ui_competition: ",_fails.size()," failures ",_fails)
 	quit(int(not _fails.is_empty()))
