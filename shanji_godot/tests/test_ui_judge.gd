@@ -192,6 +192,7 @@ func _check_pick_card(table: Control) -> void:
 		_fails.append("刷新重复创建了小测面板")
 	var back := row.get_child(0) as Button
 	var equip = row.get_child(1).get_child(0)
+	print("rects ", table.get_global_rect(),row.get_parent().get_global_rect(),row.get_global_rect(),back.get_global_rect(),back.get_child(0).get_global_rect(),equip.get_global_rect())
 	if back == null or not back.get_child(0).single_back or equip.card.name != "寒冰剑":
 		_fails.append("小测应显示手牌背面和装备正面")
 		return
