@@ -196,28 +196,13 @@ func _turn_label_text(table: Control) -> String:
 ## 色块钉在名字前面，最容易出的状况是把标题挤到换行、连带把座位行撑高。
 ## 玩家栏是定高的，所以这里量一次真实布局，别等肉眼去发现。
 ## 名册默认收起（界面整洁化之后），量行宽前先展开，否则行宽只有 1px。
-func _open_roster(table: Control) -> void:
-	var scroll := table.get("_roster_scroll") as Control
-	if scroll != null and not scroll.visible:
-		table.call("_toggle_roster")
-	for _i in 3:
-		await process_frame
-
-
 func _check_layout(table: Control) -> void:
-	await _open_roster(table)
 	for _i in 4:
 		await process_frame
 	var rows: Dictionary = table.get("_player_rows")
-	var list := rows["list"] as VBoxContainer
-	if list == null:
-		_fails.append("没有座位列表，量不了布局")
-		return
-	var panel := (list.get_parent().get_parent() as Node).get_parent() as Control
-	if panel != null and panel.size.x > 0:
-		var need := list.get_combined_minimum_size()
-		if need.x > panel.size.x + 1:
-			_fails.append("座位列表宽 %.1f 超出玩家栏宽 %.1f" % [need.x, panel.size.x])
+	for seat in rows.values():
+		if seat.content.get_combined_minimum_size().x > seat.content.size.x + 1:
+			_fails.append("2V2 座位内容超过面板宽度")
 
 	## 色块齐不齐：4 个队色块 + 4 张身份牌，一个都不能少。
 	var team_chips := 0

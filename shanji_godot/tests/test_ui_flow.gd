@@ -135,10 +135,8 @@ func _check_opening(table: Control) -> void:
 		_fails.append("座位数应为 5，实际 %d" % eng.seat_order.size())
 	if bots_missing(table):
 		_fails.append("bots 未加载：game_table 无法驱动机器人")
-	var rows: VBoxContainer = table.get("_player_rows")["list"]
-	## 本人不占座位行（牌位就是那一格），列表里只有四个 bot。
-	if rows.get_child_count() != 4:
-		_fails.append("座位行应为 4（不含本人），实际 %d" % rows.get_child_count())
+	_eq("桌面包含本人及四名对手", table.get("_player_rows").size(), 5)
+	_eq("移除名册入口", table.has_method("_toggle_roster"), false)
 	if _card_nodes(table).size() != _hand_count(table):
 		_fails.append("手牌节点数 %d != 手牌数 %d" % [_card_nodes(table).size(), _hand_count(table)])
 	var view := table.get("_log_view") as RichTextLabel
@@ -195,29 +193,9 @@ func _table_key_stream(sfx: Node, table: Node, keycode: int) -> Variant:
 
 ## 身份牌明牌 + 色块上钉在名字前面，量一次真实布局：
 ## 名字不许被挤到换行，每个座位都要有一张身份牌。
-## 名册默认收起（界面整洁化之后），量行宽前先展开，量完还原，否则行宽只有 1px。
-func _open_roster(table: Control) -> bool:
-	var scroll := table.get("_roster_scroll") as Control
-	var was_open := scroll != null and scroll.visible
-	if scroll != null and not was_open:
-		table.call("_toggle_roster")
-	for _i in 3:
-		await process_frame
-	return was_open
-
-
-func _close_roster(table: Control, was_open: bool) -> void:
-	var scroll := table.get("_roster_scroll") as Control
-	if scroll != null and not was_open and scroll.visible:
-		table.call("_toggle_roster")
-	for _i in 2:
-		await process_frame
-
-
 func _check_row_layout(table: Control) -> void:
 	for _i in 4:
 		await process_frame
-	var roster_was := await _open_roster(table)
 	var eng := _engine(table)
 	var rows: Dictionary = table.get("_player_rows")
 	for pid in eng.seat_order:
@@ -243,7 +221,6 @@ func _check_row_layout(table: Control) -> void:
 			_fails.append("%s 标题行里没有名字标签" % key)
 		elif lbl.get_line_count() > 1:
 			_fails.append("%s 的名字被色块挤到换行（%.1f px）：%s" % [key, lbl.size.x, lbl.text])
-	await _close_roster(table, roster_was)
 
 
 func _name_label(row: Node) -> Label:
@@ -259,7 +236,6 @@ func _name_label(row: Node) -> Label:
 ## 装备栏 / 体力珠 / 技能角标：三块在每个座位行里各就各位，
 ## 顺带确认整张玩家栏在 1280×720 下不需要滚动——要滚就等于最后一座看不见。
 func _check_panel_blocks(table: Control) -> void:
-	var roster_was := await _open_roster(table)
 	for _i in 3:
 		await process_frame
 	var eng := _engine(table)
@@ -312,7 +288,7 @@ func _check_panel_blocks(table: Control) -> void:
 				continue
 			## 按钮要吞点击才按得住；立绘在选牌时兼作「点自己」，
 			## 见 _on_cycle_skin 的分流，所以这两类放行。
-			if n is BaseButton:
+			if n is BaseButton or n is ScrollBar:
 				continue
 			var scr := n.get_script() as Script
 			if scr != null and String(scr.resource_path).ends_with("hero_portrait.gd"):
@@ -349,19 +325,25 @@ func _check_panel_blocks(table: Control) -> void:
 	if info != null:
 		_fails.append("技能说明行应已移除，手牌区仍挂着 SkillInfo")
 
-	## 玩家栏不许出现滚动：最后一座的底边必须落在窗口里，
-	## 不然那一家的手牌数和装备栏都得靠滚轮去找。
-	## 无头模式下 root window 只有 64px，量的是项目设置里的视口高度。
-	var win_h := float(ProjectSettings.get_setting("display/window/size/viewport_height", 720))
-	var list := rows["list"] as VBoxContainer
-	if list == null or list.get_child_count() == 0:
-		_fails.append("座位列表是空的，量不了布局")
-		return
-	## 名册是可折叠、可滚动的侧栏：不再要求整列塞进一屏，
-	## 但必须挂在 ScrollContainer 里，否则名单长了会被窗口硬切掉。
-	if not (list.get_parent() is ScrollContainer):
-		_fails.append("座位列表不在滚动容器里，长名单会顶出屏幕")
-	await _close_roster(table, roster_was)
+	var own := rows[HUMAN] as Control
+	for pid in rows:
+		var seat := rows[pid] as Control
+		var ratio := 1.0 if pid == HUMAN else 0.8
+		if not seat.get_global_rect().size.is_equal_approx(own.get_global_rect().size * ratio):
+			_fails.append("面板比例不符 " + str(pid))
+		var portrait := seat.find_child("Portrait", true, false) as Control
+		if portrait == null or (portrait.has_method("enable_click") and not portrait.get("show_full")):
+			_fails.append("立绘需完整显示")
+		var scroll := seat.find_child("SkillScroll", true, false) as ScrollContainer
+		if scroll == null or not (scroll.get_child(0) is VBoxContainer) or scroll.size.y < 18:
+			_fails.append("技能应在固定单列中滚动")
+		for name in ["Portrait", "EquipBar", "SkillScroll", "TitleRow", "SummaryRow"]:
+			var node := seat.find_child(name, true, false) as Control
+			if node == null or not seat.get_global_rect().grow(1).encloses(node.get_global_rect()):
+				_fails.append("%s 面板内容越界 %s" % [pid, name])
+	var offset := table.size.y * 0.08
+	_eq("日志下移", absf(table.get("_log_handle").position.y - (table.size.y - 316 + offset)) < 1, true)
+	_eq("操作按钮下移", absf(table.get("_turn_actions").position.y - (table.size.y - 258 + offset)) < 1, true)
 
 
 ## 最坏情况：把五个座位全按住双技能武将（周瑜/陆逊），
@@ -395,9 +377,7 @@ func _check_two_skill_layout(table: Control) -> void:
 			_fails.append("%s（%s）技能角标 %d 个，应有 %d 个" % [
 					key, eng.get_player(key).hero_name, got, want])
 
-	var list := rows["list"] as VBoxContainer
-	if list == null or list.get_child_count() == 0:
-		_fails.append("满配技能时座位列表是空的")
+		_eq("双技能不改变面板高度", host.size.y, 214.0)
 
 	for pid in eng.seat_order:
 		eng.get_player(str(pid)).hero_name = String(backup[str(pid)])
@@ -437,9 +417,9 @@ func _check_piles(table: Control, strict := false) -> void:
 	_eq("出牌区宽高放大四成", zone.size, Vector2(109, 146))
 	_eq("出牌区居中", zone.get_global_rect().get_center().distance_to(board.get_center()) <= 0.71, true)
 	_eq("出牌区不接管点击", zone.mouse_filter, Control.MOUSE_FILTER_IGNORE)
-	_eq("本人装备只留左侧", table.get("_seat_equip").has(HUMAN), false)
+	_eq("本人装备只留左侧", table.find_child("Equip_" + HUMAN, true, false), null)
 	var judge := table.get("_seat_judge")[HUMAN] as Control
-	var plaque := (table.get("_own_hero_box") as Control).get_global_rect()
+	var plaque := (table.get("_own_panel") as Control).get_global_rect()
 	_eq("本人判定右移16像素", judge.global_position.x, plaque.end.x + 16)
 	_eq("本人判定与牌位垂直居中", absf(judge.get_global_rect().get_center().y - plaque.get_center().y) <= 0.5, true)
 	var want_deck := int(state.get("deck_count", -1))
@@ -616,12 +596,6 @@ func _check_target_marks() -> void:
 		if not eng.foes_of(HUMAN).has(str(pid)):
 			_fails.append("%s 不是对手，却被框成了目标" % str(pid))
 
-	## 无头模式里容器还没排版，行尺寸是 0；手动撑开后才能量出框。
-	var rows := solo.get("_player_rows") as Dictionary
-	for pid in marked:
-		var row := rows.get(str(pid)) as Control
-		if row != null:
-			row.size = Vector2(280, 96)
 	solo.call("_sync_mark_rects")
 	var fx := solo.get("_fx") as Control
 	if fx == null:
@@ -1646,33 +1620,17 @@ func _check_seat_strips() -> void:
 		return
 	area.size = Vector2(940, 460)
 	solo.call("_layout_seat_badges")
-	var badges := solo.get("_seat_badges") as Dictionary
-	var equip := solo.get("_seat_equip") as Dictionary
+	var badges := solo.get("_player_rows") as Dictionary
 	var judge := solo.get("_seat_judge") as Dictionary
-	if badges == null or equip == null or judge == null \
-			or not badges.has(far) or not equip.has(far) or not judge.has(far):
-		_fails.append("对家那一家没摆出装备条或判定条")
-		solo.queue_free()
-		return
-	var center := area.size / 2.0
-	var bc: Vector2 = (badges[far] as Control).position \
-			+ (badges[far] as Control).size / 2.0
-	var ec: Vector2 = (equip[far] as Control).position + (equip[far] as Control).size / 2.0
-	var jc: Vector2 = (judge[far] as Control).position + (judge[far] as Control).size / 2.0
-	var bd := center.distance_to(bc)
-	if not (center.distance_to(ec) > bd):
-		_fails.append("装备条没摆在座位外侧：座位 %.1f，装备 %.1f"
-				% [bd, center.distance_to(ec)])
-	if not (center.distance_to(jc) < bd):
-		_fails.append("判定条没摆在座位内侧：座位 %.1f，判定 %.1f"
-				% [bd, center.distance_to(jc)])
-	## 两条带都得留在桌布里，贴边被切一半跟没画一样。
-	for pair in [[equip[far] as Control, "装备"], [judge[far] as Control, "判定"]]:
-		var s: Control = pair[0]
-		var r := Rect2(s.position, s.size)
-		if r.position.x < 0.0 or r.position.y < 0.0 \
-				or r.end.x > area.size.x + 0.5 or r.end.y > area.size.y + 0.5:
-			_fails.append("%s条压出了桌布：%s" % [String(pair[1]), r])
+	var badge := badges[far] as Control
+	var bar := badge.find_child("EquipBar", true, false) as Control
+	if bar == null or not bar.tooltip_text.contains("贯石斧") or not bar.tooltip_text.contains("八卦阵"):
+		_fails.append("对家装备应放入面板四槽")
+	if solo.find_child("Equip_" + far, true, false) != null:
+		_fails.append("装备重复显示在面板外侧")
+	var strip := judge[far] as Control
+	if strip.get_global_rect().intersects(badge.get_global_rect()) or not area.get_global_rect().encloses(strip.get_global_rect()):
+		_fails.append("判定区应紧贴面板外侧且不出界")
 	solo.queue_free()
 
 
@@ -1839,7 +1797,7 @@ func _check_seat_arc() -> void:
 		return
 	table.call("_refresh")
 	var area := table.get("_table_area") as Control
-	var badges := table.get("_seat_badges") as Dictionary
+	var badges := table.get("_player_rows") as Dictionary
 	if area == null or badges == null or badges.size() != 8:
 		_fails.append("八人局凑不齐 8 张座位牌：%d 张"
 				% (0 if badges == null else badges.size()))
@@ -1865,7 +1823,7 @@ func _check_seat_arc() -> void:
 		if badge == null:
 			_fails.append("%s 没有座位牌" % str(pid))
 			continue
-		var r := Rect2(badge.position, badge.size)
+		var r := Rect2(badge.position, badge.size * badge.scale)
 		rects.append(r)
 		centers[str(pid)] = r.get_center()
 		if r.position.x < 0.0 or r.position.y < 0.0 \
@@ -1879,12 +1837,8 @@ func _check_seat_arc() -> void:
 
 	var mid := area.size.x / 2.0
 	var mine: Vector2 = centers[HUMAN]
-	## 自己的牌位不再压在桌面下沿（手牌条浮上来会盖住），改成骑在手牌条正上方。
-	var hand_panel := table.get("_hand_panel") as Control
-	var hand_h := hand_panel.size.y if hand_panel != null else 140.0
-	var want_y := area.size.y - maxf(hand_h, 140.0) - 41.0
-	if absf(mine.x - mid) > 2.0 or absf(mine.y - want_y) > 44.0:
-		_fails.append("自己的座位牌应钉在手牌条上方正中：%s（期望 y≈%.0f）" % [mine, want_y])
+	if mine.x >= mid:
+		_fails.append("本人面板应在左侧")
 
 	## 顺时针一家家往左：右手边的下家最靠右，一路 x 递减到左手边的上家。
 	## 我自己那张钉在手牌条上方正中，不在这条单调序列里，从第一家开始比。
@@ -1918,51 +1872,25 @@ func _check_seat_arc() -> void:
 	table.queue_free()
 
 
-## 八人局桌面给的牌宽只有 110 上下，体力那一行（珠子 + 数字）是横排，
-## 谁都不会自己出省略号：宽度一不够就被 clip_contents 从「4/5」中间切一刀，
-## 看着像渲染坏了。座位牌按牌宽分三档让位，这里量的是「给多窄都不溢出」，
-## 顺带钉住两件事：数字只在真塞不下时才藏，珠子任何时候都留在牌上。
-##
-## 不直接写 SeatBadge / HpOrbs 这两个 class_name：入口脚本一引用它们就会把
-## theme.gd 拖进编译期，而 theme.gd 认得 Sfx 这个 autoload，无头模式下必炸。
 func _check_badge_fit() -> void:
-	var badge_script := load("res://scripts/ui/seat_badge.gd") as GDScript
-	if badge_script == null:
-		_fails.append("座位牌脚本加载不了")
-		return
-	var info := {
-		"player_id": "p1", "name": "机器人5", "hero_name": "夏侯惇", "role": "主公",
-		"is_alive": true, "hp": 4, "max_hp": 5, "hand_count": 3,
-	}
-	## 98 = 环改宽之后八人局真实拿到的牌宽；76 是排布允许的最低值。
-	## 牌宽里要扣掉的那 16 像素：左右留白 7×2 加描边 1×2（座位牌自己的 PAD 和灰边）。
-	for w: float in [140.0, 98.0, 91.0, 76.0]:
-		var badge := badge_script.new() as Control
-		root.add_child(badge)
-		badge.call("setup", info, "下家", "距1可肘")
-		badge.call("fit", w, 62.0)
-		var orbs := badge.get("_orbs") as Control
-		var txt := badge.get("_hp_text") as Label
-		var title := badge.get("_title") as Label
-		if orbs == null or txt == null or title == null:
-			_fails.append("座位牌里找不到体力珠、数字或名字")
-			badge.queue_free()
-			return
-		var row := orbs.get_parent() as Control
-		var need: float = row.get_combined_minimum_size().x + 16.0
-		if need > w + 0.5:
-			_fails.append("牌宽 %.0f 体力行还是溢出（要 %.1f）：数字可见 %s"
-					% [w, need, txt.visible])
-		if not orbs.visible:
-			_fails.append("牌宽 %.0f 把体力珠整排藏了" % w)
-		if w >= 98.0 and not txt.visible:
-			_fails.append("牌宽 %.0f 还塞得下数字，却把数字藏了" % w)
-		## 名字这一行：宽牌两份都要，窄牌先扔武将名 —— 名字本身不许被省略号吃掉，
-		## 一圈七张牌全缩成「机器人…」就等于桌上认不出人了。
-		var want := "机器人5·夏侯惇" if w >= 140.0 else "机器人5"
-		if String(title.text) != want:
-			_fails.append("牌宽 %.0f 名字取舍不对：%s（应为 %s）" % [w, title.text, want])
-		badge.queue_free()
+	var table := _make_table("测试谦", "刘备", 7)
+	var area := table.get("_table_area") as Control
+	var rows: Dictionary = table.get("_player_rows")
+	for dims in [Vector2(1280, 720), Vector2(1024, 600), Vector2(1600, 900)]:
+		area.size = dims
+		table.call("_layout_seat_badges")
+		var own := rows[HUMAN] as Control
+		var regions: Array[Rect2] = []
+		for pid in rows:
+			var seat := rows[pid] as Control
+			var rect := Rect2(seat.position, seat.size * seat.scale)
+			if pid != HUMAN and not rect.size.is_equal_approx(own.size * own.scale * 0.8):
+				_fails.append("缩放后未保持八成比例")
+			for region in regions:
+				if region.intersects(rect):
+					_fails.append("角色面板重叠 %s" % dims)
+			regions.append(rect)
+	table.queue_free()
 
 
 ## 谁在动手得一眼看出来：行动者那张座位牌罩一层呼吸金光，轮到自己时整块桌布泛暖。
@@ -1992,7 +1920,7 @@ func _check_turn_focus() -> void:
 	table.call("_refresh")
 	var own_box := table.get("_own_hero_box") as Control
 	var own_title := own_box.find_child("OwnHeroTitle", true, false) as Label
-	var other_title := table.get("_seat_badges")[other].get("_title") as Label
+	var other_title := table.get("_player_rows")[other].find_child("HeroTitle", true, false) as Label
 	if own_box.find_child("KingdomChip", true, false) != null:
 		_fails.append("本人面板仍有势力方框")
 	var gold := Color("#f0c040")
@@ -2014,6 +1942,7 @@ func _check_turn_focus() -> void:
 	own_title = own_box.find_child("OwnHeroTitle", true, false) as Label
 	if own_title == null or own_title.text.contains("▶") or own_title.get_theme_color("font_color") != gold:
 		_fails.append("本人回合应显示金色名字且无三角")
+	other_title = table.get("_player_rows")[other].find_child("HeroTitle", true, false) as Label
 	if other_title.get_theme_color("font_color") == gold:
 		_fails.append("回合结束后对手名字仍为金色")
 	if not bool(surface.get("_mine_turn")):
@@ -2562,7 +2491,7 @@ func _check_spectate() -> void:
 	for s in (table.get("_skill_buttons") as Dictionary):
 		if (table.get("_skill_buttons")[s] as Button).visible:
 			_fails.append("观战还能用技能：%s" % String(s))
-	if (table.get("_own_hero_box") as Control).visible:
+	if (table.get("_own_panel") as Control).visible:
 		_fails.append("观战席不落座位，不该有自己的牌位")
 	if not (table.get("_spectate_bar") as Control).visible:
 		_fails.append("观战时没有那条观战条")
@@ -2617,18 +2546,17 @@ func _check_spectate() -> void:
 		_fails.append("名单没变却把接管按钮重建了一遍")
 
 	## 座位牌上的「托」字：谁正由 AI 代打，抬头就得看得见。
-	var badges: Dictionary = table.get("_seat_badges")
+	var badges: Dictionary = table.get("_player_rows")
 	if badges.is_empty():
 		_fails.append("桌上没有座位牌，验不了托管标识")
 	else:
 		var badge = badges.values()[0]
-		badge.call("setup", {"player_id": "b1", "name": "甲", "hp": 3, "max_hp": 4,
-				"is_alive": true, "is_dying": false, "hand_count": 2,
-				"ai_controlled": true}, "", "")
+		var info := {"player_id":"b1", "name":"甲", "hp":3, "max_hp":4, "ai_controlled":true}
+		table.call("_fill_plaque", badge.content, "刘备", info, {}, false, "")
 		if not _has_chip(badge, "托"):
 			_fails.append("AI 代打的座位上少了那个「托」字")
-		badge.call("setup", {"player_id": "b1", "name": "甲", "hp": 3, "max_hp": 4,
-				"is_alive": true, "is_dying": false, "hand_count": 2}, "", "")
+		info.ai_controlled = false
+		table.call("_fill_plaque", badge.content, "刘备", info, {}, false, "")
 		if _has_chip(badge, "托"):
 			_fails.append("没人托管的座位也画了「托」")
 
@@ -2642,7 +2570,7 @@ func _check_spectate() -> void:
 		_fails.append("接管后观战条还挂在桌上")
 	if not (table.get("_end_turn_btn") as Button).visible:
 		_fails.append("接管后「结束回合」没收回来")
-	if not (table.get("_own_hero_box") as Control).visible:
+	if not (table.get("_own_panel") as Control).visible:
 		_fails.append("接管后没有自己的牌位")
 	## 顶栏放不下「返回主菜单」六个字：按钮写「退出」，全称进 tooltip。
 	if String(table.get("_back_btn").text) != "退出":
@@ -2769,28 +2697,14 @@ func _check_roles_secret() -> void:
 	if not tip.contains("身份未公开"):
 		_fails.append("座位悬停没说明身份未公开：%s" % tip)
 
-	## 桌面中央的座位牌是另一套控件，同一个 "??" 得画成同样的灰问号。
-	## 这里用 load 而不是 SeatBadge.new()：写类名会把 theme.gd 拖进入口脚本的
-	## 编译链，那会儿 autoload 还没注册，只会换来一句 Identifier not found: Sfx。
-	var badge = load("res://scripts/ui/seat_badge.gd").new()
-	badge.call("_fill_chips", {"team": -1}, "??")
-	var chips: HBoxContainer = badge.get("_chips")
-	if chips == null or chips.get_child_count() != 1:
-		_fails.append("座位牌没给隐藏身份留角标：%d 个"
-				% (0 if chips == null else chips.get_child_count()))
-	elif String((chips.get_child(0) as Label).text) != "?":
-		_fails.append("座位牌的隐藏角标不是问号：%s" % String((chips.get_child(0) as Label).text))
-	badge.call("_fill_chips", {"team": 0, "ai_controlled": true}, "内奸")
-	var role_badge := chips.get_node_or_null("RoleChip") as Label
-	if role_badge == null or role_badge.text != "内" or not role_badge.has_theme_stylebox_override("normal"):
-		_fails.append("对手身份缺少方框")
-	if chips.get_child_count() != 3 or chips.get_child(2).text != "托":
-		_fails.append("队伍和托管标记应保留")
-	badge.call("_fill_chips", {"team": -1}, "")
-	if chips != null and chips.get_child_count() != 0:
-		_fails.append("大乱斗那种「没有身份」也被画成了问号")
-	badge.free()
-
+	var hidden := {"player_id":"b1", "team":0, "ai_controlled":true, "role":"内奸"}
+	table.call("_fill_plaque", other.content, "刘备", hidden, {"team_mode":true}, false, "")
+	if not _has_chip(other, "内") or not _has_chip(other, "托") or not other.find_child("TeamChip", true, false):
+		_fails.append("队伍、身份和托管标记应保留")
+	hidden.role = ""
+	table.call("_fill_plaque", other.content, "刘备", hidden, {}, false, "")
+	if other.find_child("RoleChip", true, false) != null:
+		_fails.append("大乱斗无身份不显示身份框")
 	table.queue_free()
 
 
