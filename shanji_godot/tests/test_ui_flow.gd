@@ -1939,7 +1939,7 @@ func _check_turn_focus() -> void:
 		table.queue_free()
 		return
 
-	var other := String(eng.seat_order[1])
+	var other := String(eng.seat_order[(eng.seat_order.find(HUMAN) + 1) % eng.seat_order.size()])
 	eng.phase = GameEngine.GamePhase.PLAYING
 	eng.current_player_id = other
 	table.call("_refresh")
