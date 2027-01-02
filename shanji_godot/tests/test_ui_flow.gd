@@ -1531,7 +1531,7 @@ func _check_indulgence_discard_click() -> void:
 	eng.current_player_id = eng.seat_order[(idx - 1 + n) % n]
 	eng._advance_turn()
 	solo.call("_refresh")
-	var face: CardView = solo.get("_judge_zone").face
+	var face = solo.get("_judge_zone").face
 	if not eng.is_judging() or not face.visible or float(solo.get("_prompt_left")) > 0:
 		_fails.append("【音游】判定期间应显示判定牌，暂停出牌倒计时")
 	solo.set("_local_paused", true)

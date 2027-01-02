@@ -428,6 +428,7 @@ func _play_equipment(player: PlayerState, card: Dictionary) -> Dictionary:
 	var old: Dictionary = player.equipment.get(tag, {})
 	if not old.is_empty():
 		e._to_discard(old)
+		e.record_discard(player, [old])
 		e._after_armor_lost(player, old)
 	player.equipment[tag] = card
 	if player.hero_name == "余力钧" and not player.no_skills:
@@ -453,5 +454,6 @@ func _unequip(player: PlayerState, slot: String) -> Dictionary:
 		return {}
 	player.equipment[slot] = {}
 	e._to_discard(old)
+	e.record_discard(player, [old])
 	e._after_armor_lost(player, old)
 	return old

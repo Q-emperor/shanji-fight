@@ -20,6 +20,7 @@ func _init() -> void:
 	_check_indulgence_needs_target(table)
 	_check_lightning_self_cast(table)
 	await _check_harvest_panel(table)
+	await _check_pick_card(table)
 
 	print("==== ui judge: %d failures ====" % _fails.size())
 	for f in _fails:
@@ -170,3 +171,24 @@ func _check_zone(table: Control) -> void:
 	var z := zone.get_global_rect()
 	if not is_equal_approx(z.position.x - r.end.x, 16.0) or r.get_center().y != z.get_center().y:
 		_fails.append("判定区未贴出牌区左侧居中")
+
+func _check_pick_card(table: Control) -> void:
+	var eng := _engine(table)
+	var target := eng.get_player("bot_0")
+	target.hand_cards = [_mk_card(920, 1, 4, "闪", 0, 1)]
+	target.equipment.weapon = _mk_card(921, 0, 8, "寒冰剑", 2, 0)
+	eng._open_pick_card(HUMAN, target.player_id, "discard")
+	table.call("_refresh")
+	await process_frame
+	var box: Control = table.get("_response_box")
+	var scroll := box.get_child(1) as ScrollContainer
+	var row := scroll.get_child(0)
+	var back := row.get_child(0) as Button
+	var equip = row.get_child(1)
+	if back == null or not back.get_child(0).single_back or equip.card.name != "寒冰剑":
+		_fails.append("小测应显示手牌背面和装备正面")
+		return
+	back.pressed.emit()
+	var motion = table.get("_fx").get_node_or_null("ActivePlay_" + str(eng.recent_plays.back().seq))
+	if motion == null or not motion.views[0].discarded or motion.views[0].card_id() != 920:
+		_fails.append("小测选中后应展示带弃字的牌面")

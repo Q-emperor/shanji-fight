@@ -46,6 +46,7 @@ func _play_stratagem(player: PlayerState, card: Dictionary, tag: String, targets
 		var removed: Dictionary = target.judge_area[pick]
 		target.judge_area.remove_at(pick)
 		e.discard_pile.append(removed)
+		e.record_discard(target, [removed])
 		e._log("%s 使用【无】，弃置了 %s 判定区的【%s】" % [player.name, target.name,
 				str(removed.get("name", ""))])
 		return e._ok("已弃置延时锦囊")

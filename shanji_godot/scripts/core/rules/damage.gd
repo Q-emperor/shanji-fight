@@ -421,6 +421,7 @@ func _finish_death(dying: PlayerState, peach_pa: Dictionary) -> void:
 			e._log("%s 击杀反贼，摸三张牌" % killer.name)
 		elif dying.role == e.Role.LOYALIST and killer != null and killer.role == e.Role.LORD:
 			# 主公杀忠臣：弃光全部手牌与装备
+			e.record_discard(killer, killer.hand_cards + killer.equipment_cards())
 			for card in killer.hand_cards.duplicate():
 				e._to_discard(card)
 			killer.hand_cards = []
@@ -433,6 +434,7 @@ func _finish_death(dying: PlayerState, peach_pa: Dictionary) -> void:
 			e._log("主公杀了忠臣！%s 弃置所有手牌和装备" % killer.name)
 
 	# 死者牌入库
+	e.record_discard(dying, dying.hand_cards + dying.judge_area + dying.equipment_cards())
 	for card in dying.hand_cards:
 		e._to_discard(card)
 	dying.hand_cards = []

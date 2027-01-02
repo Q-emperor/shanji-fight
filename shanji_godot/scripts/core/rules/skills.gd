@@ -329,6 +329,7 @@ func answer(pid: String, params: Dictionary) -> Dictionary:
 			resume_aiwan(pa)
 		"还是音游达人哟～♡":
 			if accept and not player.jun.is_empty():
+				e.record_discard(player, [player.jun.front()])
 				e._to_discard(player.jun.pop_front())
 				player.marks["俊"] = player.jun.size()
 				player.hand_cards.append(pa.judged)
