@@ -95,7 +95,7 @@ func _draw() -> void:
 			var dims := icon.get_size()
 			dims *= 2.0 * r / maxf(dims.x, dims.y)
 			draw_texture_rect(icon, Rect2(c - dims / 2, dims), false)
-		else:
+		if icon == null or icon == ICONS[3]:
 			draw_arc(c, r - 0.5, 0.0, TAU, 24, DEAD if _dead else EMPTY_EDGE, 1.0, true)
 	## 主公多出来的那颗描金圈：免得「上限 5」被看成显示出错。
 	if _lord and not _dead and _max_hp > 1:
