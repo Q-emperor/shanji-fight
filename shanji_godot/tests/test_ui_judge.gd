@@ -192,7 +192,7 @@ func _check_pick_card(table: Control) -> void:
 		_fails.append("刷新重复创建了小测面板")
 	var back := row.get_child(0) as Button
 	var equip = row.get_child(1).get_child(0)
-	print("rects ", table.get_global_rect(),row.get_parent().get_global_rect(),row.get_global_rect(),back.get_global_rect(),back.get_child(0).get_global_rect(),equip.get_global_rect())
+	_check_pick_bounds(row)
 	if back == null or not back.get_child(0).single_back or equip.card.name != "寒冰剑":
 		_fails.append("小测应显示手牌背面和装备正面")
 		return
@@ -242,3 +242,22 @@ func _check_pick_card(table: Control) -> void:
 			if waiting.visible:
 				_fails.append("后续弃牌提前覆盖展示")
 		current._process(1.2)
+
+	for i in 10:
+		target.hand_cards.append(_mk_card(1000 + i, 1, 4, "闪", 0, 1))
+	eng._open_pick_card(HUMAN, target.player_id, "discard")
+	table.call("_refresh")
+	await process_frame
+	var grid := table.get("_pick_overlay").find_child("PickCards", true, false) as GridContainer
+	_check_pick_bounds(grid)
+	if grid.get_child(8).position.y <= grid.get_child(0).position.y:
+		_fails.append("多张牌应换行展示")
+
+
+func _check_pick_bounds(grid: Control) -> void:
+	var viewport_rect := (grid.get_parent() as Control).get_global_rect()
+	for button in grid.get_children():
+		var tile := button.get_child(0) as Control
+		var rect := tile.get_global_rect()
+		if rect.size != Vector2(90, 127) or not button.get_global_rect().encloses(rect) or not viewport_rect.encloses(rect):
+			_fails.append("小测牌面被裁切 %s / %s" % [rect, viewport_rect])

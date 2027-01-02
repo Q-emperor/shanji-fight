@@ -4472,7 +4472,12 @@ func _close_pick_overlay() -> void:
 	_pick_options = []
 
 
-func _center_pick_row(target_name: String, count: int) -> HBoxContainer:
+const PICK_PADDING := 4
+const PICK_GAP := 8
+const PICK_SIZE := Vector2(CardView.W, CardView.H) + Vector2.ONE * PICK_PADDING * 2
+
+
+func _center_pick_grid(target_name: String, count: int) -> GridContainer:
 	_pick_overlay = ColorRect.new()
 	_pick_overlay.name = "PickCardOverlay"
 	_pick_overlay.color = Color(0.02, 0.02, 0.05, 0.55)
@@ -4489,16 +4494,20 @@ func _center_pick_row(target_name: String, count: int) -> HBoxContainer:
 	var title := GameTheme.label("【小测】选择要弃置的牌", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
+	var columns := clampi(floori((size.x - 80 + PICK_GAP) / (PICK_SIZE.x + PICK_GAP)), 1, 8)
+	var rows := ceili(float(count) / columns)
+	var visible_rows := clampi(floori((size.y - 160 + PICK_GAP) / (PICK_SIZE.y + PICK_GAP)), 1, 3)
 	var scroll := ScrollContainer.new()
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size.x = minf(count * (CardView.W + 16) - 8, minf(840, size.x - 80))
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	scroll.custom_minimum_size.y = mini(rows, visible_rows) * (PICK_SIZE.y + PICK_GAP) - PICK_GAP
 	box.add_child(scroll)
-	var row := HBoxContainer.new()
-	row.name = "PickCards"
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
-	scroll.add_child(row)
+	var grid := GridContainer.new()
+	grid.name = "PickCards"
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", PICK_GAP)
+	grid.add_theme_constant_override("v_separation", PICK_GAP)
+	scroll.add_child(grid)
 	var note := GameTheme.label("%s 的手牌朝下，装备朝上" % target_name, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.custom_minimum_size.y = title.get_combined_minimum_size().y
@@ -4506,7 +4515,7 @@ func _center_pick_row(target_name: String, count: int) -> HBoxContainer:
 	box.add_child(note)
 	_pick_overlay.modulate.a = 0.0
 	_pick_overlay.create_tween().tween_property(_pick_overlay, "modulate:a", 1.0, 0.14)
-	return row
+	return grid
 
 
 func _build_pick_card_prompt(pa: Dictionary) -> void:
@@ -4523,7 +4532,7 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 			return
 		_close_pick_overlay()
 		_pick_options = opts.duplicate(true)
-		var cards := _center_pick_row(target_name, opts.size())
+		var cards := _center_pick_grid(target_name, opts.size())
 		var target := engine.get_player(String(pa.get("target", "")))
 		var equipment := {}
 		if target != null:
@@ -4534,7 +4543,7 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 			var button := Button.new()
 			button.flat = true
 			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			button.custom_minimum_size = Vector2(CardView.W, CardView.H) + Vector2(8, 8)
+			button.custom_minimum_size = PICK_SIZE
 			if not equipment.has(cid):
 				button.tooltip_text = "手牌"
 				var back := CardPile.new()
@@ -4548,7 +4557,8 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 				button.add_child(view)
 			var tile := button.get_child(0) as Control
 			tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			tile.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+			tile.size = Vector2(CardView.W, CardView.H)
+			tile.position = Vector2.ONE * PICK_PADDING
 			button.pressed.connect(_do_respond_pick.bind(cid))
 			cards.add_child(button)
 		return
