@@ -136,8 +136,14 @@ func _check_harvest_panel(table: Control) -> void:
 	var labels := _all_text(box)
 	if not labels.contains("家委会"):
 		_fails.append("选牌面板没有标题：%s" % labels)
-	if (box as Control).get_child_count() < 2:
-		_fails.append("选牌面板没有渲染牌面（只有 %d 个子节点）" % (box as Control).get_child_count())
+	var overlay := table.get("_harvest_overlay") as Control
+	var shown := []
+	if overlay != null:
+		for node in overlay.find_children("*", "Control", true, false):
+			if node.has_method("card_id") and node.is_visible_in_tree():
+				shown.append(node.card_id())
+	if shown != [910, 911]:
+		_fails.append("家委会应按顺序显示两张候选牌，实际 %s" % str(shown))
 
 	## 点第一张牌应当真的把牌收进手牌（引擎 → UI → 引擎闭环）
 	var before := eng.get_player(HUMAN).hand_cards.size()

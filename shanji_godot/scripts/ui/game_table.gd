@@ -108,7 +108,7 @@ var _log_drag_moved := false
 var _turn_actions: HBoxContainer
 var _log_moved := false
 const RIGHT_SHIFT := 0.16
-const OWN_SHIFT := 0.12
+const OWN_SHIFT := 0.06
 var _seat_notes: VBoxContainer
 var _victory_panel: PanelContainer
 ## 本局战绩是否已写入个人档案（防止重复记）。

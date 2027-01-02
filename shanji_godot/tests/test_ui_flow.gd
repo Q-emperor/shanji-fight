@@ -320,7 +320,7 @@ func _check_panel_blocks(table: Control) -> void:
 		if own_chips != own_want:
 			_fails.append("本人牌位技能角标 %d 个，应有 %d 个" % [own_chips, own_want])
 
-	## 技能说明行已经撤掉：出牌区只留按钮，技能正文在左侧牌位的「?」浮层里。
+	## 技能说明行已经撤掉：出牌区只留按钮，技能正文在左侧牌位的「技能说明」浮层里。
 	var info := table.find_child("SkillInfo", true, false)
 	if info != null:
 		_fails.append("技能说明行应已移除，手牌区仍挂着 SkillInfo")
@@ -361,6 +361,7 @@ func _check_panel_blocks(table: Control) -> void:
 	_eq("装备采用手牌牌面", face.card_id(), 939)
 	_eq("装备等比缩放", (face.size * face.scale).is_equal_approx(slot.size), true)
 	slots.free()
+	_eq("本人面板净下移6%", absf(own.position.y - 240 - table.size.y * 0.06) < 1, true)
 	var offset := table.size.y * 0.16
 	_eq("日志下移", absf(table.get("_log_handle").position.y - (table.size.y - 316 + offset)) < 1, true)
 	_eq("操作按钮下移", absf(table.get("_turn_actions").position.y - (table.size.y - 316 + offset + table.get("_log_handle").size.y + 6)) < 1, true)
