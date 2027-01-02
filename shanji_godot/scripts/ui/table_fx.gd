@@ -387,8 +387,6 @@ func _fx_aim(pid: String) -> void:
 	_pulse_seat(pid, Color(1.35, 1.15, 0.6), 0.45)
 
 
-## 闪光同时打在左侧名册行和桌上的座位牌上：这一眼往哪儿看都有可能，
-## 只亮一处的那处就成了「刚才到底谁挨了一下」的盲点。
 func _pulse_seat(pid: String, color: Color, duration := 0.32) -> void:
 	t._fx.pulse(t._player_rows.get(pid) as Control, color, duration)
 

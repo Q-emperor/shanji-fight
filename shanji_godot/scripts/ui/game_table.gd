@@ -168,8 +168,7 @@ func _ready() -> void:
 		get_window().title = "%s · %s" % [GameTheme.WINDOW_TITLE, _online_name]
 	if spectating:
 		get_window().title = "%s · 观战" % GameTheme.WINDOW_TITLE
-	## 先按身份收好界面，再补第一屏：_bind_net 会重放缓存的状态包并画出一整列
-	## 座位行，那时 _apply_mode_ui 再清一次行就等于把自己刚画完的东西扔掉重画。
+	## 先切换操作区，再让联机缓存刷新座位。
 	_apply_mode_ui()
 	if online_mode:
 		_bind_net()
@@ -446,16 +445,11 @@ func _build_layout() -> void:
 	main.add_child(_own_panel)
 	_own_panel.item_rect_changed.connect(_layout_own_judge)
 
-	_turn_actions = HBoxContainer.new()
-	_turn_actions.name = "TurnActions"
-	_turn_actions.add_theme_constant_override("separation", 8)
-	_hint_btn.reparent(_turn_actions, false)
-	_end_turn_btn.reparent(_turn_actions, false)
 	main.add_child(_turn_actions)
 	_turn_actions.minimum_size_changed.connect(_layout_right)
 	main.resized.connect(_layout_right)
 
-	## ④ 游戏日志：默认收起，点右下角的「日志」小钮展开；那颗钮可以拖着走。
+	## 游戏日志默认展开，右下角的把手可拖动。
 	## 挂在桌布下面而不是 main 下：座位牌是后建的，会画在它上面——
 	## 十人局坐在右下角那位不能被日志整个盖住，宁可日志被牌压一角。
 	var log_panel := _build_log_panel()
@@ -801,20 +795,23 @@ func _build_action_buttons() -> HBoxContainer:
 	_lin_btn.visible = false
 	box.add_child(_lin_btn)
 
+	_turn_actions = HBoxContainer.new()
+	_turn_actions.name = "TurnActions"
+	_turn_actions.add_theme_constant_override("separation", 8)
 	_hint_btn = GameTheme.make_table_button("提示", GameTheme.ACCENT2,
 			GameTheme.FONT_SIZE_SMALL, 12)
 	_hint_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_hint_btn.custom_minimum_size = Vector2(0, 34)
 	_hint_btn.tooltip_text = "让机器人替你想一手：建议出哪张牌、点谁（单机可用）"
 	_hint_btn.pressed.connect(_on_hint_pressed)
-	box.add_child(_hint_btn)
+	_turn_actions.add_child(_hint_btn)
 
 	_end_turn_btn = GameTheme.make_table_button("结束回合", GameTheme.ACCENT,
 			GameTheme.FONT_SIZE_BODY, 16)
 	_end_turn_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_end_turn_btn.custom_minimum_size = Vector2(0, 34)
 	_end_turn_btn.pressed.connect(_on_end_turn)
-	box.add_child(_end_turn_btn)
+	_turn_actions.add_child(_end_turn_btn)
 
 	return box
 
@@ -999,6 +996,7 @@ func _apply_mode_ui() -> void:
 	if _back_btn != null:
 		_back_btn.text = "退出观战" if spectating else "退出"
 	_own_panel.visible = not spectating
+	_own_hero_box.visible = not spectating
 	_takeover_sig = ""
 
 
@@ -1343,7 +1341,7 @@ func _build_hand_area() -> Control:
 	hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	header.add_child(hint)
 
-	## 右列：技能/提示/结束回合在上，技能正文紧贴按钮下面。
+	## 主动技能按钮和观战条保留在手牌区。
 	## 说明原来铺在左下角，和「先点牌，再点人」挤成一行，读起来像脚注。
 	var right := VBoxContainer.new()
 	right.name = "HandRight"
@@ -1902,15 +1900,22 @@ func _layout_seat_badges() -> void:
 	var top := 49.0
 	var available := area.x - 32.0
 	var factor := minf(1.0, (available - 8 * maxi(count - 1, 0)) / (maxi(1, count) * small.x))
-	var upper_limit := minf(area.y * 0.5 - PLAY_ZONE_SIZE.y / 2 - 8, area.y * (1 + RIGHT_SHIFT) - 552)
-	factor = minf(factor, maxf(0.45, (upper_limit - top - 28) / small.y))
+	# 外侧两席优先使用相邻座位之间的空隙放判定牌，人多时统一放在下方。
+	var pitch := area.x / maxi(count, 1)
+	var side_space := pitch - small.x
+	var side_judges := count >= 3 and side_space >= MiniStrip.TILE_W * 2 + 18
+	var reserved := 0.0 if side_judges else MiniStrip.TILE_H + 5.0
+	var log_top := (area.y + TABLE_MARGIN * 2) * (1 + RIGHT_SHIFT) - 316 - 6 - _log_panel.get_combined_minimum_size().y
+	var upper_limit := minf(240, log_top) - 5
+	var min_rise := 6.0 if side_judges else 16.0
+	factor = clampf(minf(factor, (upper_limit - top - reserved - min_rise) / small.y), 0.45, 1.0)
 	var dims := small * factor
 	var own_top := minf(240.0, area.y - base.y * factor - 141)
 	_own_panel.scale = Vector2.ONE * factor
 	_own_panel.position = Vector2(10, own_top)
 	_layout_own_judge()
 	var span := minf(available - dims.x, area.x * (1.0 - 1.0 / maxi(count, 1)))
-	var rise := clampf(minf(own_top, upper_limit) - top - dims.y - 28, 0, 48)
+	var rise := clampf(minf(own_top, upper_limit) - top - dims.y - reserved, 0, 48)
 	for i in count:
 		var pid := others[i]
 		var badge := _player_rows[pid] as SeatBadge
@@ -1918,7 +1923,11 @@ func _layout_seat_badges() -> void:
 		badge.scale = Vector2.ONE * factor * SeatBadge.OTHER_SCALE
 		badge.position = Vector2((area.x + span * t - dims.x) / 2, top + rise * t * t)
 		var judge := _seat_judge[pid] as MiniStrip
-		judge.position = badge.position + Vector2((dims.x - judge.size.x) / 2, dims.y + 4)
+		if side_judges and (i == 0 or i == count - 1):
+			var x := -judge.size.x - 6 if i == 0 else dims.x + 6
+			judge.position = badge.position + Vector2(x, dims.y - judge.size.y)
+		else:
+			judge.position = badge.position + Vector2((dims.x - judge.size.x) / 2, dims.y + 4)
 
 
 func _layout_own_judge() -> void:
@@ -2016,7 +2025,6 @@ func _hero_slot(hero_name: String) -> Control:
 ## 技能角标：主动技蓝、锁定/被动灰，一个字说明类型，全称和说明放 tooltip。
 ## 名字超过阈值就固定宽度换行，免得长技能名把信息栏撑宽。
 const SKILL_CHIP_WRAP_CHARS := 5
-const SKILL_CHIP_WRAP_WIDTH := 78.0
 const TOOLTIP_WRAP_CHARS := 18
 func _skill_chip(sd: Dictionary) -> PanelContainer:
 	var skill_name := String(sd.get("name", ""))
@@ -2026,14 +2034,12 @@ func _skill_chip(sd: Dictionary) -> PanelContainer:
 	## 同名兄弟会被 Godot 自动改名成 @PanelContainer@N，前缀匹配就漏数了。
 	## 拿技能名当后缀，一个武将两颗角标也各不重复。
 	var chip := _chip("%s·%s" % [skill_name, mark], bg, "SkillChip_" + skill_name)
-	## 牌位那一列是 VBox/HFlow：不声明起始对齐，角标会被拉成整列宽。
+	## 单列技能占满可用宽度，长名称自动换行。
 	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if skill_name.length() > SKILL_CHIP_WRAP_CHARS:
 		var lbl := chip.get_child(0) as Label
 		if lbl != null:
 			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			lbl.custom_minimum_size.x = SKILL_CHIP_WRAP_WIDTH
-			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	(chip.get_child(0) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	chip.tooltip_text = _wrap_tooltip("【%s】%s技：%s" % [
 			skill_name, mark, String(sd.get("description", ""))], TOOLTIP_WRAP_CHARS)
@@ -2124,7 +2130,7 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var big := _hero_slot(hero)
 	big.name = "Portrait"
-	big.custom_minimum_size = Vector2(62, 66)
+	big.custom_minimum_size = Vector2(76, 66)
 	big.size_flags_vertical = Control.SIZE_FILL
 	if big is HeroPortrait:
 		big.show_full = true
@@ -2159,7 +2165,7 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	title.clip_text = true
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.size_flags_stretch_ratio = 1.65
+	title.size_flags_stretch_ratio = 1.5
 	title.tooltip_text = hero
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(title)
@@ -2189,7 +2195,7 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 			GameTheme.FONT_SIZE_SMALL, _hp_color(my_hp, alive, dying))
 	hp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hp_row.add_child(hp_lbl)
-	orbs.set_narrow(orbs.needed_width() + hp_lbl.get_combined_minimum_size().x + 6 > 148)
+	orbs.set_narrow(orbs.needed_width() + hp_lbl.get_combined_minimum_size().x + 6 > 134)
 	hp_lbl.clip_text = true
 	hp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
