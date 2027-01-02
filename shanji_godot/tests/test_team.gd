@@ -27,6 +27,7 @@ func _init() -> void:
 	for open in [true, false]:
 		var tag := "明牌" if open else "谜底"
 		test_team_setup(open, tag)
+		test_lin_lord_opening(open, tag)
 		test_seat_distance_and_foes(open, tag)
 		test_lord_death_ends_game(open, tag)
 		test_loyalist_death_continues(open, tag)
@@ -41,6 +42,38 @@ func _init() -> void:
 
 
 # ------------------------------------------------------------------ 工具
+
+func test_lin_lord_opening(open: bool, tag: String) -> void:
+	# 点名相同武将，让两名随机主公分别发动和放弃，不依赖抽将或分队结果。
+	var eng: GameEngine = ENGINE.new()
+	var choices := {}
+	for i in 4:
+		var pid := "p%d" % i
+		eng.add_player(pid, pid)
+		choices[pid] = "神·林慕远"
+	if not eng.start_game(choices, false, {}, true, open):
+		check(false, tag + " 神·林慕远开局失败")
+		return
+	var lords := 0
+	for i in 4:
+		var pa := eng.pending_action
+		if pa.get("skill") != "卷死各位":
+			check(false, tag + " 缺少开局询问")
+			return
+		var pid := str(pa.player)
+		var player := ps(eng, pid)
+		var lord := player.role == GameEngine.Role.LORD
+		var accept := lord and lords == 0
+		var initial := 5 if lord and open else 4
+		check(player.max_hp == initial, tag + " 询问前不预扣体力上限")
+		var result := eng.use_skill(pid, "响应技能", {"skill":"卷死各位", "accept":accept})
+		check(result.success, tag + " 响应卷死各位")
+		if lord:
+			lords += 1
+			check(player.max_hp == initial - int(accept),
+					tag + (" 主公发动后上限减一" if accept else " 主公放弃后上限不变"))
+	check(lords == 2, tag + " 两位主公均已响应")
+
 
 func team_engine(open: bool) -> GameEngine:
 	## 一桌武将不能重复，按座位各取一张安静武将：没有回合开始触发的技能，
