@@ -341,6 +341,26 @@ func _check_panel_blocks(table: Control) -> void:
 			var node := seat.find_child(name, true, false) as Control
 			if node == null or not seat.get_global_rect().grow(1).encloses(node.get_global_rect()):
 				_fails.append("%s 面板内容越界 %s" % [pid, name])
+	var sample := {"hand_count": 5, "hand_limit": 4, "hero_name": "陈子谦"}
+	_eq("普通上限隐藏", table.call("_hand_text", sample), "手牌 5")
+	for hero in ["林俊熙", "张启杰"]:
+		sample.hero_name = hero
+		_eq("技能改变上限", table.call("_hand_text", sample), "手牌 5 / 上限 4")
+	sample.no_skills = true
+	_eq("技能失效恢复默认提示", table.call("_hand_text", sample), "手牌 5")
+	sample.bonus_limit = 1
+	_eq("临时增加上限", table.call("_hand_text", sample), "手牌 5 / 上限 4")
+	var kinds := []
+	for skill in table.call("_ordered_skills", "陈子谦"):
+		kinds.append(table.call("_skill_kind", skill))
+	_eq("主动限定锁定排序", kinds, ["主动技", "限定技", "锁定技"])
+	var slots := EquipSlots.new()
+	slots.setup({"weapon": _weapon_card(939, "贯石斧", 3)}, 3)
+	var slot := slots.get_node("Tip_weapon") as Control
+	var face := slot.get_child(0) as CardView
+	_eq("装备采用手牌牌面", face.card_id(), 939)
+	_eq("装备等比缩放", (face.size * face.scale).is_equal_approx(slot.size), true)
+	slots.free()
 	var offset := table.size.y * 0.16
 	_eq("日志下移", absf(table.get("_log_handle").position.y - (table.size.y - 316 + offset)) < 1, true)
 	_eq("操作按钮下移", absf(table.get("_turn_actions").position.y - (table.size.y - 316 + offset + table.get("_log_handle").size.y + 6)) < 1, true)
@@ -2302,7 +2322,7 @@ func _check_prompt_countdown(table: Control) -> void:
 
 
 func _prompt_label_text(table: Control) -> String:
-	var box: VBoxContainer = table.get("_response_box")
+	var box: VBoxContainer = table.get("_seat_notes")
 	for child in box.get_children():
 		if child is Label and str(child.text).contains("秒后"):
 			return str(child.text)

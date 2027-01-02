@@ -1920,7 +1920,7 @@ func _layout_seat_badges() -> void:
 	var own_top := minf(own_target, area.y - base.y * factor - 164)
 	_own_panel.scale = Vector2.ONE * factor
 	_own_panel.position = Vector2(10, own_top)
-	_seat_notes.position = Vector2(20, own_top + base.y * factor + 14)
+	_seat_notes.position = Vector2(20, own_top + base.y * factor + 10)
 	_layout_own_judge()
 	var span := minf(available - dims.x, area.x * (1.0 - 1.0 / maxi(count, 1)))
 	for i in count:
@@ -2187,7 +2187,7 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	var team := int(info.get("team", -1))
 	if bool(state.get("team_mode", false)) and team >= 0:
 		title_row.add_child(_team_chip(team))
-	## 身份牌在牌位上再摆一次：座位行里那份跟着列表滚，这份始终在眼前。
+	## 身份与名字共用面板顶行。
 	var my_role := String(info.get("role", ""))
 	if my_role != "":
 		title_row.add_child(_role_chip(my_role))
@@ -2199,7 +2199,8 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	title.name = "OwnHeroTitle" if mine else "HeroTitle"
 	title.clip_text = true
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	title.custom_minimum_size.x = minf(110, title.get_theme_font("font").get_string_size(hero, HORIZONTAL_ALIGNMENT_LEFT, -1, GameTheme.FONT_SIZE_HERO).x + 2)
+	title.custom_minimum_size.x = minf(110, title.get_theme_font("font").get_string_size(
+			hero, HORIZONTAL_ALIGNMENT_LEFT, -1, GameTheme.FONT_SIZE_HERO).x + 2)
 	title.tooltip_text = hero
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(title)
