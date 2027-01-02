@@ -4224,6 +4224,8 @@ func _update_response_panel(state: Dictionary) -> void:
 	_response_pick_type = now_kind
 
 	var pa: Dictionary = state.get("pending_action", {})
+	if pa.get("type") != "await_pick_card" or pa.get("mode") != "discard" or not _pending_waits_for_me(pa):
+		_close_pick_overlay()
 	if String(pa.get("type", "")) != "await_harvest":
 		_close_harvest_overlay()
 	if String(pa.get("type", "")) != "await_nullify":
@@ -4458,6 +4460,55 @@ func _build_response(caption: String, actions: Array) -> void:
 			_prompt_auto = last[1]
 
 
+var _pick_overlay: ColorRect
+var _pick_options := []
+
+
+func _close_pick_overlay() -> void:
+	if is_instance_valid(_pick_overlay):
+		_pick_overlay.hide()
+		_pick_overlay.queue_free()
+	_pick_overlay = null
+	_pick_options = []
+
+
+func _center_pick_row(target_name: String, count: int) -> HBoxContainer:
+	_pick_overlay = ColorRect.new()
+	_pick_overlay.name = "PickCardOverlay"
+	_pick_overlay.color = Color(0.02, 0.02, 0.05, 0.55)
+	add_child(_pick_overlay)
+	_pick_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	_pick_overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := GameTheme.make_panel(Color("#0b111cf2"), 10)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var title := GameTheme.label("【小测】选择要弃置的牌", GameTheme.FONT_SIZE_HERO, GameTheme.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.x = minf(count * (CardView.W + 16) - 8, minf(840, size.x - 80))
+	box.add_child(scroll)
+	var row := HBoxContainer.new()
+	row.name = "PickCards"
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	scroll.add_child(row)
+	var note := GameTheme.label("%s 的手牌朝下，装备朝上" % target_name, GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.custom_minimum_size.y = title.get_combined_minimum_size().y
+	note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	box.add_child(note)
+	_pick_overlay.modulate.a = 0.0
+	_pick_overlay.create_tween().tween_property(_pick_overlay, "modulate:a", 1.0, 0.14)
+	return row
+
+
 func _build_pick_card_prompt(pa: Dictionary) -> void:
 	var mode := String(pa.get("mode", "discard"))
 	var verb := "弃置" if mode == "discard" else "获得"
@@ -4466,7 +4517,13 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 
 	var opts: Array = pa.get("options", [])
 	if mode == "discard":
-		var cards := _scroll_row(8)
+		_prompt_auto = _do_respond_pick.bind(-1)
+		_prompt_note = "随机弃置一张牌"
+		if is_instance_valid(_pick_overlay) and _pick_options == opts:
+			return
+		_close_pick_overlay()
+		_pick_options = opts.duplicate(true)
+		var cards := _center_pick_row(target_name, opts.size())
 		var target := engine.get_player(String(pa.get("target", "")))
 		var equipment := {}
 		if target != null:
@@ -4494,7 +4551,6 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 			tile.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 			button.pressed.connect(_do_respond_pick.bind(cid))
 			cards.add_child(button)
-		_prompt_auto = _do_respond_pick.bind(-1)
 		return
 	var grid := _scroll_row(6)
 	for o in opts:

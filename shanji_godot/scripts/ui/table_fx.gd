@@ -11,6 +11,8 @@ var _active_actors := {}
 var _animated_cards := {}
 # 槽位共享此表，仅暂缓画出牌面；规则、技能与倒计时始终读取真实状态。
 var in_flight := {}
+# 多次弃置可能在同一份联机快照到达。按事件顺序分批展示，保留每张牌的起点。
+var _discards: Array[Control] = []
 
 # 伤害仍由日志触发。新引擎的主动牌和响应牌共用确认事件，旧宿主保留日志飞牌。
 var _rx_damage: RegEx
@@ -50,12 +52,33 @@ func sync_plays(plays: Array) -> void:
 		_active_actors[pid] = true
 		for card in play["cards"]:
 			_animated_cards[int(card["card_id"])] = pid
-		var motion := PlayMotion.new()
-		t._fx.add_child(motion)
-		for card in play["cards"]:
-			in_flight[int(card["card_id"])] = motion.get_instance_id()
-		motion.start(t, play)
+		if play.destination == "discarded":
+			for first in range(0, play.cards.size(), PlayMotion.PAGE_SIZE):
+				var page := play.duplicate()
+				page.cards = play.cards.slice(first, first + PlayMotion.PAGE_SIZE)
+				_start_motion(page)
+		else:
+			_start_motion(play)
+
+
+func _start_motion(play: Dictionary) -> void:
+	var motion := PlayMotion.new()
+	t._fx.add_child(motion)
+	for card in play.cards:
+		in_flight[int(card.card_id)] = motion.get_instance_id()
+	if play.destination == "discarded":
+		_discards.append(motion)
+	motion.start(t, play)
+	if play.destination != "discarded":
 		Sfx.play("card")
+
+
+func discard_ready(motion: Control) -> bool:
+	return _discards.front() == motion and not is_instance_valid(t._pick_overlay) and not is_instance_valid(t._harvest_overlay)
+
+
+func discard_finished() -> void:
+	_discards.pop_front()
 
 
 func is_active_card(rec: Dictionary) -> bool:

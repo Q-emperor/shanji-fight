@@ -1,5 +1,7 @@
 extends Control
 ## 主动牌和响应牌共用同一时间轴，新加入的牌自然叠在前一张上面。
+const COLUMNS := 5
+const PAGE_SIZE := COLUMNS * 2
 const MOVE := 0.30
 const LINK := 0.25
 const STAY := 1.0
@@ -38,10 +40,31 @@ func start(owner_table, play: Dictionary) -> void:
 			origins.append(table._fx_local(hand_view.visual_center()))
 		else:
 			origins.append(table._fx_dir._row_center(actor))
+	set_process(destination == "discarded")
+	if destination == "discarded":
+		z_index = 1
+		hide()
+		return
 	_step(0.0)
 	var timeline := create_tween()
 	timeline.tween_method(_step, 0.0, TOTAL, TOTAL)
 	timeline.tween_callback(_finish)
+
+
+func _process(delta: float) -> void:
+	if not table._fx_dir.discard_ready(self):
+		hide()
+		return
+	if table._is_paused() or table._net_down:
+		return
+	if progress == 0.0:
+		Sfx.play("card")
+	show()
+	_step(minf(progress + delta, TOTAL))
+	if progress >= TOTAL:
+		set_process(false)
+		table._fx_dir.discard_finished()
+		_finish()
 
 
 func _center(node: Control) -> Vector2:
@@ -86,14 +109,26 @@ func _step(seconds: float) -> void:
 	var arrive := smoothstep(0.0, MOVE, seconds)
 	var leave := smoothstep(MOVE + STAY, TOTAL, seconds)
 	var zone_size: Vector2 = table._play_zone.size
+	var discarded := destination == "discarded"
+	var rows := ceili(float(views.size()) / COLUMNS)
+	if discarded:
+		var bounds: Vector2 = table._fx.size
+		var columns := mini(COLUMNS, views.size())
+		var width := (bounds.x - 32.0 - (columns - 1) * 10) / columns
+		var height := (bounds.y - 32.0 - (rows - 1) * 10) / rows
+		zone_size *= clampf(minf(width / zone_size.x, height / zone_size.y), 0.1, 1.0)
+		var half := (zone_size * Vector2(columns, rows) + Vector2(columns - 1, rows - 1) * 10) / 2
+		zone = zone.clamp(half, bounds - half)
 	var landing := _landing_rect() if leave > 0 else Rect2(zone - zone_size / 2, zone_size)
 	var display_size := Vector2(CardView.W, CardView.H).lerp(zone_size, arrive).lerp(landing.size, leave)
 	for i in views.size():
 		var v := views[i]
-		var gap := minf(32.0, 240.0 / maxi(1, views.size() - 1)) if v.discarded else 12.0
-		var offset := Vector2((i - (views.size() - 1) * 0.5) * gap, 0)
-		if v.discarded:
-			offset.x = -offset.x
+		var offset := Vector2((i - (views.size() - 1) * 0.5) * 12.0, 0)
+		if discarded:
+			var row := floori(float(i) / COLUMNS)
+			var count := mini(COLUMNS, views.size() - row * COLUMNS)
+			offset.x = (i % COLUMNS - (count - 1) * 0.5) * (zone_size.x + 10)
+			offset.y = (row - (rows - 1) * 0.5) * (zone_size.y + 10)
 		var pos := origins[i].lerp(zone + offset, arrive).lerp(landing.get_center(), leave)
 		v.position = pos - v.size / 2
 		v.scale = display_size / v.size
