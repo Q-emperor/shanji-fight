@@ -117,17 +117,33 @@ func _restore(settings: Node) -> void:
 	_eq("还原后牌面回到原值", String(settings.get("card_skin")), String(_backup["card_skin"]))
 
 
-## 武将立绘：每人两张以上、素材齐全、切换能落盘也能还原。
+## 武将立绘：核对自创武将的默认图、素材齐全、切换能落盘也能还原。
 func _check_hero_skins() -> void:
 	var heroes: Array = HeroData.HEROES.keys()
 	_true("武将太少，测不出皮肤表", heroes.size() >= 15)
+	var originals := {
+		"神·林慕远": "linmuyuan",
+		"陈子谦": "chenziqian",
+		"神·薛祺畅": "xueqichang",
+		"王熠": "wangyi",
+		"叶宸哲": "yechenzhe",
+		"张梓昊": "zhangzihao",
+		"陈冠融": "chenguanrong",
+		"林俊熙": "linjunxi",
+		"张启杰": "zhangqijie",
+		"狗牌策划·卢昊": "luhao",
+	}
+	for hero in originals:
+		var expected := "res://assets/heroes/%s.webp" % originals[hero]
+		var texture := HeroData.skin_texture(hero)
+		_eq("%s 默认立绘" % hero, texture.resource_path if texture else "", expected)
 	var thin := ""
 	var broken := ""
 	var dup := ""
 	for h in heroes:
 		var name := String(h)
 		var list: Array = HeroData.skins(name)
-		if list.size() < 2:
+		if list.size() < 2 and not originals.has(name):
 			thin += name + " "
 		var names: Array = []
 		for s in list:
@@ -145,8 +161,8 @@ func _check_hero_skins() -> void:
 	_eq("立绘名字或贴图有问题", broken, "")
 	_eq("同一武将皮肤重名", dup, "")
 
-	## 拿第一个武将做实验：换肤、落盘、越界夹取，最后按原值写回。
-	var probe := String(heroes[0])
+	## 用有多张皮肤的刘备做实验：换肤、落盘、越界夹取，最后按原值写回。
+	var probe := "刘备"
 	var count := int(HeroData.skin_count(probe))
 	var before := int(HeroData.current_skin_index(probe))
 	var nxt := int(HeroData.cycle_skin(probe))

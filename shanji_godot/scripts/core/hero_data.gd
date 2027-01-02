@@ -29,8 +29,7 @@ const HEROES := {
 		"kingdom": "神",
 		"gender": "男",
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/linmuyuan.webp"},
 		],
 		"design_hp": "3(+1)",
 		"skills": [
@@ -46,8 +45,7 @@ const HEROES := {
 		"kingdom": "神",
 		"gender": "男",
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/chenziqian.webp"},
 		],
 		"design_hp": "4+3",
 		"skills": [
@@ -65,8 +63,7 @@ const HEROES := {
 		"kingdom": KINGDOM_GOD,
 		"gender": "男",
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/xueqichang.webp"},
 		],
 		"design_hp": "1",
 		"skills": [
@@ -83,8 +80,7 @@ const HEROES := {
 		"kingdom": KINGDOM_FRIEND,
 		"gender": "男",
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/wangyi.webp"},
 		],
 		"design_hp": "4",
 		"skills": [
@@ -423,8 +419,7 @@ const HEROES := {
 		"gender": "男",
 		"implemented": false,
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/yechenzhe.webp"},
 		],
 		"design_hp": "3",
 		"skills": [
@@ -444,8 +439,7 @@ const HEROES := {
 		"gender": "男",
 		"implemented": false,
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/zhangzihao.webp"},
 		],
 		"design_hp": "3",
 		"skills": [
@@ -463,8 +457,7 @@ const HEROES := {
 		"gender": "男",
 		"implemented": false,
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/chenguanrong.webp"},
 		],
 		"design_hp": "4",
 		"skills": [
@@ -598,8 +591,7 @@ const HEROES := {
 		"gender": "男",
 		"implemented": false,
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/linjunxi.webp"},
 		],
 		"design_hp": "1",
 		"skills": [
@@ -702,8 +694,7 @@ const HEROES := {
 		"gender": "男",
 		"implemented": false,
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/zhangqijie.webp"},
 		],
 		"design_hp": "4",
 		"skills": [
@@ -816,8 +807,7 @@ const HEROES := {
 		"gender": "男",
 		"implemented": false,
 		"skins": [
-			{"name": "滚木占位", "texture": "res://assets/heroes/_placeholder.webp"},
-			{"name": "滚木占位·二", "texture": "res://assets/heroes/_placeholder.webp"},
+			{"name": "经典", "texture": "res://assets/heroes/luhao.webp"},
 		],
 		"design_hp": "1",
 		"skills": [
