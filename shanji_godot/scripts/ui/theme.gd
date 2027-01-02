@@ -316,3 +316,30 @@ static func clear_children_sync(node: Node) -> void:
 	for child in node.get_children():
 		node.remove_child(child)
 		child.queue_free()
+
+## 旧存档、联机快照与胜负判定仍使用原身份键。
+const ROLE_LABELS := {"主公": "凤凰", "忠臣": "山鸡", "内奸": "卷王", "反贼": "小黑子", "主忠": "凤凰与山鸡"}
+
+
+static func role_label(key: String, short_name := false) -> String:
+	if short_name and key == "反贼":
+		return "黑子"
+	return ROLE_LABELS.get(key, key)
+
+
+## 只转换日志中的身份语句，保留昵称中出现的身份字样。
+static func role_log(line: String) -> String:
+	if line.contains("阵亡！身份："):
+		var role := line.get_slice("阵亡！身份：", 1)
+		return line.trim_suffix(role) + role_label(role)
+	if line.ends_with(" 击杀反贼，摸三张牌"):
+		return line.trim_suffix(" 击杀反贼，摸三张牌") + " 击杀小黑子，摸三张牌"
+	if line.begins_with("主公杀了忠臣！"):
+		return "凤凰杀了山鸡！" + line.trim_prefix("主公杀了忠臣！")
+	if line.begins_with("==="):
+		return line.replace("队 主公 ", "队 凤凰 ").replace("（内奸）获胜", "（卷王）获胜") \
+				.replace("=== 反贼获胜", "=== 小黑子获胜").replace("主公与忠臣获胜", "凤凰与山鸡获胜")
+	if line.begins_with("主公体力") or line.begins_with("主公身份牌") or line.begins_with("四家身份") \
+			or line.begins_with("对队友翻开") or line.begins_with("谜底赛主公"):
+		return line.replace("主公", "凤凰").replace("主 → 主 → 忠 → 忠", "凤凰 → 凤凰 → 山鸡 → 山鸡")
+	return line

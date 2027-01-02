@@ -41,11 +41,11 @@ const LEFT_FRAC := 0.30901699437494745
 ## 单人小模式表（规则与引擎一致；key 与服务器/桌面共用）。
 const MODES := [
 		{"key": "identity", "label": "身份局", "sub": "5 人身份局", "bots": 4, "min_bots": 4, "fixed": false,
-				"hint": "主公 +1 体力上限，并由主公先动手，仅主公公开，其他身份阵亡或终局揭晓。可选 5 人或 8 人。"},
+				"hint": "凤凰 +1 体力上限，并由凤凰先动手，仅凤凰公开，其他身份阵亡或终局揭晓。可选 5 人或 8 人。"},
 		{"key": "team_open", "label": "2V2 明牌", "sub": "四人 · 身份全开", "bots": 3, "min_bots": 3, "fixed": true,
-				"hint": "四家身份全部翻开，每队一名主公、主公 +1 体力上限。出牌顺序固定：一方主公 → 另一方主公 → 一方忠臣 → 另一方忠臣。任一方主公阵亡，对局立刻结束。"},
+				"hint": "四家身份全部翻开，每队一名凤凰、凤凰 +1 体力上限。出牌顺序固定：一方凤凰 → 另一方凤凰 → 一方山鸡 → 另一方山鸡。任一方凤凰阵亡，对局立刻结束。"},
 		{"key": "team_hidden", "label": "2V2 谜底", "sub": "四人 · 身份暗置", "bots": 3, "min_bots": 3, "fixed": true,
-				"hint": "身份只对自己和队友翻开，对面两位谁是主公全靠自己读；主公没有体力加成，从血珠上看不出来。出牌顺序随机。任一方主公阵亡，对局立刻结束。"},
+				"hint": "身份只对自己和队友翻开，对面两位谁是凤凰全靠自己读；凤凰没有体力加成，从血珠上看不出来。出牌顺序随机。任一方凤凰阵亡，对局立刻结束。"},
 		{"key": "brawl", "label": "大乱斗", "sub": "无身份 · 各打各的", "bots": 2, "fixed": false,
 				"hint": "没有身份，各打各的，最后活下来的那个人获胜。出牌顺序随机。"},
 ]
@@ -55,35 +55,35 @@ const BOT_COUNT_MAX := 8
 ## 单机备战页的卡片文案与局内说明（模式规则以 MODES 里的 hint 为准）。
 const MODE_PRESENTATION := {
 	"identity": {
-		"grid_sub": "5 或 8 人 · 身份推理", "grid_meta": "主公 / 忠臣 / 反贼 / 内奸",
+		"grid_sub": "5 或 8 人 · 身份推理", "grid_meta": "凤凰 / 山鸡 / 小黑子 / 卷王",
 		"en": "IDENTITY MODE", "tag": "经典",
-		"desc": "主公与忠臣，找出藏在暗处的反贼。",
+		"desc": "凤凰与山鸡，找出藏在暗处的小黑子。",
 		"bullets": [
-			"主公 +1 体力上限，并由主公先手",
-			"仅主公公开，其他身份阵亡或终局揭晓",
-			"5 人局含 2 名反贼，8 人局含 4 名反贼",
+			"凤凰 +1 体力上限，并由凤凰先手",
+			"仅凤凰公开，其他身份阵亡或终局揭晓",
+			"5 人局含 2 名小黑子，8 人局含 4 名小黑子",
 		],
 		"duration": "约 8-15 分钟",
 	},
 	"team_open": {
 		"grid_sub": "四人 · 身份全开", "grid_meta": "明牌对弈 · 配合为王",
 		"en": "TEAM OPEN", "tag": "2V2",
-		"desc": "四家身份全开，与队友明牌配合击破对方主公。",
+		"desc": "四家身份全开，与队友明牌配合击破对方凤凰。",
 		"bullets": [
-			"四家身份全部翻开，每队一名主公并 +1 体力上限",
-			"出牌顺序固定：一方主公 → 另一方主公 → 忠臣",
-			"任一方主公阵亡，对局立刻结束",
+			"四家身份全部翻开，每队一名凤凰并 +1 体力上限",
+			"出牌顺序固定：一方凤凰 → 另一方凤凰 → 山鸡",
+			"任一方凤凰阵亡，对局立刻结束",
 		],
 		"duration": "约 5-10 分钟",
 	},
 	"team_hidden": {
 		"grid_sub": "四人 · 身份暗置", "grid_meta": "暗置身份 · 猜位连携",
 		"en": "TEAM HIDDEN", "tag": "2V2",
-		"desc": "身份暗置，靠推理找出对面主公。",
+		"desc": "身份暗置，靠推理找出对面凤凰。",
 		"bullets": [
-			"身份只对本人和队友可见，对方主公全靠判断",
-			"主公没有体力加成，体力上限相同",
-			"出牌顺序随机，任一方主公阵亡即结束",
+			"身份只对本人和队友可见，对方凤凰全靠判断",
+			"凤凰没有体力加成，体力上限相同",
+			"出牌顺序随机，任一方凤凰阵亡即结束",
 		],
 		"duration": "约 5-10 分钟",
 	},
@@ -6011,7 +6011,7 @@ func _fill_profile() -> void:
 	role_row.add_theme_constant_override("separation", 26)
 	_profile_box.add_child(role_row)
 	for role in ["主公", "忠臣", "反贼", "内奸"]:
-		role_row.add_child(_stat_block(role,
+		role_row.add_child(_stat_block(GameTheme.role_label(role),
 				"胜 %d / 负 %d" % [int(roles.get(role, 0)), int(losses.get(role, 0))], 20))
 
 	_profile_box.add_child(_section_title("各模式战绩"))
@@ -6091,7 +6091,7 @@ func _fill_profile() -> void:
 			res_lbl.custom_minimum_size = Vector2(24, 0)
 			rr.add_child(res_lbl)
 			var title_lbl := Label.new()
-			var role_txt := String(item.get("role", ""))
+			var role_txt := GameTheme.role_label(String(item.get("role", "")))
 			if role_txt == "":
 				role_txt = "无身份" if String(item.get("mode", "")) == "brawl" else "身份未知"
 			title_lbl.text = "%s · %s · 武将 %s · 身份 %s" % [

@@ -107,7 +107,6 @@ var _log_drag_grab := Vector2.ZERO
 var _log_drag_moved := false
 var _turn_actions: HBoxContainer
 var _log_moved := false
-const RIGHT_SHIFT := 0.16
 const OWN_SHIFT := 0.06
 var _seat_notes: VBoxContainer
 var _victory_panel: PanelContainer
@@ -486,11 +485,11 @@ func _build_layout() -> void:
 func _layout_right() -> void:
 	if _log_handle == null or _turn_actions == null:
 		return
-	var baseline := size.y * (1.0 + RIGHT_SHIFT)
+	var handle_y := _own_panel.position.y + _log_panel.get_combined_minimum_size().y + 6
 	_turn_actions.reset_size()
-	_turn_actions.position = Vector2(size.x - _turn_actions.size.x - 24, baseline - 316 + _log_handle.size.y + 6)
+	_turn_actions.position = Vector2(size.x - _turn_actions.size.x - 24, handle_y + _log_handle.size.y + 6)
 	if not _log_moved:
-		_log_handle.position = Vector2(size.x - 112, baseline - 316)
+		_log_handle.position = Vector2(size.x - 112, handle_y)
 	if _log_open:
 		_place_log_panel()
 
@@ -1334,9 +1333,8 @@ func _build_hand_area() -> Control:
 	var notes_row := HBoxContainer.new()
 	notes_row.add_theme_constant_override("separation", 10)
 	_seat_notes.add_child(notes_row)
-	var hand_info := GameTheme.label("手牌 0", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	var hand_info := GameTheme.label("观战席 · 只看不出牌", GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
 	hand_info.name = "HandInfo"
-	## 个数和上限是每帧都要读的数字，不给它省略号：这一格被切成「上限…」就等于没显示。
 	_hand_info_label = hand_info
 	notes_row.add_child(hand_info)
 
@@ -1913,13 +1911,13 @@ func _layout_seat_badges() -> void:
 	var factor := minf(1.0, (available - 8 * maxi(count - 1, 0)) / (maxi(1, count) * small.x))
 	var height := area.y + TABLE_MARGIN * 2
 	var own_target := 240.0 + height * OWN_SHIFT
-	var log_top := height * (1 + RIGHT_SHIFT) - 316 - 6 - _log_panel.get_combined_minimum_size().y
 	var reserved := MiniStrip.TILE_H + 10.0
-	factor = clampf(minf(factor, (minf(own_target, log_top) - top - reserved) / small.y), 0.45, 1.0)
+	factor = clampf(minf(factor, (own_target - top - reserved) / small.y), 0.45, 1.0)
 	var dims := small * factor
 	var own_top := minf(own_target, area.y - base.y * factor - 164)
 	_own_panel.scale = Vector2.ONE * factor
 	_own_panel.position = Vector2(10, own_top)
+	_layout_right()
 	_seat_notes.position = Vector2(20, own_top + base.y * factor + 10)
 	_layout_own_judge()
 	var span := minf(available - dims.x, area.x * (1.0 - 1.0 / maxi(count, 1)))
@@ -1970,21 +1968,6 @@ func _hand_text(info: Dictionary) -> String:
 	return text
 
 
-func _summary_text(info: Dictionary) -> String:
-	var out := _hand_text(info)
-	var judge: Array = info.get("judge_area", []) as Array
-	if info.get("awakening_eligible",false):
-		out += " · 已满足觉醒条件"
-	if not judge.is_empty():
-		var delayed := ""
-		for c in judge:
-			if delayed != "":
-				delayed += "、"
-			delayed += String((c as Dictionary).get("name", "?"))
-		out += " · 判定 " + delayed
-	return out
-
-
 ## 座位悬停说明：判定区里的延时锦囊在行里只剩个牌名，效果写在这里。
 func _seat_tooltip(info: Dictionary, state: Dictionary) -> String:
 	var out := "%s · %s　体力 %d/%d　手牌 %d" % [
@@ -1993,7 +1976,7 @@ func _seat_tooltip(info: Dictionary, state: Dictionary) -> String:
 			int(info.get("hand_count", 0))]
 	var role := String(info.get("role", ""))
 	if role != "" and role != "??":
-		out += "　身份：" + role
+		out += "　身份：" + GameTheme.role_label(role)
 	elif role == "??":
 		out += "　身份未公开"
 	var dist := _distance_text(state, String(info.get("player_id", "")))
@@ -2031,9 +2014,6 @@ func _hero_slot(hero_name: String) -> Control:
 	return slot
 
 
-## 技能角标：主动技蓝、锁定/被动灰，一个字说明类型，全称和说明放 tooltip。
-## 名字超过阈值就固定宽度换行，免得长技能名把信息栏撑宽。
-const SKILL_CHIP_WRAP_CHARS := 5
 const TOOLTIP_WRAP_CHARS := 18
 const SKILL_ORDER := ["主动技", "觉醒技", "限定技", "锁定技"]
 
@@ -2068,13 +2048,13 @@ func _skill_chip(sd: Dictionary) -> PanelContainer:
 	## 同名兄弟会被 Godot 自动改名成 @PanelContainer@N，前缀匹配就漏数了。
 	## 拿技能名当后缀，一个武将两颗角标也各不重复。
 	var chip := _chip("%s·%s" % [skill_name, mark], bg, "SkillChip_" + skill_name)
-	## 单列技能占满可用宽度，长名称自动换行。
-	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if skill_name.length() > SKILL_CHIP_WRAP_CHARS:
-		var lbl := chip.get_child(0) as Label
-		if lbl != null:
-			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	(chip.get_child(0) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var lbl := chip.get_child(0) as Label
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	# 预留左侧滚动条宽度，以实际字体宽度决定何时换行。
+	var natural := ceilf(lbl.get_minimum_size().x) + 8
+	chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	chip.custom_minimum_size.x = minf(natural, 120)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	chip.tooltip_text = _wrap_tooltip("【%s】%s：%s" % [
 			skill_name, kind, String(sd.get("description", ""))], TOOLTIP_WRAP_CHARS)
 	return chip
@@ -2137,7 +2117,7 @@ func _role_chip(role_name: String) -> PanelContainer:
 	if role_name == "??":
 		return _chip("?", GameTheme.TEXT_DIM, "RoleChip", "身份未公开，阵亡时才会翻开")
 	var bg: Color = GameTheme.ROLE_COLOR.get(role_name, GameTheme.TEXT_DIM)
-	return _chip(_initial(role_name), bg, "RoleChip", "身份：" + role_name)
+	return _chip(GameTheme.role_label(role_name, true), bg, "RoleChip", "身份：" + GameTheme.role_label(role_name))
 
 
 func _initial(text: String) -> String:
@@ -2249,21 +2229,28 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 		btn.pressed.connect(_on_cycle_skin)
 		skin_row.add_child(btn)
 
-	var info_btn := GameTheme.make_table_button("技能说明", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 3)
-	info_btn.name = "InfoBtn"
-	info_btn.custom_minimum_size.y = 26
-	info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	info_btn.tooltip_text = "查看武将介绍"
-	info_btn.pressed.connect(func(): _show_hero_intro(hero))
-	skin_row.add_child(info_btn)
+	if info.get("awakening_eligible", false):
+		col.add_child(_row_line("已满足觉醒条件", GameTheme.GOLD))
 
 	var scroll := ScrollContainer.new()
 	scroll.name = "SkillScroll"
+	# 只把滚动条换到左侧，技能名称保持从左至右。
+	scroll.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	var slider := scroll.get_v_scroll_bar()
+	for part in ["scroll", "grabber", "grabber_highlight", "grabber_pressed"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#313b50") if part == "scroll" else GameTheme.GOLD
+		style.content_margin_left = 3
+		style.content_margin_right = 3
+		style.set_corner_radius_all(3)
+		slider.add_theme_stylebox_override(part, style)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
 	col.add_child(scroll)
 	var skills := VBoxContainer.new()
+	skills.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	skills.name = "OwnSkillRow" if mine else "HeroPlaque"
 	skills.add_theme_constant_override("separation", 3)
 	skills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2273,16 +2260,39 @@ func _fill_plaque(content: VBoxContainer, hero: String, info: Dictionary, state:
 	for bar in [scroll.get_v_scroll_bar(), scroll.get_h_scroll_bar()]:
 		bar.focus_mode = Control.FOCUS_NONE
 
-	var sum_lbl := _row_line(_summary_text(info), GameTheme.TEXT_DIM)
-	sum_lbl.name = "SummaryRow"
-	content.add_child(sum_lbl)
-
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 6)
+	content.add_child(footer)
 	var bar := EquipSlots.new()
 	bar.name = "EquipBar"
-	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	bar.in_flight = _fx_dir.in_flight
 	bar.setup(info.get("equipment", {}) as Dictionary, int(info.get("attack_range", 1)), info.get("disabled_slots", []))
-	content.add_child(bar)
+	footer.add_child(bar)
+
+	var details := VBoxContainer.new()
+	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details.add_theme_constant_override("separation", 2)
+	footer.add_child(details)
+	var info_btn := GameTheme.make_table_button("技能说明", GameTheme.ACCENT2, GameTheme.FONT_SIZE_SMALL, 3)
+	info_btn.name = "InfoBtn"
+	info_btn.custom_minimum_size.y = 25
+	for part in ["normal", "hover", "pressed", "disabled"]:
+		var style := info_btn.get_theme_stylebox(part)
+		style.content_margin_top = 4
+		style.content_margin_bottom = 4
+	info_btn.tooltip_text = "查看武将介绍"
+	info_btn.pressed.connect(func(): _show_hero_intro(hero))
+	details.add_child(info_btn)
+	var hand := _hand_text(info)
+	var sum_lbl := GameTheme.label(hand.replace(" / ", " ").replace("手牌 ", "手牌").replace("上限 ", "上限") if hand.contains("上限") else hand,
+			GameTheme.FONT_SIZE_SMALL, GameTheme.TEXT_DIM)
+	sum_lbl.name = "SummaryRow"
+	sum_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sum_lbl.tooltip_text = hand
+	if sum_lbl.get_minimum_size().x > 74:
+		sum_lbl.add_theme_font_size_override("font_size", 10)
+	details.add_child(sum_lbl)
 
 
 ## 只有一张皮肤时给句说明，不做「点了没反应」的哑按钮。
@@ -2336,12 +2346,7 @@ func _update_hand(state: Dictionary) -> void:
 				still = true
 		if not still:
 			_clear_card_info()
-	_hand_info_label.text = "观战席 · 只看不出牌" if spectating else "手牌 %d" % cards.size()
-	if not spectating:
-		for info in state.get("players", []):
-			if str(info.player_id) == player_id:
-				_hand_info_label.text = _hand_text(info)
-				break
+	_hand_info_label.visible = spectating
 
 	var playable_ids := _playable_card_ids(state)
 	# 弃牌阶段所有手牌都可以选（都要作为弃牌候选），不能整排置灰
@@ -3684,6 +3689,7 @@ func _seat_anchor(pid: String) -> Control:
 
 
 func _colorize_log(line: String) -> String:
+	line = GameTheme.role_log(line)
 	## 关键输赢信息加重：阵亡/濒死/受伤/判定 用粗红并打头一个 ◆，
 	## 一眼能从流水里挑出来；技能和用牌只上色不加粗，免得整屏都在喊。
 	if line.contains("阵亡") or line.contains("濒死") or line.contains("受到") \
@@ -4904,7 +4910,7 @@ func _show_victory(state: Dictionary) -> void:
 	if brawl:
 		headline = "%s 获胜" % _name_of(state, winner_id)
 	else:
-		headline = "%s 获胜" % winner_team
+		headline = "%s 获胜" % GameTheme.role_label(winner_team)
 	if not brawl:
 		headline += "（你%s）" % ("胜利！" if _i_won(state) else "失败")
 
@@ -5065,7 +5071,7 @@ func _victory_stats(state: Dictionary) -> Array[String]:
 			badge,
 			String(info["name"]),
 			String(info["hero_name"]),
-			String(info.get("role", "??" )) if String(info.get("role", "")) != "" else "-",
+			GameTheme.role_label(String(info.get("role", ""))) if info.get("role", "") != "" else "-",
 			"存活" if bool(info["is_alive"]) else "阵亡",
 		])
 	return out

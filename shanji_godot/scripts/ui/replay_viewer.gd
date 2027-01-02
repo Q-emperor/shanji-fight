@@ -44,7 +44,10 @@ func _ready() -> void:
 	var states_raw = _replay.get("states", [])
 	_states = states_raw if states_raw is Array else []
 	var raw_log = _replay.get("log", [])
-	_log = raw_log.duplicate() if raw_log is Array else []
+	_log = []
+	if raw_log is Array:
+		for line in raw_log:
+			_log.append(GameTheme.role_log(str(line)))
 	_build_ui()
 	if _states.is_empty():
 		_phase_label.text = "这局回放没有可用画面"
@@ -291,7 +294,7 @@ func _render() -> void:
 func _render_meta() -> void:
 	var mode_label := String(_replay.get("mode_label", ""))
 	var won := bool(_replay.get("won", false))
-	var role_txt := String(_replay.get("role", ""))
+	var role_txt := GameTheme.role_label(String(_replay.get("role", "")))
 	if role_txt == "":
 		role_txt = "无身份" if String(_replay.get("mode", "")) == "brawl" else "身份未知"
 	_meta_label.text = "%s · %s · %s · 身份 %s · %s · %s" % [
@@ -355,7 +358,7 @@ func _render_seats(state: Dictionary) -> void:
 		var sub := hero_name
 		var role := String(d.get("role", ""))
 		if role != "" and role != "-":
-			sub += " · " + role
+			sub += " · " + GameTheme.role_label(role, true)
 		col.add_child(GameTheme.label(sub, 11, GameTheme.TEXT_DIM))
 		var hp := int(d.get("hp", 0))
 		var max_hp := int(d.get("max_hp", 0))
@@ -395,7 +398,7 @@ func _render_center(state: Dictionary) -> void:
 	if finished:
 		var winner_team := String(state.get("winner_team", ""))
 		var winner_id := String(state.get("winner_id", ""))
-		var winner := winner_team
+		var winner := GameTheme.role_label(winner_team)
 		if winner == "" and winner_id != "":
 			winner = _name_of(players, winner_id)
 		if winner == "":

@@ -48,7 +48,7 @@ func setup(hp: int, max_hp: int, dead := false, lord := false) -> void:
 	_dead = dead
 	_lord = lord
 	tooltip_text = "已阵亡" if _dead \
-			else "体力 %d/%d%s" % [_hp, _max_hp, "（主公上限 +1）" if _lord else ""]
+			else "体力 %d/%d%s" % [_hp, _max_hp, "（凤凰上限 +1）" if _lord else ""]
 	_sync_size()
 	queue_redraw()
 

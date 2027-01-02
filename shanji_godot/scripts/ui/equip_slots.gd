@@ -4,7 +4,7 @@ class_name EquipSlots
 ## 装备格使用与手牌相同的 CardView，空槽与废槽单独绘制。
 const TILE_W := 33.0
 const TILE_H := TILE_W * GameTheme.CARD_H / GameTheme.CARD_W
-const GAP := 12.0
+const GAP := 2.0
 const RADIUS := 3.0
 
 const SLOT_KEYS: Array[String] = ["weapon", "armor", "horse_plus", "horse_minus"]
