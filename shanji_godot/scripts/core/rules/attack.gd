@@ -457,6 +457,7 @@ func respond_axe_discard(pid: String, card_ids: Array) -> Dictionary:
 		return e._advance_attack(chain, gone)
 	for card in picked:
 		e._discard_hand_card(attacker, card)
+	e.record_discard(attacker, picked)
 	e._log("%s 发动【%s】，弃置两张牌，【肘】依然命中 %s" % [
 			attacker.name, str(chain.get("weapon", "")), target.name])
 	e._deal_damage(attacker, target, 1, chain.get("card", {}),

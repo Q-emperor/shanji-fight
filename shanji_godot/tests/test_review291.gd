@@ -59,10 +59,13 @@ func counter() -> void:
 	g = table()
 	grant(g,"b",71,"肘","文")
 	g._open_pick_card("a","b","discard")
-	check(g.get_game_state("a").pending_action.options[0].face.card_id==71,"小测向选择者展示手牌")
-	for viewer in ["","c","d"]:
+
+	for viewer in ["a","","c","d"]:
 		var o: Dictionary = g.get_game_state(viewer).pending_action.options[0]
 		check(o.hidden and not o.has("face"),"不向旁人展示")
+	check(g.respond_pick_card("a",71).success and g.recent_plays.back().destination=="discarded"
+			and g.recent_plays.back().cards[0].card_id==71 and g.discard_pile.back().card_id==71,"小测弃置后公开展示")
+	grant(g,"b",72,"肘","理")
 	g._open_pick_card("a","b","steal")
 	check(g.get_game_state("a").pending_action.options[0].hidden,"不影响其他选牌")
 

@@ -15,7 +15,7 @@ func _init() -> void:
 		print("==== ui judge: 1 failure (场景无法实例化) ====")
 		quit(1)
 		return
-	await _check_reel(table)
+	await _check_zone(table)
 	_check_judge_area(table)
 	_check_indulgence_needs_target(table)
 	_check_lightning_self_cast(table)
@@ -160,25 +160,13 @@ func _all_text(node: Node) -> String:
 	return out
 
 
-func _check_reel(table: Control) -> void:
+func _check_zone(table: Control) -> void:
 	await process_frame
-	var reel := table.get("_judge_reel") as Control
+	var judge := table.get("_judge_zone") as Control
 	var zone := table.get("_play_zone") as Control
-	if reel.visible or reel.size != Vector2(64, 73):
-		_fails.append("滚轮应为 64×73 且默认隐藏")
-	for suit in 4:
-		for number in [1, 7, 13]:
-			reel.call("sync", suit, number, 1.49)
-			if reel.get("stopped"):
-				_fails.append("滚轮过早停止")
-			reel.call("sync", suit, number, 1.5)
-			if not reel.get("stopped") or reel.get("center_suit") != suit \
-					or int(reel.get("center_number")) != number:
-				_fails.append("停下的花色/数字与判定不一致")
-	var r := reel.get_global_rect()
+	if not judge.visible or judge.get("face").visible or judge.size != Vector2(94, 126):
+		_fails.append("判定区应默认空置")
+	var r := judge.get_global_rect()
 	var z := zone.get_global_rect()
 	if not is_equal_approx(z.position.x - r.end.x, 16.0) or r.get_center().y != z.get_center().y:
-		_fails.append("判定滚轮未贴出牌区左侧居中")
-	table.call("_refresh")
-	if reel.visible:
-		_fails.append("非判定阶段未收起滚轮")
+		_fails.append("判定区未贴出牌区左侧居中")

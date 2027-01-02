@@ -133,8 +133,8 @@ const PILE_GAP := 16.0
 const JUDGE_GAP := 16.0
 const PLAY_ZONE_SIZE := Vector2(109, 146)
 var _play_zone: Panel
-const JudgeReel := preload("res://scripts/ui/judge_reel.gd")
-var _judge_reel: JudgeReel
+const JudgeZone := preload("res://scripts/ui/judge_zone.gd")
+var _judge_zone: JudgeZone
 var _zone_idle := StyleBoxFlat.new()
 var _zone_active := StyleBoxFlat.new()
 var _settings_hub: SettingsHub
@@ -1249,31 +1249,24 @@ func _build_card_zones(main: Control) -> void:
 	_play_zone.set_anchors_preset(Control.PRESET_CENTER)
 	_play_zone.size = PLAY_ZONE_SIZE
 	_play_zone.position = (main.size - PLAY_ZONE_SIZE) / 2.0
-	_judge_reel = JudgeReel.new()
-	main.add_child(_judge_reel)
-	_judge_reel.set_anchors_preset(Control.PRESET_CENTER)
-	_judge_reel.position = (main.size - _judge_reel.size) / 2.0
-	_judge_reel.position.x -= (PLAY_ZONE_SIZE.x + _judge_reel.size.x) / 2 + JUDGE_GAP
-
-
-func _sync_judge_reel() -> void:
-	if engine.is_judging() and engine.phase == GameEngine.GamePhase.PLAYING:
-		_judge_reel.sync(int(engine.pending_action["suit"]),
-				int(engine.pending_action.get("number", 0)), engine.judge_elapsed)
-	else:
-		_judge_reel.hide()
+	_judge_zone = JudgeZone.new()
+	_judge_zone.add_theme_stylebox_override("panel", _zone_idle)
+	main.add_child(_judge_zone)
+	_judge_zone.set_anchors_preset(Control.PRESET_CENTER)
+	_judge_zone.position = (main.size - _judge_zone.size) / 2.0
+	_judge_zone.position.x -= (PLAY_ZONE_SIZE.x + _judge_zone.size.x) / 2 + JUDGE_GAP
 
 
 func _tick_judge(delta: float) -> void:
 	if _is_paused() or _net_down:
 		return
 	if online_mode:
-		# 联机客户端只滚动图案，停稳后等待宿主下发下一状态。
+		# 联机结算由宿主推进。
 		engine.judge_elapsed = minf(GameEngine.JUDGE_TOTAL_SEC, engine.judge_elapsed + delta)
 	elif engine.advance_judge(delta):
 		_after_action()
 		return
-	_sync_judge_reel()
+	_judge_zone.sync(engine, _deck_pile)
 
 
 ## 只给可直接打出或合法响应的选牌亮灯。可拿去弃置、送人不等于能打出。
@@ -1566,7 +1559,7 @@ func _refresh() -> void:
 		return
 
 	# 旧手牌还在树上，此时能取到选中牌真实的扇形位置。
-	_sync_judge_reel()
+	_judge_zone.sync(engine, _deck_pile)
 	if engine.is_judging():
 		_clear_card_info()
 		_bot_timer.stop()
@@ -4472,6 +4465,30 @@ func _build_pick_card_prompt(pa: Dictionary) -> void:
 	_build_response("请选择要%s %s 的一张牌" % [verb, target_name], [])
 
 	var opts: Array = pa.get("options", [])
+	if mode == "discard":
+		var cards := _scroll_row(8)
+		for option in opts:
+			var cid := int(option.get("card_id", -1))
+			if option.get("hidden", true):
+				var button := Button.new()
+				button.flat = true
+				button.tooltip_text = "手牌"
+				button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				button.custom_minimum_size = Vector2(CardView.W, CardView.H)
+				var back := CardPile.new()
+				back.single_back = true
+				back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				button.add_child(back)
+				back.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+				button.pressed.connect(_do_respond_pick.bind(cid))
+				cards.add_child(button)
+			else:
+				var view := CardView.new()
+				view.setup(option.get("face", option))
+				view.clicked.connect(_do_respond_pick)
+				cards.add_child(view)
+		_prompt_auto = _do_respond_pick.bind(-1)
+		return
 	var grid := _scroll_row(6)
 	for o in opts:
 		var od: Dictionary = o
@@ -5220,6 +5237,8 @@ func _process(_delta: float) -> void:
 	if engine.is_judging():
 		_tick_judge(_delta)
 	else:
+		if not _is_paused() and not _net_down:
+			_judge_zone.sync(engine, _deck_pile, _delta)
 		_tick_prompt(_delta)
 	if engine.phase == GameEngine.GamePhase.FINISHED:
 		# 终局可能由机器人的一步操作触发，而那时并不会再走 _refresh()，

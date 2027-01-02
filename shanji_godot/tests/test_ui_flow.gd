@@ -347,7 +347,7 @@ func _check_panel_blocks(table: Control) -> void:
 		_fails.append("技能说明行应已移除，手牌区仍挂着 SkillInfo")
 
 	## 玩家栏不许出现滚动：最后一座的底边必须落在窗口里，
-	## 不然那一家的手牌数和装备栏都得靠滚轮去找。
+	## 不然那一家的手牌数和装备栏都得靠判定牌去找。
 	## 无头模式下 root window 只有 64px，量的是项目设置里的视口高度。
 	var win_h := float(ProjectSettings.get_setting("display/window/size/viewport_height", 720))
 	var list := rows["list"] as VBoxContainer
@@ -1531,22 +1531,20 @@ func _check_indulgence_discard_click() -> void:
 	eng.current_player_id = eng.seat_order[(idx - 1 + n) % n]
 	eng._advance_turn()
 	solo.call("_refresh")
-	var reel: Control = solo.get("_judge_reel")
-	if not eng.is_judging() or not reel.visible or float(solo.get("_prompt_left")) > 0:
-		_fails.append("【音游】判定期间应显示滚轮，暂停出牌倒计时")
+	var face: CardView = solo.get("_judge_zone").face
+	if not eng.is_judging() or not face.visible or float(solo.get("_prompt_left")) > 0:
+		_fails.append("【音游】判定期间应显示判定牌，暂停出牌倒计时")
 	solo.set("_local_paused", true)
 	solo.call("_tick_judge", 1.0)
 	if not is_zero_approx(eng.judge_elapsed):
-		_fails.append("【音游】暂停时滚轮仍在计时")
+		_fails.append("【音游】暂停时判定牌仍在计时")
 	solo.set("_local_paused", false)
-	solo.call("_tick_judge", 1.5)
-	if not eng.is_judging() or not reel.get("stopped") or reel.get("center_suit") != CardData.Suit.DIAMONDS:
-		_fails.append("【音游】滚动 1.5 秒后应停在方块上等待结算")
-	elif int(reel.get("center_number")) != int(eng.pending_action.get("number", -1)):
-		_fails.append("【音游】滚轮显示的数字与判定牌不一致")
+	solo.call("_tick_judge", 0.2)
+	if not eng.is_judging() or face.card != eng.pending_action.card or face.card.suit != CardData.Suit.DIAMONDS:
+		_fails.append("【音游】应展示实际方块判定牌")
 	solo.call("_tick_judge", 0.5)
-	if reel.visible or eng.is_judging():
-		_fails.append("【音游】结果展示结束后滚轮应隐藏")
+	if face.visible or eng.is_judging():
+		_fails.append("【音游】结果展示结束后判定牌应隐藏")
 	if eng.turn_phase != GameEngine.TurnPhase.PLAY:
 		_fails.append("【音乐】方块判定后应进出牌阶段（现在 %d）" % int(eng.turn_phase))
 		solo.queue_free()

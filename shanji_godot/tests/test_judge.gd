@@ -296,7 +296,7 @@ func test_lightning_hits_and_transfers() -> void:
 	top_up_deck(eng, mk_card(610, 0, 0, "肘", 1, 7))
 	eng.current_player_id = "p0"
 	eng._start_turn()
-	check(eng.advance_judge(2.0), "直升机转移前播放滚轮")
+	check(eng.advance_judge(2.0), "直升机转移前展示判定牌")
 	check(p0.judge_area.is_empty(), "判定后判定区清空")
 	check(ps(eng, "p1").judge_area.size() == 1, "【直升机】转交给 p1")
 	check(p0.hp == ps(eng, "p0").max_hp, "未命中不掉血")
@@ -306,7 +306,7 @@ func test_lightning_hits_and_transfers() -> void:
 	top_up_deck(eng, mk_card(611, 0, 0, "肘", 0, 5))
 	eng.current_player_id = "p1"
 	eng._start_turn()
-	check(eng.advance_judge(2.0), "转移给下家后再次播放滚轮")
+	check(eng.advance_judge(2.0), "转移给下家后再次展示判定牌")
 	check(p0.hp == ps(eng, "p0").max_hp, "p0 体力不变")
 	var p1 := ps(eng, "p1")
 	check(p1.hp == p1.max_hp - 3, "p1 受到 3 点雷电伤害")
@@ -432,17 +432,17 @@ func test_timed_judges() -> void:
 	eng.current_player_id = "p1"
 	var initial_hp := who.hp
 	eng._start_turn()
-	check(eng.is_judging() and eng.pending_action.get("suit") == CardData.Suit.DIAMONDS,
+	check(eng.is_judging() and eng.pending_action.card.card_id == 872 and eng.pending_action.get("suit") == CardData.Suit.DIAMONDS,
 			"第一张判定取真实牌堆顶")
-	check(not eng.end_turn("p1").success and not eng.advance_judge(1.5),
-			"滚动时不能结束回合，停转后保留结果")
+	check(not eng.end_turn("p1").success and not eng.advance_judge(0.2),
+			"移牌时不能结束回合，到位后保留结果")
 	check(who.judge_area.size() == 2 and not who.no_draw and not in_discard(eng, 872)
-			and not log_has(eng, "GREAT"), "不提前显示判定牌、日志或效果")
+			and not log_has(eng, "GREAT"), "不提前弃置判定牌或结算效果")
 	check(eng.advance_judge(0.5) and eng.is_judging() and who.no_draw
 			and eng.pending_action.get("suit") == CardData.Suit.SPADES
 			and eng.pending_action.get("seq") == 2 and eng.judge_elapsed == 0.0,
 			"方片判定生效后，直升机重新计时")
-	check(not eng.advance_judge(1.99) and who.hp == initial_hp, "直升机不提前扣血")
+	check(not eng.advance_judge(0.69) and who.hp == initial_hp, "直升机不提前扣血")
 	check(eng.advance_judge(0.01) and who.hp == initial_hp - 3 and who.hand_cards.is_empty()
 			and who.judge_area.is_empty() and eng._pending_type() == "await_play",
 			"两次判定后才进入出牌阶段，保留点数规则和禁止摸牌效果")

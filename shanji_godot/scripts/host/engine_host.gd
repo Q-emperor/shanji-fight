@@ -402,7 +402,7 @@ func _seat_remove(r: Dictionary, pid: String) -> void:
 	var eng = r["eng"]
 	if not eng.players.has(pid):
 		return
-	# 广播失败也可能直接移除座位。判定中先交棒，避免滚轮结束后访问空座。
+	# 广播失败也可能直接移除座位。判定中先交棒，避免判定结束后访问空座。
 	if eng.current_player_id == pid and eng.is_judging():
 		_force_skip_turn(r, pid)
 	var pname := String(eng.players[pid].name)
