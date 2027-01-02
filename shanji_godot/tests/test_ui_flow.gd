@@ -354,10 +354,10 @@ func _check_panel_blocks(table: Control) -> void:
 	for skill in table.call("_ordered_skills", "陈子谦"):
 		kinds.append(table.call("_skill_kind", skill))
 	_eq("主动限定锁定排序", kinds, ["主动技", "限定技", "锁定技"])
-	var slots := EquipSlots.new()
+	var slots = load("res://scripts/ui/equip_slots.gd").new()
 	slots.setup({"weapon": _weapon_card(939, "贯石斧", 3)}, 3)
 	var slot := slots.get_node("Tip_weapon") as Control
-	var face := slot.get_child(0) as CardView
+	var face = slot.get_child(0)
 	_eq("装备采用手牌牌面", face.card_id(), 939)
 	_eq("装备等比缩放", (face.size * face.scale).is_equal_approx(slot.size), true)
 	slots.free()
